@@ -15,6 +15,38 @@ export type NoirIdentityIntent =
       amount: string
       recipient: string
     }
+  | {
+      kind: 'bind-address'
+      time: number
+      base: string
+      family: 'zec'
+      address: string
+    }
+
+function isGasStationBindBase(address: string): boolean {
+  return (
+    /^[0-9a-f]{66}$/.test(address) ||
+    /^0x[0-9a-f]{40}$/.test(address) ||
+    /^[a-z0-9_.-]{2,64}$/.test(address) ||
+    /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)
+  )
+}
+
+/** ZEC bind-item messages are built here so callers cannot supply arbitrary signing text. */
+export function gasStationBindAddressMessage(intent: {
+  time: number
+  base: string
+  family: 'zec'
+  address: string
+}): string {
+  if (
+    intent.family !== 'zec' ||
+    !isGasStationBindBase(intent.base) ||
+    !/^[0-9a-f]{66}$/.test(intent.address)
+  )
+    throw new Error('Invalid Noir identity bind-address intent')
+  return `Noir Gas Station Bind\nVersion: 1\nBase: ${intent.base}\nFamily: ${intent.family}\nAddress: ${intent.address}\nTime: ${intent.time}`
+}
 
 /** Protocol messages are constructed in the credential boundary, never supplied by the caller. */
 export function noirIdentityMessage(intent: NoirIdentityIntent): string {
@@ -25,6 +57,7 @@ export function noirIdentityMessage(intent: NoirIdentityIntent): string {
     if (!/^[0-9a-f]{64}$/.test(intent.itemsHash)) throw new Error('Invalid binding digest')
     return `bind Noir,time:${intent.time},items:${intent.itemsHash}`
   }
+  if (intent.kind === 'bind-address') return gasStationBindAddressMessage(intent)
   if (
     intent.kind !== 'withdrawal' ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key) ||

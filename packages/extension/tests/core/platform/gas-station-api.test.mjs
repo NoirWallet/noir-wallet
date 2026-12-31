@@ -21,8 +21,18 @@ Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
 
 const { prepareGasStationDepositSend } =
   await import('../../../src/popup/pages/gas-station/deposit-modal/send.ts')
-const { resolveGasStationDepositPair, fetchGasStationDepositQuote } =
-  await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
+const {
+  resolveGasStationDepositPair,
+  fetchGasStationDepositQuote,
+  resolveGasStationDepositGasCredit,
+  resolveGasStationDepositZcashRefund,
+  gasStationAccountNeedsZecDepositCredit,
+  resolveGasStationZcashDepositSource
+} = await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
+const { listDepositPickerAssets } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/deposit-assets.ts')
+const { provisionalGasStationZcashDepositMaximumRaw } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/maximum.ts')
 const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
   await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
@@ -302,6 +312,222 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     assert.equal(sentBody.gasDepositsChainFamily, 'evm')
     assert.equal(sentBody.gasDepositsAddress, '0x' + '34'.repeat(20))
     assert.equal(sentBody.recipient, recipient)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async () => {
+  const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+  const zecAssetId = `${zcashChainId}/slip44:133`
+  const transparent = 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
+  const shielded =
+    'u1nvgt6yr35mhc9wdf4wckvl38476vqy96dx3cwkfdwy4jet9300l5v8l2yg27ql7w9qwm0lf8kncnj9nus4mgete06j3cu3mhrqvstg6swvdya6xgzwhh6a9xxdhxkavvvmztqeuaurjtqfk3dzetuzgnu0zjvmdpe8ehvj53sy6yhzxj'
+  const derived = 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu'
+  const usdc = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    symbol: 'USDC',
+    decimals: 6
+  }
+  const zec = {
+    assetId: 'nep141:zec.omft.near',
+    blockchain: 'zec',
+    symbol: 'ZEC',
+    decimals: 8
+  }
+  const catalog = [zec, usdc].map(token => ({
+    ...token,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }))
+  const portfolio = {
+    scope: { keyDomainId: 'wallet-1', accountId: 'account-1' },
+    chains: [
+      {
+        chain: {
+          id: zcashChainId,
+          family: 'zcash',
+          displayName: 'Zcash',
+          network: { kind: 'mainnet', name: 'mainnet' }
+        }
+      }
+    ],
+    assets: [
+      {
+        asset: {
+          id: zecAssetId,
+          chainId: zcashChainId,
+          kind: 'native',
+          namespace: 'slip44',
+          reference: '133'
+        },
+        metadata: { decimals: 8, symbol: 'ZEC' },
+        freshness: 'stale',
+        balance: {
+          availableRaw: '300000000',
+          transparentRaw: '100000000',
+          shieldedRaw: '200000000'
+        }
+      }
+    ]
+  }
+  const account = {
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    networks: [
+      {
+        chain: { family: 'zcash', id: zcashChainId, network: { kind: 'mainnet' } },
+        addresses: [
+          {
+            value: transparent,
+            scheme: 'zcash-transparent-p2pkh',
+            privacy: 'transparent',
+            preferredForReceive: false
+          },
+          {
+            value: shielded,
+            scheme: 'zcash-shielded-unified',
+            privacy: 'shielded',
+            preferredForReceive: true
+          }
+        ]
+      },
+      {
+        chain: { family: 'evm', id: 'eip155:1', network: { kind: 'mainnet' } },
+        addresses: [
+          {
+            value: '0x' + '12'.repeat(20),
+            scheme: 'evm',
+            privacy: 'transparent',
+            preferredForReceive: true
+          }
+        ]
+      }
+    ]
+  }
+  const input = {
+    network: 'mainnet',
+    assetId: zecAssetId,
+    portfolio,
+    catalog,
+    target: { recipient, protocolId: `nep141:${contract}` }
+  }
+  assert.deepEqual(resolveGasStationDepositPair({ ...input, requireFresh: false }), {
+    origin: catalog[0],
+    destination: catalog[1],
+    recipient
+  })
+  assert.equal(resolveGasStationDepositZcashRefund(account, 'mainnet', 'transparent'), transparent)
+  assert.equal(resolveGasStationDepositZcashRefund(account, 'mainnet', 'shielded'), shielded)
+  assert.deepEqual(resolveGasStationDepositGasCredit(account, 'zcash', zcashChainId), {
+    chainFamily: 'evm',
+    address: '0x' + '12'.repeat(20)
+  })
+  const zcashOnlyAccount = {
+    ...account,
+    networks: account.networks.filter(network => network.chain.family === 'zcash')
+  }
+  const zecCredit = { chainFamily: 'zec', address: '03' + 'ab'.repeat(32) }
+  assert.equal(resolveGasStationDepositGasCredit(zcashOnlyAccount, 'zcash', zcashChainId), null)
+  assert.equal(gasStationAccountNeedsZecDepositCredit(zcashOnlyAccount, 'zcash', zcashChainId), true)
+  assert.deepEqual(
+    listDepositPickerAssets(portfolio, { network: 'mainnet' }).map(asset => asset.fundingSource),
+    ['transparent', 'shielded']
+  )
+  const maximumRaw = provisionalGasStationZcashDepositMaximumRaw('100000000', 'standard')
+  assert.equal(Boolean(maximumRaw && BigInt(maximumRaw) < 100000000n), true)
+  assert.equal(
+    resolveGasStationZcashDepositSource({
+      assetId: zecAssetId,
+      network: 'mainnet',
+      portfolio,
+      catalog,
+      fundingSource: 'transparent',
+      refundAddress: transparent,
+      viewerAddress: transparent,
+      availableRaw: '100000000'
+    })?.sourceAddress,
+    transparent
+  )
+  const originalFetch = globalThis.fetch
+  let sentBody
+  globalThis.fetch = async (_url, init) => {
+    sentBody = JSON.parse(init.body)
+    return Response.json({
+      quoteRequest: sentBody,
+      quote: {
+        amountIn: sentBody.amount,
+        amountOut: '499772',
+        minAmountOut: '497273',
+        amountInFormatted: '1',
+        amountOutFormatted: '0.499772',
+        depositAddress: transparent,
+        deadline: new Date(Date.now() + 60_000).toISOString()
+      }
+    })
+  }
+  try {
+    const quote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '100000000',
+      availableRaw: '100000000',
+      refundTo: transparent,
+      creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+      viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
+    })
+    assert.equal(quote.quoteStatus, 'success')
+    assert.equal(sentBody.originAsset, 'nep141:zec.omft.near')
+    assert.equal(sentBody.refundTo, transparent)
+    assert.equal(sentBody.gasDepositsChainFamily, 'evm')
+    assert.equal(sentBody.gasDepositsAddress, '0x' + '12'.repeat(20))
+    assert.equal(sentBody.user, transparent)
+    const shieldedQuote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '200000000',
+      availableRaw: '200000000',
+      refundTo: shielded,
+      creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+      viewer: { chainFamily: 'zcash', walletAddress: derived, signingMode: 'derived' }
+    })
+    assert.equal(shieldedQuote.quoteStatus, 'success')
+    assert.equal(sentBody.refundTo, shielded)
+    assert.equal(sentBody.user, derived)
+    const zcashOnlyQuote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '100000000',
+      availableRaw: '100000000',
+      refundTo: transparent,
+      creditAccount: zecCredit,
+      viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
+    })
+    assert.equal(zcashOnlyQuote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'zec')
+    assert.equal(sentBody.gasDepositsAddress, zecCredit.address)
+    assert.equal(sentBody.refundTo, transparent)
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...input,
+        amount: '200000000',
+        availableRaw: '200000000',
+        refundTo: shielded,
+        creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+        viewer: { chainFamily: 'zcash', walletAddress: shielded, signingMode: 'derived' }
+      }),
+      /unavailable/
+    )
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...input,
+        amount: '200000000',
+        availableRaw: '100000000',
+        refundTo: transparent,
+        creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+        viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
+      }),
+      /unavailable/
+    )
   } finally {
     globalThis.fetch = originalFetch
   }

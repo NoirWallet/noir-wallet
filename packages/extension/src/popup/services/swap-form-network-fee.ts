@@ -1,4 +1,9 @@
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
+import type { PortfolioReadModel } from '@/core/portfolio'
+import type {
+  RheaSwapQuoteView,
+  RheaSwapReviewView,
+  RheaSwapToken
+} from '@/core/services/rhea-swap'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
@@ -8,6 +13,7 @@ import {
 } from '@/popup/services/rhea-evm-review'
 import {
   quoteDepositTransferClient,
+  resolveRheaSwapDestinationIdentity,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
@@ -18,6 +24,34 @@ import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
 } from '@/popup/services/network-fee-presentation'
+
+export function swapFormEvmWalletKey(input: {
+  readonly walletOwnedSource: WalletOwnedQuoteAsset | null
+  readonly portfolio: PortfolioReadModel | null
+  readonly tokenOut: RheaSwapToken | null
+}): string | null {
+  const { walletOwnedSource: source, portfolio, tokenOut } = input
+  if (source?.family !== 'evm') return null
+  let destination
+  try {
+    destination = tokenOut && resolveRheaSwapDestinationIdentity(tokenOut, portfolio)
+  } catch {
+    return null
+  }
+  return JSON.stringify([
+    portfolio?.scope.keyDomainId,
+    portfolio?.scope.accountId,
+    source.chain.chain.id,
+    source.refundAddress,
+    source.asset.asset.id,
+    source.asset.balance.availableRaw,
+    source.networkFeeAsset.asset.id,
+    source.networkFeeAsset.balance.availableRaw,
+    source.networkFeeAsset.metadata.symbol,
+    source.networkFeeAsset.metadata.decimals,
+    destination
+  ])
+}
 
 export function swapFormFeeRequired(
   executionKind: RheaSwapReviewView['execution']['kind'] | null

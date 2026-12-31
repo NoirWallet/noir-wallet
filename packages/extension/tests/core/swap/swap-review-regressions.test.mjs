@@ -1139,6 +1139,23 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
   }
 })
 
+const buildContext = {
+  stage: 'rhea-prepare',
+  ordinarySwap: true,
+  quote: null,
+  quoteKey: null,
+  requestKey: 'current'
+}
+
+it('requests a new quote when the swap session is missing', () => {
+  const error = new RheaSwapClientError('RHEA Swap quote session was not found')
+  assert.deepEqual(getRheaSwapQuoteFailure(error, buildContext), {
+    message: 'Quote expired.',
+    retryable: true,
+    requote: true
+  })
+})
+
 it('keeps a quote timeout retryable when a successful HTTP response also mentions an unsupported route', async () => {
   const api = new RheaSwapApi({
     baseUrl: 'https://api.rhea.finance',
@@ -1225,7 +1242,9 @@ it('preserves the price-moved reason from a RHEA HTTP 400 build for re-quoting',
       if (expectedMessage === priceMoved) {
         assert.equal(error.code, 'PRICE_MOVED')
         assert.equal(error.retryable, false)
-        assert.equal(getRheaSwapErrorMessage(popupError), 'The price changed. Get a new quote.')
+        const failure = getRheaSwapQuoteFailure(popupError, buildContext)
+        assert.equal(failure.message, 'The price changed. Get a new quote.')
+        assert.equal(failure.requote, true)
       }
       return true
     })

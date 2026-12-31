@@ -87,9 +87,10 @@ test('stable spendability metadata failure reloads a snapshot once and requests 
 test('idle probes wait for the remaining blocks while active transactions need just one', async () => {
   const updatedAt = 1_000
   const due = updatedAt + 10 * 25_000
-  const lockedDue = updatedAt + 100 * 25_000
+  const inactiveDue = updatedAt + 100 * 25_000
   const state = {
     isWalletLocked: false,
+    hasActivePage: true,
     hasPersistedSnapshot: true,
     currentHeight: 100,
     job: { status: 'completed', updatedAt, targetHeight: 100 },
@@ -100,10 +101,12 @@ test('idle probes wait for the remaining blocks while active transactions need j
   assert.equal(await check({}), null)
   assert.equal(await check({}, true), 1)
   assert.equal(await check({ now: due }), 10)
-  const locked = { isWalletLocked: true, now: lockedDue - 1 }
-  assert.equal(await check(locked, true), 1)
-  assert.equal(await check(locked), null)
-  assert.equal(await check({ ...locked, now: lockedDue }), 100)
+  const locked = { isWalletLocked: true, now: inactiveDue - 1 }
+  for (const inactive of [locked, { hasActivePage: false, now: inactiveDue - 1 }]) {
+    assert.equal(await check(inactive, true), 1)
+    assert.equal(await check(inactive), null)
+    assert.equal(await check({ ...inactive, now: inactiveDue }), 100)
+  }
   const paused = { ...locked, job: { status: 'paused', updatedAt, targetHeight: 110 } }
   assert.equal(await check(paused), 1)
   assert.equal(await check({ ...paused, hasPersistedSnapshot: false }, true), null)

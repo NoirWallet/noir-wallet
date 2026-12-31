@@ -1,28 +1,53 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import type { RheaSwapProviderView } from '@/core/services/rhea-swap'
 import { cn } from '@/lib/utils'
 import { getRheaSwapProviderPresentation } from '@/popup/services/rhea-swap-client'
 
 const iconSizes = { 20: 'size-5', 24: 'size-6', 28: 'size-7' }
 
 export function RouteProviderLabel({
-  router,
-  routerName,
+  provider,
   size = 20,
-  className
+  compact = false
 }: {
-  readonly router: string
-  readonly routerName?: string
+  readonly provider: RheaSwapProviderView
   readonly size?: keyof typeof iconSizes
-  readonly className?: string
+  readonly compact?: boolean
 }) {
-  const { name, iconUrls } = getRheaSwapProviderPresentation(router, routerName)
+  const steps = getRheaSwapProviderPresentation(provider)
+  const combined = steps.length > 1
+  return (
+    <span
+      className={cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle',
+        combined && size !== 20 && 'basis-full',
+        combined && compact && 'text-xs'
+      )}
+    >
+      {steps.map((step, index) => (
+        <Fragment key={index}>
+          {index > 0 && <span className="shrink-0 text-muted">→</span>}
+          <ProviderBadge {...step} size={combined ? 20 : size} />
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
+function ProviderBadge({
+  name,
+  iconUrls,
+  size
+}: {
+  readonly name: string
+  readonly iconUrls: readonly string[]
+  readonly size: keyof typeof iconSizes
+}) {
   const [failedIcons, setFailedIcons] = useState<readonly string[]>([])
   const iconUrl = iconUrls.find(url => !failedIcons.includes(url))
 
   return (
-    <span
-      className={cn('inline-flex min-w-0 max-w-full items-center gap-2 align-middle', className)}
-    >
+    <span className="inline-flex min-w-0 items-center gap-1">
       {iconUrl ? (
         <img
           key={iconUrl}

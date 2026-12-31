@@ -40,6 +40,7 @@ export const dappMessages = {
   showPermissions: ['View permissions', '권한 보기', '查看權限'],
   hidePermissions: ['Hide permissions', '권한 숨기기', '隱藏權限'],
   authorizedNetworks: ['Authorized networks', '승인된 네트워크', '已授權的網路'],
+  explore: ['Explore', '탐색', '探索'],
   list: ['DApps', '디앱', 'DApps'],
   loadingList: ['Loading DApps', '디앱 불러오는 중', '正在載入 DApps'],
   listUnavailable: ['DApps unavailable', '디앱 목록을 불러올 수 없습니다', '無法載入 DApps 清單'],

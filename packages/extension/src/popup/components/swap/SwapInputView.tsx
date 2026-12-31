@@ -4,12 +4,11 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
-import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import type { SwapToken } from '@/core/services/intents-api'
-import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
+import type { RheaSwapProviderView } from '@/core/services/rhea-swap'
+import type { SwapProviderOptions } from '@/popup/services/rhea-swap-client'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
-  formatBaseUnitDecimalAmount,
   formatFeeAmount,
   formatFiatAmount,
   formatTokenQuantity,
@@ -29,13 +28,55 @@ import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteNotice,
+  NO_SWAP_ROUTE_NOTICE,
+  SWAP_APPROVAL_FAILED,
+  SWAP_SIMULATION_FAILED,
+  SWAP_SLIPPAGE_SUGGESTION
+} from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+
+function ProviderSummary({
+  provider,
+  isBestPrice,
+  amount,
+  symbol,
+  inList = false
+}: {
+  readonly provider: RheaSwapProviderView
+  readonly isBestPrice: boolean
+  readonly amount: string
+  readonly symbol?: string
+  readonly inList?: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <span
+      className={cn(
+        'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium',
+        inList && 'text-sm'
+      )}
+    >
+      <RouteProviderLabel provider={provider} size={inList ? 28 : 24} />
+      {isBestPrice && (
+        <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
+          {t('swap.bestPrice')}
+        </span>
+      )}
+      <span
+        className="ml-auto min-w-0 break-all text-right"
+        title={`${amount} ${formatSymbol(symbol)}`}
+      >
+        {formatTokenQuantity(amount)} {formatSymbol(symbol)}
+      </span>
+    </span>
+  )
+}
 
 export function SwapProviderCard({
   slippage,
-  providerName,
-  routerName,
+  provider,
   outputAmount,
   outputSymbol,
   isBestPrice = false,
@@ -43,8 +84,7 @@ export function SwapProviderCard({
   details
 }: {
   readonly slippage: number
-  readonly providerName: string
-  readonly routerName?: string
+  readonly provider: RheaSwapProviderView
   readonly outputAmount: string
   readonly outputSymbol: string
   readonly isBestPrice?: boolean
@@ -63,25 +103,12 @@ export function SwapProviderCard({
         {action}
       </div>
       <div className="mt-1.5 rounded-md bg-white/5 px-2.5 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <RouteProviderLabel
-            router={providerName}
-            routerName={routerName}
-            size={24}
-            className="font-medium"
-          />
-          {isBestPrice && (
-            <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-              {t('swap.bestPrice')}
-            </span>
-          )}
-          <span
-            className="ml-auto min-w-0 truncate text-right font-medium"
-            title={`${outputAmount} ${formatSymbol(outputSymbol)}`}
-          >
-            {formatTokenQuantity(outputAmount)} {formatSymbol(outputSymbol)}
-          </span>
-        </div>
+        <ProviderSummary
+          provider={provider}
+          isBestPrice={isBestPrice}
+          amount={outputAmount}
+          symbol={outputSymbol}
+        />
         {details}
       </div>
     </div>
@@ -106,12 +133,8 @@ interface SwapInputViewProps {
   fromFiat: string
   toFiat: string
   rate: string
-  providerName?: string
-  routerName?: string
-  providerAlternatives?: readonly RheaSwapRouteView[]
-  providerSelectedAmountRaw?: string
+  providerOptions?: SwapProviderOptions
   showProviderCard?: boolean
-  providerIsBestPrice?: boolean
   onSelectProviderRoute?: (index: number) => void
   onRefreshQuote?: () => void
   topContent?: ReactNode
@@ -577,12 +600,8 @@ export function SwapInputView({
   fromFiat,
   toFiat,
   rate,
-  providerName,
-  routerName,
-  providerAlternatives = [],
-  providerSelectedAmountRaw,
+  providerOptions,
   showProviderCard = false,
-  providerIsBestPrice = false,
   onSelectProviderRoute,
   onRefreshQuote,
   topContent,
@@ -644,6 +663,11 @@ export function SwapInputView({
   const [showRefundAddress, setShowRefundAddress] = useState(false)
   const [recipientSelectorOpen, setRecipientSelectorOpen] = useState(false)
   const [routesOpen, setRoutesOpen] = useState(false)
+  const {
+    provider,
+    alternatives: providerAlternatives = [],
+    isBestPrice = false
+  } = providerOptions ?? {}
   const destinationBadge =
     destinationBadgeOverride ??
     (isZecDestination && !requiresRecipientAddress ? addressType : undefined)
@@ -653,6 +677,8 @@ export function SwapInputView({
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const suggestSlippage = quoteError === SWAP_SLIPPAGE_SUGGESTION
+  const simulationFailed = quoteError === SWAP_SIMULATION_FAILED
   const providerNetworkFeeLabel =
     !networkFeeControl && isZecSource && networkFee !== undefined
       ? `${formatFeeAmount(networkFee)} ZEC`
@@ -778,14 +804,13 @@ export function SwapInputView({
           />
         </div>
 
-        {showProviderCard && providerName && tokenOut && (
+        {showProviderCard && provider && tokenOut && (
           <SwapProviderCard
             slippage={slippage}
-            providerName={providerName}
-            routerName={routerName}
+            provider={provider}
             outputAmount={estimatedOut}
             outputSymbol={tokenOut.symbol}
-            isBestPrice={providerIsBestPrice}
+            isBestPrice={isBestPrice}
             action={
               providerAlternatives.length > 0 ? (
                 <button
@@ -854,10 +879,10 @@ export function SwapInputView({
 
         {hasQuoteDetails && !showProviderCard && (
           <div className="mt-3 space-y-2 rounded-lg border border-white/15 px-2.5 py-2.5 text-xs font-medium leading-4">
-            {providerName && !showProviderCard && (
+            {provider && !showProviderCard && (
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="text-muted">{t('send.provider')}</span>
-                <RouteProviderLabel router={providerName} routerName={routerName} />
+                <RouteProviderLabel provider={provider} />
               </div>
             )}
             <div className="flex min-w-0 items-center justify-between gap-2">
@@ -925,20 +950,26 @@ export function SwapInputView({
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />
-        ) : !isQuoting && quoteError === EVM_MINIMUM_RETURN_NOTICE ? (
+        ) : !isQuoting && (suggestSlippage || quoteError === SWAP_APPROVAL_FAILED) ? (
           <TransactionNotice
-            message={t('swap.slippageExceeded')}
-            tone="error"
-            onRetry={onAdjustSlippage}
-            retryLabel={t('swap.adjustSlippage')}
+            message={t('swap.unableToSwap')}
+            tone={suggestSlippage ? 'warning' : 'error'}
+            onRetry={suggestSlippage ? onAdjustSlippage : onRetryQuote}
+            retryLabel={suggestSlippage ? t('swap.tryAdjustingSlippage') : undefined}
             className="mt-2"
           />
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
             message={quoteNotice ?? quoteError}
-            tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
-            retryLabel={retryQuoteLabel}
+            tone={quoteNotice && !simulationFailed ? 'muted' : undefined}
+            onRetry={
+              simulationFailed
+                ? onRefreshQuote
+                : quoteError === NO_SWAP_ROUTE_NOTICE
+                  ? undefined
+                  : onRetryQuote
+            }
+            retryLabel={simulationFailed ? t('swap.newQuote') : retryQuoteLabel}
             className="mt-2"
           />
         ) : null}
@@ -1031,27 +1062,15 @@ export function SwapInputView({
             <Icon icon="lucide:refresh-cw" width={17} />
           </button>
           <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-5">
-            {providerName && (
+            {provider && (
               <div className="min-h-[98px] rounded-lg border border-primary bg-white/5 px-3 py-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <RouteProviderLabel
-                    router={providerName}
-                    routerName={routerName}
-                    size={28}
-                    className="text-sm font-medium"
-                  />
-                  {providerIsBestPrice && (
-                    <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-                      {t('swap.bestPrice')}
-                    </span>
-                  )}
-                  <span
-                    className="ml-auto min-w-0 truncate text-right text-sm font-medium"
-                    title={`${estimatedOut} ${formatSymbol(tokenOut?.symbol)}`}
-                  >
-                    {formatTokenQuantity(estimatedOut)} {formatSymbol(tokenOut?.symbol)}
-                  </span>
-                </div>
+                <ProviderSummary
+                  inList
+                  provider={provider}
+                  isBestPrice={isBestPrice}
+                  amount={estimatedOut}
+                  symbol={tokenOut?.symbol}
+                />
                 {providerFees}
               </div>
             )}
@@ -1065,31 +1084,13 @@ export function SwapInputView({
                 }}
                 className="wallet-interactive min-h-[98px] w-full rounded-lg border border-white/10 bg-white/5 px-3 py-3 text-left hover:border-white/30"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <RouteProviderLabel
-                    router={route.router}
-                    routerName={route.routerName}
-                    size={28}
-                    className="text-sm font-medium"
-                  />
-                  {providerSelectedAmountRaw &&
-                    BigInt(route.estimatedOut) >= BigInt(providerSelectedAmountRaw) &&
-                    providerAlternatives.every(
-                      other => BigInt(route.estimatedOut) >= BigInt(other.estimatedOut)
-                    ) && (
-                      <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-                        {t('swap.bestPrice')}
-                      </span>
-                    )}
-                  <span className="ml-auto min-w-0 truncate text-right text-sm font-medium">
-                    {tokenOut
-                      ? formatTokenQuantity(
-                          formatBaseUnitDecimalAmount(route.estimatedOut, tokenOut.decimals)
-                        )
-                      : '—'}{' '}
-                    {formatSymbol(tokenOut?.symbol)}
-                  </span>
-                </span>
+                <ProviderSummary
+                  inList
+                  provider={route.provider}
+                  isBestPrice={route.isBestPrice}
+                  amount={route.amount}
+                  symbol={tokenOut?.symbol}
+                />
               </button>
             ))}
           </div>

@@ -22,10 +22,13 @@ import { credentialSession } from './credential-session'
 import {
   deriveEvmGasStationPrivateAddress,
   gasStationSignerFields,
+  resolveActiveGasStationZecAddress,
   signEvmGasStationMessage,
   signGasStationIdentity,
   supportsGasStationSigning
 } from './gas-station-signer'
+import { resolveZcashOneClickViewer } from './one-click-status'
+import type { FundingSource } from '@/types/wallet'
 
 const scopedApis = new Map<string, GasStationApi>()
 
@@ -449,6 +452,36 @@ async function signBindingBatch(
   }
 }
 
+function isZecBindAddress(address: string): boolean {
+  return /^[0-9a-f]{66}$/.test(address)
+}
+
+async function signZecBindAddress(
+  scope: Scope,
+  epoch: string,
+  time: number,
+  base: string,
+  address: string
+): Promise<{ signature: string }> {
+  if (!isZecBindAddress(address)) throw new Error('Invalid ZEC binding address')
+  const identity = await resolveActiveGasStationZecAddress(scope.keyDomainId, scope.network)
+  if (identity !== address)
+    throw new Error('ZEC binding address does not match Gas Station identity')
+  const proof = await signGasStationIdentity({
+    walletId: scope.keyDomainId,
+    network: scope.network,
+    globalUnlockEpoch: epoch,
+    intent: { kind: 'bind-address', time, base, family: 'zec', address }
+  })
+  if (
+    proof.family !== 'zec' ||
+    proof.address.toLowerCase() !== address ||
+    !ZEC_SIGNATURE.test(proof.signature)
+  )
+    throw new Error('Wrong ZEC binding signer')
+  return { signature: proof.signature }
+}
+
 async function signAddress(scope: Scope, family: ChainFamily, address: string, message: string) {
   const key = parseKeyDomainId(scope.keyDomainId)
   const snapshot = await readActiveStorageV2Snapshot(bindingRepository)
@@ -634,18 +667,24 @@ export function handleGasStationBinding(
   }
 ): void {
   const family = message.family
-  const address = message.address
+  const address =
+    typeof message.address === 'string' &&
+    (family === 'evm' || family === 'near' || family === 'zec')
+      ? message.address.toLowerCase()
+      : message.address
   if (
     getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
     dependencies.isUnavailable() ||
-    (family !== 'evm' && family !== 'solana' && family !== 'near') ||
+    (family !== 'evm' && family !== 'solana' && family !== 'near' && family !== 'zec') ||
     typeof address !== 'string' ||
     address.length > 128 ||
     (family === 'evm'
       ? !/^0x[0-9a-f]{40}$/.test(address)
       : family === 'solana'
         ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)
-        : !/^[a-z0-9_.-]{2,64}$/.test(address))
+        : family === 'zec'
+          ? !isZecBindAddress(address)
+          : !/^[a-z0-9_.-]{2,64}$/.test(address))
   ) {
     sendResponse({ error: 'Address binding unavailable' })
     return
@@ -682,7 +721,10 @@ export function handleGasStationBinding(
     const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${family}:${address}`)))
     const batch = await signBindingBatch(scope, epoch, time, itemsHash)
     const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${family}\nAddress: ${address}\nTime: ${time}`
-    const signed = await signAddress(scope, family, address, ownMessage)
+    const signed =
+      family === 'zec'
+        ? await signZecBindAddress(scope, epoch, time, batch.base, address)
+        : await signAddress(scope, family, address, ownMessage)
     await assertActive()
     await api.bind({
       time,
@@ -711,4 +753,94 @@ export function handleGasStationBinding(
   })()
     .then(result => sendResponse({ result }))
     .catch(() => sendResponse({ error: 'Address binding unavailable' }))
+}
+
+export function handleGasStationZecAddress(
+  _message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (
+    response: { result: { family: 'zec'; address: string } } | { error: string }
+  ) => void,
+  dependencies: {
+    network: Network
+    readActiveScope: () => Promise<Scope | null>
+    isUnavailable: () => boolean
+  }
+): void {
+  if (
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    dependencies.isUnavailable()
+  ) {
+    sendResponse({ error: 'ZEC Gas Station address unavailable' })
+    return
+  }
+  void (async () => {
+    const scope = await dependencies.readActiveScope()
+    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    const address = await resolveActiveGasStationZecAddress(scope.keyDomainId, scope.network)
+    return { family: 'zec' as const, address }
+  })()
+    .then(result => sendResponse({ result }))
+    .catch(() => sendResponse({ error: 'ZEC Gas Station address unavailable' }))
+}
+
+export function handleGasStationZecQuoteViewer(
+  message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (
+    response:
+      | {
+          result: {
+            chainFamily: 'zcash'
+            walletAddress: string
+            signingMode: 'transparent' | 'derived'
+          }
+        }
+      | { error: string }
+  ) => void,
+  dependencies: {
+    network: Network
+    readActiveScope: () => Promise<Scope | null>
+    isUnavailable: () => boolean
+  }
+): void {
+  if (
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    dependencies.isUnavailable()
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  const fundingSource = message.fundingSource
+  const refundTo = message.refundTo
+  if (
+    (fundingSource !== 'transparent' && fundingSource !== 'shielded') ||
+    typeof refundTo !== 'string' ||
+    refundTo.length === 0
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  void (async () => {
+    const scope = await dependencies.readActiveScope()
+    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    const viewer = await resolveZcashOneClickViewer(
+      { network: scope.network, walletId: scope.keyDomainId, accountId: scope.accountId },
+      refundTo,
+      fundingSource as FundingSource
+    )
+    if (
+      viewer?.chainFamily !== 'zcash' ||
+      (viewer.signingMode !== 'transparent' && viewer.signingMode !== 'derived')
+    ) {
+      throw new Error('ZEC Gas Station quote viewer unavailable')
+    }
+    return {
+      chainFamily: 'zcash' as const,
+      walletAddress: viewer.walletAddress,
+      signingMode: viewer.signingMode
+    }
+  })()
+    .then(result => sendResponse({ result }))
+    .catch(() => sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' }))
 }

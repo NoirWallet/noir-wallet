@@ -22,10 +22,10 @@ import {
   parseRheaSwapQuoteRequest,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
-  readRheaSwapRouterName,
   rheaSwapCatalogTokenKey,
   resolveNewRheaQuoteFundingSource,
   toRheaSwapExecutionView,
+  toRheaSwapProviderView,
   toRheaSwapToken,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteView,
@@ -420,10 +420,9 @@ export class RheaSwapService {
     const timeEstimateSeconds =
       typeof rawTimeEstimate === 'string' ? Number(rawTimeEstimate) : rawTimeEstimate
     return Object.freeze({
-      ...this.toQuoteView(updated, quote),
+      ...this.toQuoteView(updated, quote, build),
       estimatedOut: build.estimatedOut,
       minAmountOut: build.minAmountOut,
-      router: build.router,
       executionId: build.executionId,
       ...(record.request.confidentiality === 'basic' &&
       typeof timeEstimateSeconds === 'number' &&
@@ -1411,7 +1410,11 @@ export class RheaSwapService {
     }
   }
 
-  private toQuoteView(record: RheaSwapQuoteSessionRecord, quote: Quote): RheaSwapQuoteView {
+  private toQuoteView(
+    record: RheaSwapQuoteSessionRecord,
+    quote: Quote,
+    build?: SwapBuild
+  ): RheaSwapQuoteView {
     if (!record.request.recipient) throw new Error('RHEA Swap quote is missing its recipient')
     const bps = quote.route.raw?.appFeeBps
     return Object.freeze({
@@ -1423,14 +1426,12 @@ export class RheaSwapService {
       ...(typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10_000
         ? { appFeeBps: bps }
         : {}),
-      router: quote.route.router,
-      routerName: readRheaSwapRouterName(quote.route.raw?.routerName),
+      ...toRheaSwapProviderView(quote.route, build),
       alternatives: Object.freeze(
         this.selectableAlternatives(quote).map((route, index) =>
           Object.freeze({
             index: index + 1,
-            router: route.router,
-            routerName: readRheaSwapRouterName(route.raw?.routerName),
+            ...toRheaSwapProviderView(route),
             estimatedOut: route.amountOut,
             minAmountOut: route.minAmountOut
           })

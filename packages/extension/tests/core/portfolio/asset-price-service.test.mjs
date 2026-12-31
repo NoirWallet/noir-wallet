@@ -874,7 +874,7 @@ test('preserves shared prices when a dynamic asset catalog changes', async () =>
   const second = createService(mappings[1])
 
   await first.refresh()
-  now += 61_000
+  now += 1_000
   await second.refresh()
   expect(stored.quotes.map(quote => quote.assetId)).toEqual([
     mappings[0].assetId,

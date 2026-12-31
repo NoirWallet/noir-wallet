@@ -193,12 +193,30 @@ test.describe('Unified active Portfolio coordinator', () => {
         }
       ]
     })
-    const disabled = await portfolio.readCachedActive()
+    const marker = { chainId: evmChainId, domain: 'chain', revision: 1, invalidatedAt: 9_000 }
+    const service = new BackgroundPortfolioService({
+      coordinator: portfolio,
+      readScope: async () => ({
+        network: 'mainnet',
+        generationId,
+        keyDomainId,
+        accountId,
+        runtimeKey: 'rpc-1'
+      }),
+      enrich: async model => model,
+      readInvalidations: async () => [marker],
+      acknowledgeInvalidations: async () => {
+        throw new Error('Unrefreshed chain acknowledged')
+      }
+    })
+    const disabled = parsePortfolioReadModel(await service.readCachedActive(), chains, assets)
+    expect(disabled.status).toBe('ready')
     expect(disabled?.chains.map(item => item.chain.family)).toEqual(['zcash'])
     expect(disabled?.assets.map(item => item.metadata.symbol)).toEqual(['ZEC'])
     expect(reads).toBe(0)
     evmEnabled = true
-    const enabled = await portfolio.readCachedActive()
+    const enabled = parsePortfolioReadModel(await service.readCachedActive(), chains, assets)
+    expect(enabled.status).toBe('partial')
     expect(enabled?.assets.map(item => item.metadata.symbol)).toEqual(['ZEC', 'ETH', 'USDC'])
     expect(reads).toBe(1)
   })

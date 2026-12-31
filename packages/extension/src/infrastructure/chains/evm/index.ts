@@ -45,7 +45,8 @@ const historyCapabilities = evmHistoryApiOrigin
 
 export function createConfiguredEvmRpcClient(
   network: Network,
-  configuredNetwork: EvmNetworkConfig = getEvmNetworkConfig(network)
+  configuredNetwork: EvmNetworkConfig = getEvmNetworkConfig(network),
+  purpose?: 'portfolio'
 ): EvmBalanceRpc &
   EvmContractRpc &
   EvmTransactionRpc &
@@ -69,7 +70,11 @@ export function createConfiguredEvmRpcClient(
     : builtin
       ? () => getEvmRpcEndpointOptions(network, configuredNetwork.chainId)
       : [preferred]
-  return createEvmRpcFailoverClient({ chainId: configuredNetwork.chainId, endpoints })
+  return createEvmRpcFailoverClient({
+    chainId: configuredNetwork.chainId,
+    endpoints,
+    timeoutMs: purpose === 'portfolio' && builtin && !manuallySelected ? 2_500 : undefined
+  })
 }
 
 export { attestEvmRpcEndpoint, type AttestEvmRpcEndpointInput } from './evm-network-attestation'

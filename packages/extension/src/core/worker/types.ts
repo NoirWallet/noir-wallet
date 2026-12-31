@@ -642,6 +642,13 @@ export interface RPCSchema {
             recipient: string
             amount: string
           }
+        | {
+            kind: 'bind-address'
+            time: number
+            base: string
+            family: 'zec'
+            address: string
+          }
     }
     response: { address: string; signature: string }
   }

@@ -2,11 +2,11 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { mapEvmWalletRuntimeError } from '../../../src/background/evm-wallet-runtime-error.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
+import { EvmSequentialSimulationRevertedError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
-  getSwapPrepareRequoteMessage,
   retrySwapRead,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
@@ -15,7 +15,10 @@ import {
   createEvmWalletClient,
   EvmWalletClientError
 } from '../../../src/popup/services/evm-wallet-client.ts'
-import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
+import {
+  isSwapQuotePriceMoved,
+  SWAP_SLIPPAGE_SUGGESTION
+} from '../../../src/popup/services/swap-quote-error-message.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 
@@ -120,6 +123,7 @@ test('retries one invalid swap read and keeps a persistent runtime error out of 
   for (const failure of [
     error,
     new RheaSwapClientError(error.message),
+    new RheaSwapClientError('RHEA Swap returned an invalid response'),
     new Error('Intents Swap response is invalid'),
     new Error('The message port closed before a response was received.')
   ]) {
@@ -131,7 +135,11 @@ test('retries one invalid swap read and keeps a persistent runtime error out of 
 })
 
 test('does not retry a business failure or a read for outdated swap inputs', async () => {
-  const insufficientFunds = new EvmWalletClientError('insufficient-funds', 'Insufficient funds')
+  const insufficientFunds = new EvmWalletClientError(
+    'insufficient-funds',
+    'The EVM balance is insufficient',
+    '1'
+  )
   const invalidResult = new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
   let attempts = 0
   let current = true
@@ -142,12 +150,65 @@ test('does not retry a business failure or a read for outdated swap inputs', asy
   await expect(retrySwapRead(read(insufficientFunds), () => current)).rejects.toBe(
     insufficientFunds
   )
+  expect(
+    getRheaSwapQuoteFailure(insufficientFunds, prepareContext('evm-prepare-contract-call'))
+  ).toEqual({
+    message: 'Not enough balance to cover the amount and network fee.',
+    retryable: false,
+    feeShortfall: true
+  })
   expect(attempts).toBe(1)
   const pending = retrySwapRead(read(invalidResult), () => current)
   await Promise.resolve()
   current = false
   await expect(pending).rejects.toBe(invalidResult)
   expect(attempts).toBe(2)
+})
+
+function prepareContext(stage) {
+  return {
+    stage,
+    ordinarySwap: true,
+    quote: { router: 'provider', receivedAt: Date.now(), expiresAt: null },
+    quoteKey: 'current',
+    requestKey: 'current'
+  }
+}
+
+test('distinguishes slippage from simulation failures without automatically re-quoting', () => {
+  const build = prepareContext('rhea-prepare')
+  const slippage = new RheaSwapClientError('Slippage tolerance exceeded')
+  const noRoute = 'No route found. Try a different amount or token.'
+  expect(getRheaSwapQuoteFailure(slippage, build)).toEqual({
+    message: SWAP_SLIPPAGE_SUGGESTION,
+    retryable: false
+  })
+  expect(getRheaSwapQuoteFailure(slippage, { ...build, quoteKey: 'previous' }).message).toBe(
+    noRoute
+  )
+  expect(getRheaSwapQuoteFailure(new Error('route_not_found'), build).message).toBe(noRoute)
+  for (const reason of ['fetch failed', 'Unknown build error']) {
+    expect(getRheaSwapQuoteFailure(new Error(reason), build)).toEqual({
+      message: 'Quote unavailable. Please try again.',
+      retryable: true
+    })
+  }
+  const stage = prepareContext('evm-estimate-swap-gas-after-approval')
+  const simulation = call =>
+    new RheaSwapClientError(new EvmSequentialSimulationRevertedError(undefined, call).message)
+  const failed = { message: 'Unable to swap. Get a new quote.', retryable: true }
+  expect(getRheaSwapQuoteFailure(simulation('swap'), stage)).toEqual(failed)
+  expect(getRheaSwapQuoteFailure(simulation('approval'), stage)).toEqual({
+    message: 'Unable to swap.',
+    retryable: true
+  })
+  const error = new EvmWalletClientError(
+    'simulation-failed',
+    'The EVM transaction failed simulation'
+  )
+  for (const step of ['evm-estimate-swap', 'evm-prepare-contract-call']) {
+    expect(getRheaSwapQuoteFailure(error, prepareContext(step))).toEqual(failed)
+  }
 })
 
 test('shows the minimum-return failure when preparing a recovered EVM Swap', async () => {
@@ -167,12 +228,14 @@ test('shows the minimum-return failure when preparing a recovered EVM Swap', asy
   const failure = await retrySwapRead(prepare, () => true).catch(error => error)
   expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
   expect(attempts).toBe(1)
-  const notice = 'Adjust slippage.'
-  expect(getRheaSwapErrorMessage(failure)).toBe(notice)
+  expect(getRheaSwapErrorMessage(failure)).toBe(SWAP_SLIPPAGE_SUGGESTION)
   const sequentialFailure = new RheaSwapClientError(failure.message)
   expect(
-    getSwapPrepareRequoteMessage('evm-estimate-swap-gas-after-approval', sequentialFailure)
-  ).toBe(notice)
+    getRheaSwapQuoteFailure(
+      sequentialFailure,
+      prepareContext('evm-estimate-swap-gas-after-approval')
+    )
+  ).toMatchObject({ message: SWAP_SLIPPAGE_SUGGESTION, requote: true })
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

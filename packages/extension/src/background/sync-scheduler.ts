@@ -940,6 +940,47 @@ export class SyncScheduler {
     return catchUp
   }
 
+  async settleExpiredBonsaiSend(walletId: string, accountId: string, height: number) {
+    const runtime = backgroundZcashWalletRuntime
+    const network = runtime.getNetwork()
+    const canRefresh = () => {
+      const state = useWalletStore.getState()
+      return (
+        !this.removedWalletIds.has(walletId) &&
+        state.currentNetwork === network &&
+        state.currentWalletId === walletId &&
+        state.currentAccountId === accountId &&
+        isZcashSyncEnabled(walletId, accountId)
+      )
+    }
+    if (this.isTxPaused() || !canRefresh()) return false
+    if (runtime.needsSyncCredential(walletId)) {
+      if (!(await credentialSession.hasUnlockSession()) || !canRefresh()) return false
+      this.requestPassiveSync()
+    }
+    return this.enqueueCheckpoint(
+      walletId,
+      async signal => {
+        if (
+          signal.aborted ||
+          !canRefresh() ||
+          runtime.isLocked() ||
+          (await this.blockQuarantinedSync(walletId))
+        )
+          return false
+        await runtime.ensureWalletReadyForSync(walletId, accountId)
+        if (signal.aborted || !canRefresh()) return false
+        const projection = () =>
+          useAccountDataStore.getState().getBalance(network, walletId, accountId)?.bonsaiAccount
+        const previous = projection()
+        await runtime.refreshBonsaiBalance(walletId, signal, height)
+        const current = projection()
+        return !signal.aborted && canRefresh() && !!current && current !== previous
+      },
+      true
+    )
+  }
+
   async runTransactionSettlement(
     network: Network,
     walletId: string,

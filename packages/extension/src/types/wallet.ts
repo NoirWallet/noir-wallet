@@ -154,7 +154,7 @@ export type TransactionStatus = 'pending' | 'confirming' | 'relay_confirmed' | '
 
 export interface QuoteBinding {
   provider?: 'near-intents' | 'rhea-cross-chain-dex'
-  userAction?: 'transfer' | 'swap'
+  userAction?: 'transfer' | 'swap' | 'gas-station-deposit'
   quoteHandle?: string
   executionId?: string
   router?: string

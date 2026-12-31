@@ -91,6 +91,7 @@ type PortfolioConfiguration = Parameters<typeof createBackgroundPortfolioCoordin
 interface BalanceStoreOptions {
   readonly bitcoinAddressBalancesEnabled: boolean
   readonly ready: () => Promise<unknown>
+  readonly onVisibilityChange: () => void
   readonly hasUnlockSession: () => Promise<boolean>
   readonly readConfidentialSource: () => ConfidentialFundingCoordinator | null
   readonly readTokenDisplayPolicy: () => Promise<TokenDisplayPolicy>
@@ -239,9 +240,9 @@ export class BalanceStore {
     }
     this.ports.set(port, { visible: false, confidential: null })
     port.onDisconnect.addListener(() => {
-      const wasVisible = this.ports.get(port)
+      const wasVisible = this.ports.get(port)?.visible
       this.ports.delete(port)
-      if (wasVisible?.visible) this.onVisibilityChanged()
+      if (wasVisible) this.onVisibilityChanged(wasVisible)
     })
     port.onMessage.addListener((message: unknown) => {
       const demand = parseBalanceDemand(message)
@@ -264,7 +265,7 @@ export class BalanceStore {
         )
       )
         this.refreshVisible(false)
-      this.onVisibilityChanged()
+      this.onVisibilityChanged(wasVisible)
     })
     return true
   }
@@ -310,12 +311,14 @@ export class BalanceStore {
     return true
   }
 
-  private hasVisibleConsumer(): boolean {
+  hasVisibleConsumer(): boolean {
     return [...this.ports.values()].some(demand => demand.visible)
   }
 
-  private onVisibilityChanged(): void {
-    if (!this.hasVisibleConsumer()) {
+  private onVisibilityChanged(wasVisible: boolean): void {
+    const visible = this.hasVisibleConsumer()
+    if (visible !== wasVisible) this.options.onVisibilityChange()
+    if (!visible) {
       this.clearWake()
       this.portfolioRecovery.reset()
     }
