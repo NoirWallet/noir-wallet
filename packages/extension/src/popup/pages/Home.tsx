@@ -988,7 +988,7 @@ export function Home({
             onValueChange={value => {
               if (
                 value === 'assets' ||
-                value === 'dapp' ||
+                value === 'explore' ||
                 value === 'providers' ||
                 value === 'activity'
               ) {
@@ -1011,10 +1011,13 @@ export function Home({
             <div className="home-portfolio-tabs sticky top-0 z-10 flex h-10 shrink-0 items-center gap-3 bg-background px-[17px]">
               <PageTabsList className="h-full flex-1 gap-9">
                 <PageTabsTrigger value="assets">{t('portfolio.tokens')}</PageTabsTrigger>
-                <PageTabsTrigger value={showProviders ? 'providers' : 'dapp'}>
-                  {t(showProviders ? 'portfolio.providers' : 'dapp.list')}
-                </PageTabsTrigger>
+                {showProviders && (
+                  <PageTabsTrigger value="providers">{t('portfolio.providers')}</PageTabsTrigger>
+                )}
                 <PageTabsTrigger value="activity">{t('portfolio.activity')}</PageTabsTrigger>
+                {!showProviders && (
+                  <PageTabsTrigger value="explore">{t('dapp.explore')}</PageTabsTrigger>
+                )}
               </PageTabsList>
               {showInlineSyncProgress && (
                 <ZcashSyncProgress
@@ -1045,7 +1048,7 @@ export function Home({
                   )}
                 </TabsContent>
               ) : (
-                <TabsContent value="dapp" className="mt-0">
+                <TabsContent value="explore" className="mt-0">
                   <HomeDAppList account={effectiveAccount} connections={connectedDApps} />
                 </TabsContent>
               )}
