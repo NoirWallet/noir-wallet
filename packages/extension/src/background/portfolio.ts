@@ -102,7 +102,7 @@ export function createBackgroundPortfolioCoordinator(
           chainId,
           chains,
           assets,
-          rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, evmNetwork),
+          rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, evmNetwork, 'portfolio'),
           resolvePrivateExecutionAddress: async context => {
             if (!credentialSession.hasUnlockSession()) return null
             const binding = parseEvmAccountBinding(context.chainAccount, chainId)

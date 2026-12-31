@@ -220,6 +220,8 @@ import {
   bindActiveGasStationAddress,
   handleGasStationBinding,
   handleGasStationWithdrawal,
+  handleGasStationZecAddress,
+  handleGasStationZecQuoteViewer,
   scopedGasStationApiFor
 } from './gas-station'
 import {
@@ -342,6 +344,10 @@ import {
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
+import {
+  isNativeZecIntentsSwapBinding,
+  readNearIntentsZcashDepositDeadline
+} from '@/core/services/native-zec-intents-swap'
 import {
   markNativeZecIntentsSwapTerminal,
   readNativeZecIntentsSwapStatus
@@ -620,6 +626,9 @@ let evmPortfolioConformanceCoordinator: ReturnType<
 const balanceStore = new BalanceStore({
   bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
   ready: () => multichainStartupReady,
+  onVisibilityChange: () => {
+    void mempool.reconcile()
+  },
   hasUnlockSession: () =>
     networkRestartRequired || walletLockCleanupPending
       ? Promise.resolve(false)
@@ -2394,7 +2403,8 @@ const evmSigningConformanceClient = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
 let walletLockCleanupPending = false
 const mempool = registerZcashMempool(
   runtimeNetworkReady,
-  () => networkRestartRequired || walletLockCleanupPending
+  () => networkRestartRequired || walletLockCleanupPending,
+  () => balanceStore.hasVisibleConsumer()
 )
 const readAutoLockDuration = async () => {
   const settings = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
@@ -2802,6 +2812,7 @@ async function requestPeriodicBalanceSync(
   const now = Date.now()
   const minGap = await getPeriodicSyncGap({
     isWalletLocked: !hasUnlockSession,
+    hasActivePage: !!homeSignal || balanceStore.hasVisibleConsumer(),
     hasPersistedSnapshot: snapshot,
     job,
     currentHeight: scannedHeight(),
@@ -3207,6 +3218,24 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (runtimeMessage.type === 'GAS_STATION_BIND_ADDRESS') {
     handleGasStationBinding(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_ZEC_ADDRESS') {
+    handleGasStationZecAddress(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_ZEC_QUOTE_VIEWER') {
+    handleGasStationZecQuoteViewer(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
       readActiveScope: readActiveWalletScope,
       isUnavailable: () => networkRestartRequired || walletLockCleanupPending
@@ -6747,31 +6776,44 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             Boolean(request.dappRequestId)
           )
           try {
-            const deadline =
-              request.quoteBinding?.provider === 'near-intents'
-                ? await confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
-                    walletId: request.walletId,
-                    accountId: request.accountId,
-                    transactionId: message.transactionId,
-                    binding: request.quoteBinding,
-                    to: request.to ?? '',
-                    amount: request.amount,
-                    fundingSource: request.fundingSource ?? ''
-                  })
+            const quoteBinding = request.quoteBinding
+            const nativeSwap = isNativeZecIntentsSwapBinding(quoteBinding)
+            if (
+              !nativeSwap &&
+              quoteBinding?.provider === 'near-intents' &&
+              quoteBinding.depositAddress &&
+              (await confidentialFundingCoordinator?.hasNativeZecIntentsDeposit(
+                quoteBinding.depositAddress
+              ))
+            ) {
+              throw new Error('Native ZEC Intents quote is unavailable')
+            }
+            const deadline = nativeSwap
+              ? await confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
+                  walletId: request.walletId,
+                  accountId: request.accountId,
+                  transactionId: message.transactionId,
+                  binding: quoteBinding,
+                  to: request.to ?? '',
+                  amount: request.amount,
+                  fundingSource: request.fundingSource ?? ''
+                })
+              : quoteBinding?.provider === 'near-intents'
+                ? readNearIntentsZcashDepositDeadline(quoteBinding, request.to)
                 : await readRheaZcashTransferDeadline(
                     request.quoteBinding,
                     request.to,
                     request.amount,
                     request.fundingSource
                   )
-            if (request.quoteBinding?.provider === 'near-intents' && !deadline) {
+            if (quoteBinding?.provider === 'near-intents' && !deadline) {
               throw new Error('Native ZEC Intents quote is unavailable')
             }
-            if (request.quoteBinding?.provider === 'near-intents') {
+            if (quoteBinding?.provider === 'near-intents') {
               await transactionRecorder.updateTransaction(
                 buildAccountKey(DEFAULT_NETWORK, request.walletId, request.accountId),
                 message.transactionId,
-                { depositAddress: request.quoteBinding.depositAddress }
+                { depositAddress: quoteBinding.depositAddress }
               )
             }
             if (request.dappRequestId) await assertHardwareDAppBinding(request)
@@ -6853,31 +6895,44 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             signatures
           )
           try {
-            const deadline =
-              request.quoteBinding?.provider === 'near-intents'
-                ? await confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
-                    walletId: request.walletId,
-                    accountId: request.accountId,
-                    transactionId: message.transactionId,
-                    binding: request.quoteBinding,
-                    to: request.to ?? '',
-                    amount: request.amount,
-                    fundingSource: request.fundingSource ?? ''
-                  })
+            const quoteBinding = request.quoteBinding
+            const nativeSwap = isNativeZecIntentsSwapBinding(quoteBinding)
+            if (
+              !nativeSwap &&
+              quoteBinding?.provider === 'near-intents' &&
+              quoteBinding.depositAddress &&
+              (await confidentialFundingCoordinator?.hasNativeZecIntentsDeposit(
+                quoteBinding.depositAddress
+              ))
+            ) {
+              throw new Error('Native ZEC Intents quote is unavailable')
+            }
+            const deadline = nativeSwap
+              ? await confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
+                  walletId: request.walletId,
+                  accountId: request.accountId,
+                  transactionId: message.transactionId,
+                  binding: quoteBinding,
+                  to: request.to ?? '',
+                  amount: request.amount,
+                  fundingSource: request.fundingSource ?? ''
+                })
+              : quoteBinding?.provider === 'near-intents'
+                ? readNearIntentsZcashDepositDeadline(quoteBinding, request.to)
                 : await readRheaZcashTransferDeadline(
                     request.quoteBinding,
                     request.to,
                     request.amount,
                     request.fundingSource
                   )
-            if (request.quoteBinding?.provider === 'near-intents' && !deadline) {
+            if (quoteBinding?.provider === 'near-intents' && !deadline) {
               throw new Error('Native ZEC Intents quote is unavailable')
             }
-            if (request.quoteBinding?.provider === 'near-intents') {
+            if (quoteBinding?.provider === 'near-intents') {
               await transactionRecorder.updateTransaction(
                 buildAccountKey(DEFAULT_NETWORK, request.walletId, request.accountId),
                 message.transactionId,
-                { depositAddress: request.quoteBinding.depositAddress }
+                { depositAddress: quoteBinding.depositAddress }
               )
             }
             if (request.dappRequestId) await assertHardwareDAppBinding(request)
@@ -8721,15 +8776,24 @@ async function handleBackgroundZcashTx(params: {
         if (!sendParams || !approvedFeeZats || approvedFeeZats === '0') {
           throw new Error('Approved network fee is unavailable. Review the transaction again.')
         }
-        nativeIntentsQuote =
-          pendingRecord.quoteBinding?.provider === 'near-intents'
-            ? await confidentialFundingCoordinator?.getNativeZecIntentsSwap(
-                pendingRecord.quoteBinding.quoteHandle ?? ''
-              )
-            : null
+        const quoteBinding = pendingRecord.quoteBinding
+        const nativeSwap = isNativeZecIntentsSwapBinding(quoteBinding)
+        nativeIntentsQuote = nativeSwap
+          ? await confidentialFundingCoordinator?.getNativeZecIntentsSwap(quoteBinding.quoteHandle)
+          : null
         if (
-          pendingRecord.quoteBinding?.provider === 'near-intents' &&
+          nativeSwap &&
           (!nativeIntentsQuote || txType !== 'swap' || !confidentialFundingCoordinator)
+        ) {
+          throw new Error('Native ZEC Intents quote is unavailable')
+        }
+        if (
+          !nativeSwap &&
+          quoteBinding?.provider === 'near-intents' &&
+          quoteBinding.depositAddress &&
+          (await confidentialFundingCoordinator?.hasNativeZecIntentsDeposit(
+            quoteBinding.depositAddress
+          ))
         ) {
           throw new Error('Native ZEC Intents quote is unavailable')
         }
@@ -8738,19 +8802,21 @@ async function handleBackgroundZcashTx(params: {
               walletId,
               accountId,
               transactionId,
-              binding: pendingRecord.quoteBinding!,
+              binding: quoteBinding!,
               to: sendParams.to,
               amount: sendParams.amount,
               fundingSource: sendParams.fundingSource ?? 'shielded',
               sourceAddress: nu8?.sourceAddress
             })
           : (claim?.submissionDeadline ??
-            (await readRheaZcashTransferDeadline(
-              pendingRecord.quoteBinding,
-              sendParams.to,
-              sendParams.amount,
-              sendParams.fundingSource
-            )))
+            (quoteBinding?.provider === 'near-intents'
+              ? readNearIntentsZcashDepositDeadline(quoteBinding, sendParams.to)
+              : await readRheaZcashTransferDeadline(
+                  quoteBinding,
+                  sendParams.to,
+                  sendParams.amount,
+                  sendParams.fundingSource
+                )))
         if (nativeIntentsQuote) {
           claimedNativeQuoteBinding = nativeIntentsQuote.quoteBinding
           await transactionRecorder.updateTransaction(accountKey, transactionId, {

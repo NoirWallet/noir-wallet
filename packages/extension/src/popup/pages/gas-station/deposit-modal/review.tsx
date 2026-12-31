@@ -5,15 +5,14 @@ import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { Button } from '@/popup/components/ui/button'
 import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
-import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
+import type { PreparedDepositSend } from './send'
 import { GasStationReviewRow } from '../components/review-row'
 
-type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
 
 export interface GasStationDepositReviewProps {
   /** The quote and transfer must have been prepared for this exact deposit request. */
-  prepared: DepositTransfer
+  prepared: PreparedDepositSend
   quote: DepositQuote
   /** Service-bound NEAR USDC account credited after the swap. */
   recipient: string
@@ -34,16 +33,20 @@ export function GasStationDepositReview({
 }: GasStationDepositReviewProps) {
   const { t } = useTranslation()
   const [now, setNow] = useState(Date.now())
-  const intent = prepared.review.graph.root.intent
+  const zcash = prepared.family === 'zcash' ? prepared : null
+  const transfer = prepared.family === 'zcash' ? null : prepared.prepared
+  const intent = transfer?.review.graph.root.intent
   const binding = intent?.protocol
-  const source = prepared.source.asset.metadata
-  const fee = getPreparedSwapNetworkFee(prepared)
+  const source = zcash?.source.asset.metadata ?? transfer?.source.asset.metadata
+  const fee = transfer ? getPreparedSwapNetworkFee(transfer) : null
   const deadline = Date.parse(quote.deadline)
-  const expiresAt = Math.min(
-    deadline,
-    prepared.review.review.expiresAt,
-    binding?.provider === 'near-intents' ? binding.expiresAt : Infinity
-  )
+  const expiresAt = zcash
+    ? deadline
+    : Math.min(
+        deadline,
+        transfer?.review.review.expiresAt ?? 0,
+        binding?.provider === 'near-intents' ? binding.expiresAt : Infinity
+      )
 
   useEffect(() => {
     setNow(Date.now())
@@ -52,34 +55,47 @@ export function GasStationDepositReview({
     return () => window.clearTimeout(timer)
   }, [expiresAt])
 
-  const amountRaw = intent?.primaryAmount?.amountRaw
-  const destination = intent?.recipient?.address
+  const amountRaw = zcash?.amountRaw ?? intent?.primaryAmount?.amountRaw
+  const destination = zcash?.quote.depositAddress ?? intent?.recipient?.address
   const quoteAmountsValid =
     /^\d+$/.test(quote.amountOut) &&
     /^\d+$/.test(quote.minAmountOut) &&
     BigInt(quote.minAmountOut) <= BigInt(quote.amountOut)
-  const valid =
-    !!amountRaw &&
-    amountRaw === quote.amountIn &&
-    intent?.primaryAmount?.assetId === prepared.source.asset.asset.id &&
-    intent?.recipient?.chainId === prepared.source.chain.chain.id &&
-    !!destination &&
-    destination === quote.depositAddress &&
-    binding?.provider === 'near-intents' &&
-    binding.kind === 'swap' &&
-    binding.depositAddress === quote.depositAddress &&
-    binding.origin.assetId === prepared.source.asset.asset.id &&
-    binding.refundAddress === prepared.source.refundAddress &&
-    binding.destination.recipient === recipient &&
-    binding.destination.expectedAmountRaw === quote.amountOut &&
-    binding.destination.minimumAmountRaw === quote.minAmountOut &&
-    !!recipient &&
-    !!fee &&
-    intent?.feeLimit?.assetId === prepared.source.networkFeeAsset.asset.id &&
-    Number.isFinite(expiresAt) &&
-    expiresAt > now &&
-    quoteAmountsValid
-  const sourceAmount = amountRaw ? formatBaseUnitDecimalAmount(amountRaw, source.decimals) : '—'
+  const valid = zcash
+    ? zcash.amountRaw === quote.amountIn &&
+      zcash.quote.depositAddress === quote.depositAddress &&
+      zcash.quoteBinding.depositAddress === quote.depositAddress &&
+      zcash.quoteBinding.refundTo === zcash.source.refundAddress &&
+      zcash.quoteBinding.recipient === recipient &&
+      zcash.quoteBinding.expectedAmountOut === quote.amountOut &&
+      zcash.quoteBinding.minAmountOut === quote.minAmountOut &&
+      !!recipient &&
+      !!zcash.fee &&
+      Number.isFinite(expiresAt) &&
+      expiresAt > now &&
+      quoteAmountsValid
+    : !!amountRaw &&
+      amountRaw === quote.amountIn &&
+      intent?.primaryAmount?.assetId === transfer?.source.asset.asset.id &&
+      intent?.recipient?.chainId === transfer?.source.chain.chain.id &&
+      !!destination &&
+      destination === quote.depositAddress &&
+      binding?.provider === 'near-intents' &&
+      binding.kind === 'swap' &&
+      binding.depositAddress === quote.depositAddress &&
+      binding.origin.assetId === transfer?.source.asset.asset.id &&
+      binding.refundAddress === transfer?.source.refundAddress &&
+      binding.destination.recipient === recipient &&
+      binding.destination.expectedAmountRaw === quote.amountOut &&
+      binding.destination.minimumAmountRaw === quote.minAmountOut &&
+      !!recipient &&
+      !!fee &&
+      intent?.feeLimit?.assetId === transfer?.source.networkFeeAsset.asset.id &&
+      Number.isFinite(expiresAt) &&
+      expiresAt > now &&
+      quoteAmountsValid
+  const sourceAmount =
+    amountRaw && source ? formatBaseUnitDecimalAmount(amountRaw, source.decimals) : '—'
   // The deposit route resolves specifically to NEAR USDC (six decimal places).
   const expected = /^\d+$/.test(quote.amountOut)
     ? formatBaseUnitDecimalAmount(quote.amountOut, 6)
@@ -91,10 +107,19 @@ export function GasStationDepositReview({
   return (
     <section aria-label={t('gasStation.reviewDeposit')} className="mt-[18px]">
       <dl>
-        <GasStationReviewRow label={t('common.send')} value={`${sourceAmount} ${source.symbol}`} />
+        <GasStationReviewRow
+          label={t('common.send')}
+          value={`${sourceAmount} ${source?.symbol ?? '—'}`}
+        />
         <GasStationReviewRow
           label={prepared.family === 'evm' ? t('send.maxNetworkFee') : t('send.networkFee')}
-          value={fee ? `${fee.amount} ${fee.symbol}` : '—'}
+          value={
+            zcash
+              ? `${zcash.fee} ${zcash.source.asset.metadata.symbol}`
+              : fee
+                ? `${fee.amount} ${fee.symbol}`
+                : '—'
+          }
         />
         <GasStationReviewRow
           label={t('gasStation.depositAddress')}

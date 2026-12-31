@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
-import type { RheaSwapReviewView, RheaSwapToken } from '@/core/services/rhea-swap'
+import type {
+  RheaSwapProviderView,
+  RheaSwapReviewView,
+  RheaSwapToken
+} from '@/core/services/rhea-swap'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -50,10 +54,8 @@ export function CrossChainSendReviewView({
   readonly sourceAddress?: string
   readonly sourceAccountName?: string
   readonly sourceDomain?: 'public' | 'private'
-  readonly review: Pick<
-    RheaSwapReviewView,
-    'amountIn' | 'estimatedOut' | 'recipient' | 'router' | 'routerName' | 'appFeeBps'
-  >
+  readonly review: RheaSwapProviderView &
+    Pick<RheaSwapReviewView, 'amountIn' | 'estimatedOut' | 'recipient' | 'appFeeBps'>
   readonly routeCost: string | null
   readonly sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
   readonly combinedNetworkFee?: { readonly amount: string; readonly symbol: string }
@@ -228,7 +230,7 @@ export function CrossChainSendReviewView({
           : []),
         {
           label: t('send.provider'),
-          content: <RouteProviderLabel router={review.router} routerName={review.routerName} />
+          content: <RouteProviderLabel provider={review} />
         }
       ]}
       quoteChanges={reviewedQuoteReady ? quoteChanges : undefined}

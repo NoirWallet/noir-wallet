@@ -3,6 +3,7 @@ import { zcashAccountOwnership, type ZcashReceiverLookup } from '@/core/zcash/ac
 import type {
   AssetRef,
   ChainRef,
+  Quote,
   QuoteRequest,
   SwapBuild,
   SwapExecution,
@@ -623,7 +624,16 @@ export interface RheaSwapQuoteRequest {
 
 export type RheaSwapQuoteMode = 'fast' | 'best-price'
 
-export interface RheaSwapQuoteView {
+interface RheaSwapProvider {
+  readonly router: string
+  readonly routerName?: string
+}
+
+export interface RheaSwapProviderView extends RheaSwapProvider {
+  readonly providerSteps?: readonly [RheaSwapProvider, RheaSwapProvider]
+}
+
+export interface RheaSwapQuoteView extends RheaSwapProviderView {
   readonly quoteHandle: string
   readonly appFeeBps?: number
   readonly recipient: string
@@ -631,24 +641,61 @@ export interface RheaSwapQuoteView {
   readonly minAmountOut: string
   /** Actual amount debited from the sender. For EXACT_OUTPUT this is larger than the requested receive amount. */
   readonly amountIn?: string
-  readonly router: string
-  readonly routerName?: string
   readonly alternatives?: readonly RheaSwapRouteView[]
   readonly receivedAt: number
   readonly expiresAt: number | null
 }
 
-export interface RheaSwapRouteView {
+export interface RheaSwapRouteView extends RheaSwapProviderView {
   readonly index: number
-  readonly router: string
-  readonly routerName?: string
   readonly estimatedOut: string
   readonly minAmountOut: string
 }
 
-export function readRheaSwapRouterName(value: unknown): string | undefined {
+function readRheaSwapRouterName(value: unknown): string | undefined {
   const name = typeof value === 'string' ? value.trim() : ''
   return name && name.length <= 128 && !CONTROL_CHARACTERS.test(name) ? name : undefined
+}
+
+function readProvider(value: unknown): RheaSwapProvider | undefined {
+  if (!isRecord(value)) return undefined
+  const router = readRheaSwapRouterName(value.router)
+  return router
+    ? Object.freeze({ router, routerName: readRheaSwapRouterName(value.routerName) })
+    : undefined
+}
+
+function readProviderSteps(value: unknown): RheaSwapProviderView['providerSteps'] {
+  if (!Array.isArray(value) || value.length !== 2) return undefined
+  const preSwap = readProvider(value[0])
+  const bridge = readProvider(value[1])
+  return preSwap && bridge ? Object.freeze([preSwap, bridge] as const) : undefined
+}
+
+export function readRheaSwapProviderView(
+  router: string,
+  value: Record<string, unknown>
+): RheaSwapProviderView {
+  return {
+    router,
+    routerName: readRheaSwapRouterName(value.routerName),
+    providerSteps: readProviderSteps(value.providerSteps)
+  }
+}
+
+export function toRheaSwapProviderView(
+  route: Quote['route'],
+  build?: SwapBuild
+): RheaSwapProviderView {
+  const router = build?.router ?? route.router
+  const quoted = router === route.router ? route.raw : undefined
+  const raw = build?.raw
+  const steps = raw?.preSwap !== undefined || raw?.bridge !== undefined ? raw : quoted
+  return readRheaSwapProviderView(router, {
+    routerName: raw?.routerName ?? quoted?.routerName,
+    providerSteps:
+      (raw?.hasPreSwap ?? steps?.hasPreSwap) === false ? undefined : [steps?.preSwap, steps?.bridge]
+  })
 }
 
 export interface RheaSwapExecutionView {

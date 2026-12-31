@@ -176,6 +176,7 @@ function actionLabel(item: ActivityItem): string {
     return 'Withdraw'
   }
   if (protocol?.userAction === 'transfer') return 'Send'
+  if (protocol?.userAction === 'gas-station-deposit') return 'Gas Station Deposit'
   return actions[item.kind]
 }
 

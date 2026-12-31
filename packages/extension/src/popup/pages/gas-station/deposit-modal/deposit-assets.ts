@@ -24,6 +24,7 @@ export interface DepositAsset {
   readonly iconUrl?: string
   readonly decimals: number
   readonly available: string
+  readonly kind: PortfolioAssetView['asset']['kind']
   readonly fundingSource?: FundingSource
 }
 
@@ -36,6 +37,49 @@ function resolveDepositChainIcon(chainId: string, family?: string, displayName?:
   return chainId
 }
 
+const DEPOSIT_ZCASH_PICKER_SOURCES = [
+  'transparent',
+  'shielded'
+] as const satisfies readonly FundingSource[]
+
+function isDepositZcashNative(
+  view: PortfolioAssetView,
+  network: DepositAssetBalanceContext['network']
+): boolean {
+  return view.asset.kind === 'native' && view.asset.chainId === getZcashChainId(network)
+}
+
+function zcashPortfolioAvailableRaw(view: PortfolioAssetView, source: FundingSource): string {
+  if (source === 'shielded') return view.balance.shieldedRaw ?? '0'
+  if (source === 'bonsai') return view.balance.bonsaiRaw ?? '0'
+  return view.balance.transparentRaw ?? '0'
+}
+
+function depositAssetFromView(
+  view: PortfolioAssetView,
+  portfolio: PortfolioReadModel,
+  context?: DepositAssetBalanceContext
+): DepositAsset {
+  const chain = portfolio.chains.find(item => item.chain.id === view.asset.chainId)?.chain
+  const fundingSource =
+    context && isDepositZcashNative(view, context.network)
+      ? (context.source ?? 'transparent')
+      : undefined
+  return {
+    key: fundingSource ? `${view.asset.id}:${fundingSource}` : view.asset.id,
+    assetId: view.asset.id,
+    chainId: view.asset.chainId,
+    chainName: chain?.displayName ?? view.asset.chainId,
+    chainIcon: resolveDepositChainIcon(view.asset.chainId, chain?.family, chain?.displayName),
+    symbol: view.metadata.symbol,
+    iconUrl: view.metadata.iconUrl,
+    decimals: view.metadata.decimals,
+    available: resolveDepositAssetAvailable(view, context),
+    kind: view.asset.kind,
+    fundingSource
+  }
+}
+
 /**
  * Spendable amount shown by the deposit token selector.
  * Zcash uses the selected funding source; other assets prefer the public account balance.
@@ -44,15 +88,15 @@ export function resolveDepositAssetAvailable(
   view: PortfolioAssetView,
   context?: DepositAssetBalanceContext
 ): string {
-  if (
-    context &&
-    view.asset.kind === 'native' &&
-    view.asset.chainId === getZcashChainId(context.network)
-  ) {
+  if (context && isDepositZcashNative(view, context.network)) {
+    const source = context.source ?? 'transparent'
     if (!context.zcash) {
-      return formatBaseUnitDecimalAmount(view.balance.availableRaw, view.metadata.decimals)
+      return formatBaseUnitDecimalAmount(
+        zcashPortfolioAvailableRaw(view, source),
+        view.metadata.decimals
+      )
     }
-    return getFundingBalance(context.zcash, context.source ?? 'transparent').available
+    return getFundingBalance(context.zcash, source).available
   }
   const publicRaw = view.balance.mainRaw
   const availableRaw = view.balance.availableRaw
@@ -71,26 +115,29 @@ export function listDepositAssets(
   context?: DepositAssetBalanceContext
 ): DepositAsset[] {
   if (!portfolio) return []
-  return portfolio.assets.map(view => {
-    const chain = portfolio.chains.find(item => item.chain.id === view.asset.chainId)?.chain
-    return {
-      key: view.asset.id,
-      assetId: view.asset.id,
-      chainId: view.asset.chainId,
-      chainName: chain?.displayName ?? view.asset.chainId,
-      chainIcon: resolveDepositChainIcon(view.asset.chainId, chain?.family, chain?.displayName),
-      symbol: view.metadata.symbol,
-      iconUrl: view.metadata.iconUrl,
-      decimals: view.metadata.decimals,
-      available: resolveDepositAssetAvailable(view, context),
-      fundingSource:
-        context &&
-        view.asset.kind === 'native' &&
-        view.asset.chainId === getZcashChainId(context.network)
-          ? (context.source ?? 'transparent')
-          : undefined
+  return portfolio.assets.map(view => depositAssetFromView(view, portfolio, context))
+}
+
+/** Native ZEC is listed once per Legacy and Shield source so the picker can tag each row. */
+export function listDepositPickerAssets(
+  portfolio: PortfolioReadModel | null,
+  context: DepositAssetBalanceContext & {
+    readonly unavailableSources?: ReadonlySet<FundingSource>
+  }
+): DepositAsset[] {
+  if (!portfolio) return []
+  const rows: DepositAsset[] = []
+  for (const view of portfolio.assets) {
+    if (!isDepositZcashNative(view, context.network)) {
+      rows.push(depositAssetFromView(view, portfolio, context))
+      continue
     }
-  })
+    for (const source of DEPOSIT_ZCASH_PICKER_SOURCES) {
+      if (context.unavailableSources?.has(source)) continue
+      rows.push(depositAssetFromView(view, portfolio, { ...context, source }))
+    }
+  }
+  return rows
 }
 
 export const DEPOSIT_USD_DECIMALS = 2

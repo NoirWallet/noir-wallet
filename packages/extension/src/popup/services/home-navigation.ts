@@ -1,13 +1,13 @@
 import type { AssetDomain } from './asset-domains'
 
-export type HomeDefaultTab = 'assets' | 'dapp' | 'providers' | 'activity'
+export type HomeDefaultTab = 'assets' | 'explore' | 'providers' | 'activity'
 export type HomeAssetDomain = Exclude<AssetDomain, 'all'>
 
 function isHomeSecondaryTab(
   tab: string | null,
   domain: HomeAssetDomain
-): tab is 'dapp' | 'providers' | 'activity' {
-  return tab === 'activity' || tab === (domain === 'shield' ? 'providers' : 'dapp')
+): tab is 'explore' | 'providers' | 'activity' {
+  return tab === 'activity' || tab === (domain === 'shield' ? 'providers' : 'explore')
 }
 
 export function legacyShieldHomePath(search: string): string | null {
@@ -71,7 +71,7 @@ export function resolveHomeAssetDomain(search: string): HomeAssetDomain {
   const domain = params.get('domain')
   if (domain === 'public' || domain === 'private' || domain === 'shield') return domain
   const tab = params.get('tab')
-  return tab === 'activity' || tab === 'dapp' ? 'public' : 'shield'
+  return tab === 'activity' || tab === 'explore' ? 'public' : 'shield'
 }
 
 export function homeAssetDomainPath(search: string, domain: HomeAssetDomain): string {

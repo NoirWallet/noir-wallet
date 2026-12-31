@@ -7,18 +7,32 @@ import { english, type Translator } from '@/i18n/translator'
 import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/lib/errors'
 
 export { NO_SWAP_ROUTE_NOTICE }
+export const SWAP_APPROVAL_FAILED = english('swap.unableToSwap')
+export const SWAP_SIMULATION_FAILED = 'Unable to swap. Get a new quote.'
+export const SWAP_SLIPPAGE_SUGGESTION = 'Unable to swap. Try adjusting slippage.'
+export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
+export const SWAP_QUOTE_UNAVAILABLE = 'Quote unavailable. Please try again.'
 
 const PRICE_CHANGED = 'The price changed. Get a new quote.'
+
+export function getSwapQuoteRetryLabel(
+  message: string | null | undefined,
+  t: Translator
+): string | undefined {
+  if (message === SWAP_QUOTE_EXPIRED) return t('swap.newQuote')
+  return undefined
+}
 
 export function getSwapQuoteNotice(
   message: string | null | undefined,
   t: Translator = english
 ): string | null {
   if (!message) return null
+  if (message === SWAP_SIMULATION_FAILED) return t('swap.unableToSwap')
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
-    message === 'Quote expired.' ||
+    message === SWAP_QUOTE_EXPIRED ||
     message === 'Quote expired. Try again.' ||
     message === 'Shield quote expired. Try again.'
   ) {
@@ -105,13 +119,18 @@ export function isSwapRouteUnavailable(error: unknown): boolean {
 
 export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  if (message === 'RHEA Swap quote session was not found') return SWAP_QUOTE_EXPIRED
   const notice = getSwapQuoteNotice(message)
   if (notice) return notice
   if (message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) return message
   if (isSwapQuotePriceMoved(error)) return PRICE_CHANGED
-  if (/\bquote (?:has )?expired\b/i.test(message)) return 'Quote expired.'
-  if (message === 'Gas limit is below the estimated gas required')
+  const reason = readSwapErrorReason(message)
+  if (/\bquote (?:has )?expired\b/i.test(message) || /\bquote (?:has )?expired\b/i.test(reason)) {
+    return SWAP_QUOTE_EXPIRED
+  }
+  if (message === 'Gas limit is below the estimated gas required') {
     return 'Increase the gas limit in network fee settings.'
+  }
   const classified = classifyError(error, symbols)
   return classified.requestFailure || classified.balanceAsset || isWalletLockedError(error)
     ? classified.userMessage
