@@ -265,6 +265,8 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
+  getSwapProviderOptions,
+  NEAR_CONFIDENTIAL_PROVIDER,
   getSwapSubmissionErrorMessage,
   getSwapPrepareRequoteMessage,
   retrySwapRead,
@@ -6615,7 +6617,7 @@ function SwapWorkflow({
             tokenOutPrice: swap.tokenOutPrice
           })}
           slippage={swap.slippage}
-          provider="near-confidential"
+          provider={NEAR_CONFIDENTIAL_PROVIDER}
           appFee={
             review?.appFeeBps
               ? { sourceAmountRaw: review.amountZats, bps: review.appFeeBps }
@@ -7103,8 +7105,7 @@ function SwapWorkflow({
                   : 'Public'
           }}
           rate={swap.rate}
-          provider={rheaReview.router}
-          routerName={rheaReview.routerName}
+          provider={rheaReview}
           quoteRefreshing={isPreparingReview || refreshingMaximumReview}
           quoteAcceptanceLabel={quoteAcceptanceLabel}
           quoteChanges={quoteChanges}
@@ -7608,8 +7609,7 @@ function SwapWorkflow({
           }
           canGetQuote={canGetQuote}
           actionLoading={isPreparingReview || feeLoading}
-          providerName={activeQuote?.router}
-          routerName={activeQuote?.routerName}
+          provider={activeQuote ?? undefined}
           onAmountChange={value => {
             reviewAfterQuoteRefresh.current = null
             clearMaximum()
@@ -7839,29 +7839,14 @@ function SwapWorkflow({
         fromFiat={swap.fromFiat}
         toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}
         rate={unsupportedPrivateDestination ? '' : swap.rate}
-        providerName={
+        providerOptions={
           shieldNativeZecSwap
             ? nativeIntentsQuoteReady
-              ? 'near-confidential'
+              ? { provider: NEAR_CONFIDENTIAL_PROVIDER }
               : undefined
-            : providerQuote?.router
-        }
-        providerAlternatives={ordinarySwapRequested ? providerQuote?.alternatives : undefined}
-        routerName={shieldNativeZecSwap ? undefined : providerQuote?.routerName}
-        providerSelectedAmountRaw={
-          shieldNativeZecSwap
-            ? nativeIntentsQuote?.review.expectedOutputRaw
-            : quoteResult?.estimatedOut
+            : getSwapProviderOptions(providerQuote, displayedDestinationToken?.decimals)
         }
         showProviderCard={ordinarySwapRequested}
-        providerIsBestPrice={Boolean(
-          ordinarySwapRequested &&
-          quoteResult &&
-          isRheaSwapQuoteFresh(quoteResult) &&
-          (quoteResult.alternatives ?? []).every(
-            route => BigInt(quoteResult.estimatedOut) >= BigInt(route.estimatedOut)
-          )
-        )}
         onSelectProviderRoute={handleSelectProviderRoute}
         onRefreshQuote={
           shieldNativeZecSwap

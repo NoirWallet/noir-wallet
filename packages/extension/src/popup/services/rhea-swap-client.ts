@@ -1,4 +1,5 @@
 import {
+  isRheaSwapQuoteFresh,
   parseRheaSwapCatalogResult,
   parseRheaSwapEvmSignatureReview,
   parseRheaSwapEvmSignaturePlan,
@@ -16,6 +17,7 @@ import {
   type RheaSwapEvmSignaturePlan,
   type RheaSwapEvmTransactionPlan,
   type RheaSwapQuoteRequest,
+  type RheaSwapProviderView,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
   type RheaSwapSignedOrderResult,
@@ -27,6 +29,7 @@ import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { FundingSource } from '@/types/wallet'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { EvmWalletClientError } from './evm-wallet-client'
 import {
   getSwapQuoteFailureMessage,
@@ -40,16 +43,63 @@ export function isInternalSwapProvider(router: string): boolean {
   return /\brhea(?:\b|_|swap|finance)/i.test(router)
 }
 
-export function getRheaSwapProviderPresentation(router: string, routerName?: string) {
+const providerNames = new Map([
+  ['near-confidential', 'NEAR Confidential Intents'],
+  ['nearintents', 'NEAR Intents'],
+  ['openocean', 'OpenOcean'],
+  ['okx', 'OKX']
+])
+
+function providerBadge({ router, routerName }: RheaSwapProviderView) {
   const id = router.trim()
   if (isInternalSwapProvider(id)) return { name: 'Swap provider', iconUrls: [] }
   const slug = id.toLowerCase()
   const iconBase = `https://img.rhea.finance/images/dex/logo-${slug}`
   return {
-    name: slug === 'near-confidential' ? 'NEAR Confidential Intents' : routerName || id,
+    name: providerNames.get(slug) ?? routerName ?? id,
     iconUrls: /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(slug)
       ? [`${iconBase}-simple.svg`, `${iconBase}.svg`]
       : []
+  }
+}
+
+export function getRheaSwapProviderPresentation(provider: RheaSwapProviderView) {
+  return (provider.providerSteps ?? [provider]).map(providerBadge)
+}
+
+export const NEAR_CONFIDENTIAL_PROVIDER = { router: 'near-confidential' } as const
+
+export interface SwapProviderOptions {
+  readonly provider: RheaSwapProviderView
+  readonly isBestPrice?: boolean
+  readonly alternatives?: readonly {
+    readonly index: number
+    readonly provider: RheaSwapProviderView
+    readonly isBestPrice: boolean
+    readonly amount: string
+  }[]
+}
+
+export function getSwapProviderOptions(
+  quote: RheaSwapQuoteView | null,
+  decimals?: number
+): SwapProviderOptions | undefined {
+  if (!quote) return undefined
+  const alternatives = quote.alternatives ?? []
+  const best = alternatives.reduce((highest, route) => {
+    const amount = BigInt(route.estimatedOut)
+    return amount > highest ? amount : highest
+  }, BigInt(quote.estimatedOut))
+  return {
+    provider: quote,
+    isBestPrice: isRheaSwapQuoteFresh(quote) && BigInt(quote.estimatedOut) === best,
+    alternatives: alternatives.map(route => ({
+      index: route.index,
+      provider: route,
+      isBestPrice: BigInt(route.estimatedOut) === best,
+      amount:
+        decimals === undefined ? '—' : formatBaseUnitDecimalAmount(route.estimatedOut, decimals)
+    }))
   }
 }
 

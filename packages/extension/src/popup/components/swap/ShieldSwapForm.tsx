@@ -57,6 +57,7 @@ import {
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { RouteProviderLabel } from '@/popup/components/transaction/RouteProviderLabel'
+import { NEAR_CONFIDENTIAL_PROVIDER } from '@/popup/services/rhea-swap-client'
 import {
   ConfidentialActivityView,
   type ConfidentialActivityDisplay,
@@ -1357,7 +1358,7 @@ export function ShieldSwapForm({
           rows={[
             {
               label: t('send.provider'),
-              content: <RouteProviderLabel router="near-confidential" />
+              content: <RouteProviderLabel provider={NEAR_CONFIDENTIAL_PROVIDER} />
             },
             ...(prepared.request.externalRecipient && prepared.nativeZecFundingSource
               ? [
@@ -1579,7 +1580,7 @@ export function ShieldSwapForm({
         {preview && previewRequest && from && to && previewOutput && (
           <SwapProviderCard
             slippage={slippage}
-            providerName="near-confidential"
+            provider={NEAR_CONFIDENTIAL_PROVIDER}
             outputAmount={previewOutput}
             outputSymbol={to.asset.metadata.symbol}
             details={
