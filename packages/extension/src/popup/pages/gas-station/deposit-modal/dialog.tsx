@@ -171,7 +171,7 @@ export function GasStationDepositDialog({
           )}
           {reviewActive && (
             <GasStationDepositReview
-              prepared={reviewActive.prepared}
+              prepared={reviewActive}
               quote={reviewActive.quote}
               recipient={reviewActive.recipient}
               busy={busy}

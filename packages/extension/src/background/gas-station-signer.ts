@@ -1,3 +1,4 @@
+import { secp256k1 } from '@noble/curves/secp256k1'
 import type { ChainId } from '@/core/chains/domain'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -107,6 +108,21 @@ async function ensureZcashCredentialBound(
   if (!(await credentialSession.bindZcashCredential(walletId))) {
     throw new Error('Noir identity credential is unavailable')
   }
+}
+
+/** Index-0 compressed ZEC pubkey used as the Gas Station bind identity. */
+export async function resolveActiveGasStationZecAddress(
+  keyDomainId: string,
+  network: Network
+): Promise<string> {
+  const signer = await resolveActiveGasStationSigner(keyDomainId, network)
+  if (signer.kind !== 'zec') throw new Error('ZEC Gas Station address unavailable')
+  const binding = await credentialSession.getCredentialBinding(keyDomainId)
+  await ensureZcashCredentialBound(keyDomainId, binding)
+  const identity = await credentialSession.getZcashPublicKey(keyDomainId, network, 0, 0)
+  const address = secp256k1.ProjectivePoint.fromHex(identity.pubkey).toHex(true).toLowerCase()
+  if (!/^[0-9a-f]{66}$/.test(address)) throw new Error('ZEC Gas Station address unavailable')
+  return address
 }
 
 export async function signGasStationIdentity(input: {

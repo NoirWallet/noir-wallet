@@ -15,7 +15,7 @@ export interface OneClickQuoteRequest {
   readonly recipient: string
   readonly recipientType: 'DESTINATION_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly referral: NoirIntentsReferral
-  readonly gasDepositsChainFamily?: 'evm' | 'solana' | 'near'
+  readonly gasDepositsChainFamily?: 'evm' | 'solana' | 'near' | 'zec'
   readonly gasDepositsAddress?: string
   readonly confidentiality?: 'basic'
   readonly deadline: string
