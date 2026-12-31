@@ -1,6 +1,15 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.3": {
+      "notifyUpdate": false,
+      "changes": [
+        "Top up Gas Station with ZEC and track deposits in Activity.",
+        "Swap quotes now refresh automatically if they expire during fee estimation.",
+        "View token details above recent activity and find dApps in the Explore tab.",
+        "Fixed balance updates after expired ZEC sends, missing token prices and incorrect transaction statuses."
+      ]
+    },
     "2.3.2": {
       "notifyUpdate": false,
       "changes": [
