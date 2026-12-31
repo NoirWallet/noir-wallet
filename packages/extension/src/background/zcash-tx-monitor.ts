@@ -153,19 +153,26 @@ export class ZcashTxMonitor {
       const balance = useAccountDataStore.getState().getBalance(network, walletId, currentAccountId)
       if (Number(balance?.bonsaiAccount?.pendingZats) > 0) return true
     }
+    const olderMonitors = new Map<string, Set<string>>()
     for (const tx of this.pendingTxs.values()) {
       if (
-        tx.walletId === walletId &&
-        accountIds.has(tx.accountId) &&
-        this.isCurrentNetworkTransaction(tx) &&
-        !tx.notificationPending
+        tx.walletId !== walletId ||
+        !accountIds.has(tx.accountId) ||
+        !this.isCurrentNetworkTransaction(tx) ||
+        tx.notificationPending
       )
-        return true
+        continue
+      if (now - tx.startTime < TIMEOUT_MS) return true
+      const ids = olderMonitors.get(tx.accountKey) ?? new Set<string>()
+      ids.add(tx.transactionId)
+      olderMonitors.set(tx.accountKey, ids)
     }
     for (const accountId of accountIds) {
       const accountKey = buildAccountKey(network, walletId, accountId)
-      if (!this.receiveTargets.has(accountKey)) {
+      const monitoredIds = olderMonitors.get(accountKey)
+      if (monitoredIds || !this.receiveTargets.has(accountKey)) {
         const history = await loadTransactions(accountKey)
+        if (monitoredIds && history.some(tx => monitoredIds.has(tx.id))) return true
         if (!this.receiveTargets.has(accountKey))
           this.observeReceives({ accountKey, walletId, accountId }, history)
       }

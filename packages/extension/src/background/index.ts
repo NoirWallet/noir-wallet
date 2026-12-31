@@ -626,6 +626,9 @@ let evmPortfolioConformanceCoordinator: ReturnType<
 const balanceStore = new BalanceStore({
   bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
   ready: () => multichainStartupReady,
+  onVisibilityChange: () => {
+    void mempool.reconcile()
+  },
   hasUnlockSession: () =>
     networkRestartRequired || walletLockCleanupPending
       ? Promise.resolve(false)
@@ -2400,7 +2403,8 @@ const evmSigningConformanceClient = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
 let walletLockCleanupPending = false
 const mempool = registerZcashMempool(
   runtimeNetworkReady,
-  () => networkRestartRequired || walletLockCleanupPending
+  () => networkRestartRequired || walletLockCleanupPending,
+  () => balanceStore.hasVisibleConsumer()
 )
 const readAutoLockDuration = async () => {
   const settings = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
@@ -2808,6 +2812,7 @@ async function requestPeriodicBalanceSync(
   const now = Date.now()
   const minGap = await getPeriodicSyncGap({
     isWalletLocked: !hasUnlockSession,
+    hasActivePage: !!homeSignal || balanceStore.hasVisibleConsumer(),
     hasPersistedSnapshot: snapshot,
     job,
     currentHeight: scannedHeight(),
