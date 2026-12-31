@@ -1,6 +1,11 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test'
 import { getDefaultEvmRpcEndpoint } from '../../src/config/rpc-endpoints'
-import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
+import {
+  expect,
+  terminateExtensionServiceWorker,
+  test,
+  waitForBackgroundWalletInitialization
+} from '../helpers/extension-fixtures'
 
 const ethereumMainnetRpcHost = new URL(getDefaultEvmRpcEndpoint('mainnet', 'eip155:1').url).host
 const ethereumMainnetRpcRoute = (url: URL) => url.host === ethereumMainnetRpcHost
@@ -15,21 +20,6 @@ async function getActivityNotifications(page: Page): Promise<string[]> {
       id.startsWith('activity-transaction:')
     )
   )
-}
-
-async function terminateServiceWorker(context: BrowserContext, page: Page): Promise<void> {
-  const worker = await getExtensionWorker(context)
-  const cdp = await context.newCDPSession(page)
-  try {
-    const targets = await cdp.send('Target.getTargets')
-    const target = targets.targetInfos.find(
-      candidate => candidate.type === 'service_worker' && candidate.url === worker.url()
-    )
-    if (!target) throw new Error('Extension service worker target is missing')
-    await cdp.send('Target.closeTarget', { targetId: target.targetId })
-  } finally {
-    await cdp.detach()
-  }
 }
 
 test('persists V2 transaction graphs, events, indexes, and CAS across reloads', async ({
@@ -765,6 +755,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
 }) => {
   const transactionHash = `0x${'c'.repeat(64)}`
   const blockHash = `0x${'d'.repeat(64)}`
+  let receiptAvailable = false
   const rpcMethods: string[] = []
   await context.route(ethereumMainnetRpcRoute, async route => {
     const request = route.request().postDataJSON() as { id: number; method: string }
@@ -772,7 +763,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
     const result =
       request.method === 'eth_chainId'
         ? '0x1'
-        : request.method === 'eth_getTransactionReceipt'
+        : request.method === 'eth_getTransactionReceipt' && receiptAvailable
           ? {
               transactionHash,
               blockHash,
@@ -802,10 +793,22 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
   ).resolves.toBe('created')
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
-  await terminateServiceWorker(context, popup)
+  await terminateExtensionServiceWorker(context, popup)
+  receiptAvailable = true
   await expect
     .poll(() =>
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
+      popup.evaluate(async () => {
+        try {
+          return await chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' })
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === 'Could not establish connection. Receiving end does not exist.'
+          )
+            return null
+          throw error
+        }
+      })
     )
     .toEqual({ active: false })
   await popup.goto(
@@ -830,7 +833,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
     })
   expect(rpcMethods).toContain('eth_getTransactionReceipt')
   await expect.poll(() => getActivityNotifications(popup)).toHaveLength(1)
-  await terminateServiceWorker(context, popup)
+  await terminateExtensionServiceWorker(context, popup)
   await popup.reload()
   expect(await getActivityNotifications(popup)).toHaveLength(1)
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionEvmMonitor())
