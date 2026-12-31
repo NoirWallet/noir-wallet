@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
@@ -15,12 +15,13 @@ import {
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/popup/services/rhea-swap-client'
 import { SWAP_QUOTE_EXPIRED } from '@/popup/services/swap-quote-error-message'
 import {
   estimateSwapFormEvmFee,
   prepareSwapFormBitcoinFee,
   prepareSwapFormReview,
+  swapFormEvmWalletKey,
   swapFormFeeRequired,
   type SwapFormBitcoinFeePreview,
   type SwapFormEvmFeePreview
@@ -87,22 +88,19 @@ export function useSwapFormNetworkFee(input: {
   }, [input.quoteKey, state.ready, state.review])
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
-  const setDepositAddress = input.setDepositAddress
+  const readInput = useEffectEvent(() => input)
+  const { walletOwnedSource, portfolio, tokenOut } = input
+  const evmWalletKey = useMemo(
+    () => swapFormEvmWalletKey({ walletOwnedSource, portfolio, tokenOut }),
+    [walletOwnedSource, portfolio, tokenOut]
+  )
   const feeTier = useRef(input.feeTier)
   feeTier.current = input.feeTier
-  const feeKey = JSON.stringify([
-    input.quote?.quoteHandle ?? null,
-    input.liveQuoteKey,
-    // EVM estimates include all three tier quotes; Bitcoin preparation remains tier-specific.
-    input.walletOwnedSource?.family === 'bitcoin' ? input.feeTier : null,
-    input.customFee,
-    input.stationPaysGas,
-    input.gasStationCatalogLoading === true,
-    input.executionMode,
-    input.walletOwnedSource?.family ?? (input.isZecSource ? 'zcash' : null)
-  ])
+  const customFeeKey = JSON.stringify(input.customFee)
+  const bitcoinFeeTier = walletOwnedSource?.family === 'bitcoin' ? input.feeTier : null
 
   useEffect(() => {
+    const input = readInput()
     const discardBitcoin = () => {
       const prepared = bitcoinPrepared.current
       bitcoinPrepared.current = null
@@ -129,6 +127,7 @@ export function useSwapFormNetworkFee(input: {
 
     const requestSequence = ++sequence.current
     const quote = input.quote
+    const requestKey = input.quoteKey
     const tokenIn = input.tokenIn
     const tokenOut = input.tokenOut
     const swapType = input.swapType
@@ -147,6 +146,7 @@ export function useSwapFormNetworkFee(input: {
       }
     }
 
+    let stage = 'rhea-prepare'
     void (async () => {
       try {
         const cached =
@@ -161,12 +161,13 @@ export function useSwapFormNetworkFee(input: {
           }))
         if (!review || !isCurrent()) return
         reviewCache.current = { quoteHandle: quote.quoteHandle, review }
+        stage = 'rhea-prepare-execution'
 
         if (review.execution.kind === 'zcash-transfer') {
           if (!review.execution.target || review.execution.amountRaw !== review.amountIn) {
             throw new Error('Zcash transaction amount differs from the quote. Get a new quote.')
           }
-          setDepositAddress(review.execution.target)
+          input.setDepositAddress(review.execution.target)
           discardBitcoin()
           setState({
             review,
@@ -200,6 +201,7 @@ export function useSwapFormNetworkFee(input: {
           source.family === 'evm' &&
           (review.execution.kind === 'evm-transaction' || review.execution.kind === 'evm-signature')
         ) {
+          stage = 'evm-estimate-swap'
           const estimated = await estimateSwapFormEvmFee({
             source,
             review,
@@ -291,7 +293,13 @@ export function useSwapFormNetworkFee(input: {
       } catch (error) {
         if (!isCurrent()) return
         discardBitcoin()
-        const message = getRheaSwapErrorMessage(error)
+        const { message } = getRheaSwapQuoteFailure(error, {
+          stage,
+          ordinarySwap: purpose === 'wallet-swap' || purpose === 'private-swap',
+          quote,
+          quoteKey: input.liveQuoteKey,
+          requestKey
+        })
         if (message === SWAP_QUOTE_EXPIRED && handleQuoteExpired()) return
         setState({
           review: reviewCache.current?.review ?? null,
@@ -310,25 +318,25 @@ export function useSwapFormNetworkFee(input: {
     }
   }, [
     purpose,
-    feeKey,
-    input.quote,
+    evmWalletKey,
+    customFeeKey,
+    bitcoinFeeTier,
+    evmWalletKey === null ? input.quote : input.quote?.quoteHandle,
     input.quoteKey,
     input.liveQuoteKey,
     input.swapType,
     input.requestedAmount,
-    input.tokenIn,
-    input.tokenOut,
-    input.portfolio,
-    input.walletOwnedSource,
+    evmWalletKey === null ? input.tokenIn : input.tokenIn?.assetId,
+    evmWalletKey === null ? tokenOut : tokenOut?.assetId,
+    evmWalletKey === null ? portfolio : null,
+    evmWalletKey === null ? walletOwnedSource : null,
     input.isZecSource,
     input.executionMode,
-    input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading,
     input.isHardwareWallet,
     input.isLedgerWallet,
-    input.confidentiality,
-    setDepositAddress
+    input.confidentiality
   ])
 
   useEffect(

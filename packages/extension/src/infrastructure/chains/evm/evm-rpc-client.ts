@@ -2,7 +2,8 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import {
   EVM_APPROVAL_SIMULATION_NOTICE,
-  EVM_MINIMUM_RETURN_NOTICE
+  EVM_MINIMUM_RETURN_NOTICE,
+  EVM_SWAP_SIMULATION_NOTICE
 } from '@/core/chains/evm/runtime-contract'
 import { parseChainId } from '@/core/chains/registry'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
@@ -63,7 +64,7 @@ export class EvmSequentialSimulationRevertedError extends Error {
         ? EVM_APPROVAL_SIMULATION_NOTICE
         : isRecord(cause) && isEvmMinimumReturnRevert(cause.code, cause.message)
           ? EVM_MINIMUM_RETURN_NOTICE
-          : 'The approval or Swap transaction reverted during simulation.',
+          : EVM_SWAP_SIMULATION_NOTICE,
       isRecord(cause) ? { cause } : undefined
     )
   }

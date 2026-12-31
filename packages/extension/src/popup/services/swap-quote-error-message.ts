@@ -8,6 +8,7 @@ import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/
 
 export { NO_SWAP_ROUTE_NOTICE }
 export const SWAP_APPROVAL_FAILED = english('swap.unableToSwap')
+export const SWAP_SIMULATION_FAILED = 'Unable to swap. Get a new quote.'
 export const SWAP_SLIPPAGE_SUGGESTION = 'Unable to swap. Try adjusting slippage.'
 export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
 export const SWAP_QUOTE_UNAVAILABLE = 'Quote unavailable. Please try again.'
@@ -27,6 +28,7 @@ export function getSwapQuoteNotice(
   t: Translator = english
 ): string | null {
   if (!message) return null
+  if (message === SWAP_SIMULATION_FAILED) return t('swap.unableToSwap')
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (

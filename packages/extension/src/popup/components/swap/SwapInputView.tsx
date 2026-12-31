@@ -32,6 +32,7 @@ import {
   getSwapQuoteNotice,
   NO_SWAP_ROUTE_NOTICE,
   SWAP_APPROVAL_FAILED,
+  SWAP_SIMULATION_FAILED,
   SWAP_SLIPPAGE_SUGGESTION
 } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -677,6 +678,7 @@ export function SwapInputView({
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
   const suggestSlippage = quoteError === SWAP_SLIPPAGE_SUGGESTION
+  const simulationFailed = quoteError === SWAP_SIMULATION_FAILED
   const providerNetworkFeeLabel =
     !networkFeeControl && isZecSource && networkFee !== undefined
       ? `${formatFeeAmount(networkFee)} ZEC`
@@ -959,9 +961,15 @@ export function SwapInputView({
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
             message={quoteNotice ?? quoteError}
-            tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
-            retryLabel={retryQuoteLabel}
+            tone={quoteNotice && !simulationFailed ? 'muted' : undefined}
+            onRetry={
+              simulationFailed
+                ? onRefreshQuote
+                : quoteError === NO_SWAP_ROUTE_NOTICE
+                  ? undefined
+                  : onRetryQuote
+            }
+            retryLabel={simulationFailed ? t('swap.newQuote') : retryQuoteLabel}
             className="mt-2"
           />
         ) : null}

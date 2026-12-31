@@ -175,32 +175,40 @@ function prepareContext(stage) {
   }
 }
 
-test('limits the slippage fallback to the current swap route without automatically re-quoting', () => {
+test('distinguishes slippage from simulation failures without automatically re-quoting', () => {
   const build = prepareContext('rhea-prepare')
-  const unknown = new RheaSwapClientError('Slippage tolerance exceeded')
+  const slippage = new RheaSwapClientError('Slippage tolerance exceeded')
   const noRoute = 'No route found. Try a different amount or token.'
-  const suggestion = { message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
-  expect(getRheaSwapQuoteFailure(unknown, build)).toEqual(suggestion)
-  expect(getRheaSwapQuoteFailure(unknown, { ...build, quoteKey: 'previous' }).message).toBe(noRoute)
-  expect(getRheaSwapQuoteFailure(new Error('route_not_found'), build).message).toBe(noRoute)
-  expect(getRheaSwapQuoteFailure(new Error('fetch failed'), build)).toEqual({
-    message: 'Quote unavailable. Please try again.',
-    retryable: true
+  expect(getRheaSwapQuoteFailure(slippage, build)).toEqual({
+    message: SWAP_SLIPPAGE_SUGGESTION,
+    retryable: false
   })
+  expect(getRheaSwapQuoteFailure(slippage, { ...build, quoteKey: 'previous' }).message).toBe(
+    noRoute
+  )
+  expect(getRheaSwapQuoteFailure(new Error('route_not_found'), build).message).toBe(noRoute)
+  for (const reason of ['fetch failed', 'Unknown build error']) {
+    expect(getRheaSwapQuoteFailure(new Error(reason), build)).toEqual({
+      message: 'Quote unavailable. Please try again.',
+      retryable: true
+    })
+  }
   const stage = prepareContext('evm-estimate-swap-gas-after-approval')
   const simulation = call =>
     new RheaSwapClientError(new EvmSequentialSimulationRevertedError(undefined, call).message)
-  expect(getRheaSwapQuoteFailure(simulation('swap'), stage)).toEqual(suggestion)
+  const failed = { message: 'Unable to swap. Get a new quote.', retryable: true }
+  expect(getRheaSwapQuoteFailure(simulation('swap'), stage)).toEqual(failed)
   expect(getRheaSwapQuoteFailure(simulation('approval'), stage)).toEqual({
     message: 'Unable to swap.',
     retryable: true
   })
-  expect(
-    getRheaSwapQuoteFailure(
-      new EvmWalletClientError('simulation-failed', 'The EVM transaction failed simulation'),
-      prepareContext('evm-prepare-contract-call')
-    )
-  ).toEqual(suggestion)
+  const error = new EvmWalletClientError(
+    'simulation-failed',
+    'The EVM transaction failed simulation'
+  )
+  for (const step of ['evm-estimate-swap', 'evm-prepare-contract-call']) {
+    expect(getRheaSwapQuoteFailure(error, prepareContext(step))).toEqual(failed)
+  }
 })
 
 test('shows the minimum-return failure when preparing a recovered EVM Swap', async () => {
