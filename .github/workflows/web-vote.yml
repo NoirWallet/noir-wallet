@@ -3,7 +3,7 @@ name: Website Signup Worker
 on:
   push:
     branches: [main]
-    paths:
+    paths: &web-paths
       - 'packages/web-vote/**'
       - 'packages/web/**'
       - 'package.json'
@@ -12,27 +12,18 @@ on:
       - 'tsconfig.base.json'
       - '.node-version'
       - '.npmrc'
+      - 'scripts/ci-validated-scope.mjs'
       - 'scripts/register-test-loader.mjs'
       - 'scripts/typescript-test-loader.mjs'
       - '.github/workflows/web-vote.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'packages/web-vote/**'
-      - 'packages/web/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'tsconfig.base.json'
-      - '.node-version'
-      - '.npmrc'
-      - 'scripts/register-test-loader.mjs'
-      - 'scripts/typescript-test-loader.mjs'
-      - '.github/workflows/web-vote.yml'
+    paths: *web-paths
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: web-vote-${{ github.ref }}
@@ -49,15 +40,26 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Check prior validated inputs
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-validated-scope.mjs web-vote
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        if: steps.scope.outputs.run != 'false'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.scope.outputs.run != 'false'
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run != 'false'
       - name: Verify signup Worker
+        if: steps.scope.outputs.run != 'false'
         run: pnpm --filter @noir-wallet/web-vote verify
       - name: Verify signup client
+        if: steps.scope.outputs.run != 'false'
         run: |
           pnpm --filter @noir-wallet/web type-check
           pnpm --filter @noir-wallet/web test

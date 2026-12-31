@@ -96,10 +96,10 @@ Run from the repository root:
 ```sh
 pnpm lint:eslint packages/extension/src
 pnpm lint:architecture
-node --test tests/extension-boundaries.test.mjs
+node --test tests/architecture/*.test.mjs
 ```
 
-ESLint reports the importing file. The graph check resolves local imports and reports a path to a forbidden dependency. Fix the first misplaced responsibility on that path. When changing a boundary, exercise both a rejected import and a legitimate caller in the [policy tests](../../../tests/extension-boundaries.test.mjs).
+ESLint reports the importing file. The graph check resolves local imports and reports a path to a forbidden dependency. Fix the first misplaced responsibility on that path. When changing a boundary, exercise both a rejected import and a legitimate caller in the [policy tests](../../../tests/architecture/extension-boundaries.test.mjs).
 
 [Extension CI](../../../.github/workflows/extension-ci.yml) runs these checks even when a preview is reusable. See the [release runbook](../../release-workflow.md#verification-and-build) for branch and preview conditions.
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reportExtensionPreview } from '../scripts/extension-preview-comment.mjs'
-import { planPreview } from '../scripts/extension-preview-plan.mjs'
-import { previewKey, previewTargets } from '../scripts/lib/extension-preview.mjs'
+import { reportExtensionPreview } from '../../scripts/extension-preview-comment.mjs'
+import { planPreview } from '../../scripts/extension-preview-plan.mjs'
+import { previewKey, previewTargets } from '../../scripts/lib/extension-preview.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const sha = 'a'.repeat(40)

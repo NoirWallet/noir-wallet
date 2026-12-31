@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ESLint } from 'eslint'
-import { extensionBoundaries, indirectViolations } from '../scripts/lib/extension-boundaries.mjs'
+import { extensionBoundaries, indirectViolations } from '../../scripts/lib/extension-boundaries.mjs'
 
 const eslint = new ESLint()
 const boundary = 'architecture/direct-layer-references'

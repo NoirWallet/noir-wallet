@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isSdkGateSuccessful, needsScopeValidation } from '../scripts/ci-validated-scope.mjs'
+import { isSdkGateSuccessful, needsScopeValidation } from '../../scripts/ci-validated-scope.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const oldSha = 'a'.repeat(40)
@@ -39,11 +39,21 @@ function fixture({
 }
 
 test('reuses successful PR validation only when relevant inputs and base are unchanged', async () => {
-  for (const scope of ['sdk', 'docs']) {
+  for (const [scope, filename] of [
+    ['sdk', 'packages/sdk/src/index.ts'],
+    ['docs', 'packages/sdk/src/index.ts'],
+    ['web-vote', 'packages/web-vote/src/index.ts'],
+    ['web-vote', 'packages/web/src/main.tsx']
+  ]) {
     const unchanged = fixture({ scope })
     assert.equal(await unchanged.check(), false)
-    const changed = fixture({ scope, files: [{ filename: 'packages/sdk/src/index.ts' }] })
+    const changed = fixture({ scope, files: [{ filename }] })
     assert.equal(await changed.check(), true)
+    const moved = fixture({
+      scope,
+      files: [{ filename: 'other/file', previous_filename: filename }]
+    })
+    assert.equal(await moved.check(), true)
     const gateChanged = fixture({ scope, files: [{ filename: 'scripts/ci-validated-scope.mjs' }] })
     assert.equal(await gateChanged.check(), true)
     const baseChanged = fixture({ scope })

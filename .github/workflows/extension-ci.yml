@@ -19,7 +19,7 @@ on:
       - 'scripts/extension-preview-plan.mjs'
       - 'scripts/check-extension-boundaries.mjs'
       - 'scripts/lib/extension-boundaries.mjs'
-      - 'tests/extension-boundaries.test.mjs'
+      - 'tests/architecture/**'
       - 'scripts/lib/extension-preview.mjs'
       - 'scripts/wasm-package.mjs'
       - 'scripts/lib/wasm-package-integrity.mjs'
@@ -59,7 +59,7 @@ env:
   PR_WORKBENCH_ORIGIN: ${{ vars.PR_WORKBENCH_ORIGIN }}
 
 jobs:
-  check:
+  plan:
     if: >-
       !github.event.label || (github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.label.name == 'build:staging' || github.event.label.name == 'build:both'))
@@ -67,8 +67,10 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       build: ${{ steps.plan.outputs.build }}
+      verify: ${{ startsWith(github.base_ref, 'prelease-') || steps.plan.outputs.verify != 'false' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - name: Plan missing previews for the tested merge commit
@@ -84,27 +86,50 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/extension-preview-plan.mjs
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+  check:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - &setup-pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - &setup-node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .node-version
           cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile
       - name: Check extension boundaries
         run: |
-          pnpm install --frozen-lockfile
           pnpm lint:eslint packages/extension/src
-          node --test tests/extension-boundaries.test.mjs
+          node --test tests/architecture/*.test.mjs
           pnpm lint:architecture
-      - name: Verify extension
-        if: steps.plan.outputs.verify == 'true' || startsWith(github.base_ref, 'prelease-')
-        run: pnpm test
-  build:
-    name: Build ${{ matrix.service }}
-    needs: check
-    if: needs.check.outputs.build == 'true'
+  core:
+    name: Core tests ${{ matrix.shard }}
+    needs: plan
+    if: needs.plan.outputs.verify == 'true'
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+      - run: pnpm test --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
+  build:
+    name: Build ${{ matrix.service }}
+    needs: [plan, check, core]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.build == 'true' &&
+      needs.check.result == 'success' &&
+      needs.core.result == (needs.plan.outputs.verify == 'false' && 'skipped' || 'success')
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     env:
       BUILD_CHANNEL: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'beta' || 'development' }}
@@ -224,11 +249,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   verify:
-    needs: [check, build]
-    if: always() && needs.check.result != 'skipped'
+    needs: [plan, check, core, build]
+    if: always() && needs.plan.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - name: Require successful validation and requested builds
         run: |
+          test '${{ needs.plan.result }}' = success
           test '${{ needs.check.result }}' = success
-          test '${{ needs.build.result }}' = '${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }}'
+          test '${{ needs.core.result }}' = '${{ needs.plan.outputs.verify == 'false' && 'skipped' || 'success' }}'
+          test '${{ needs.build.result }}' = '${{ needs.plan.outputs.build == 'true' && 'success' || 'skipped' }}'

@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { verifyWriteIntent } from '../scripts/extension-store-release.mjs'
+import { verifyWriteIntent } from '../../scripts/extension-store-release.mjs'
 
 import {
   loadReleaseJournal,
   makeReceipt,
   receiptArtifactName,
   validateBinding
-} from '../scripts/lib/store-release-journal.mjs'
+} from '../../scripts/lib/store-release-journal.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const sha = digit => digit.repeat(40)
