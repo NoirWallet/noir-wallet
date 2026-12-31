@@ -616,10 +616,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     chainId: gasStationChainId,
     initialPayer: config.initialGasPayer ?? null
   })
-  const stationPaysGas =
-    Boolean(config.allowGasStation) && gasStationCatalog.supported && gas.payer === 'station'
+  // Prepare as if Gas Station may pay, so a later payer switch does not rebuild the review.
+  const prepareStationPaysGas = Boolean(config.allowGasStation) && gasStationCatalog.supported
+  const payingWithStation = prepareStationPaysGas && gas.payer === 'station'
   const stationUnavailable = Boolean(
-    config.allowGasStation && gas.payer === 'station' && !stationPaysGas
+    config.allowGasStation && gas.payer === 'station' && !prepareStationPaysGas
   )
   useEffect(() => {
     if (!active) return
@@ -707,9 +708,9 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         return
       }
       if (config.quoteBlocked && state.viewStep === 'input') return
+      if (config.allowGasStation && gasStationCatalog.loading && state.viewStep === 'input') return
       if (stationUnavailable) {
-        if (!gasStationCatalog.loading)
-          patch({ preparationError: t('gasStation.unavailableOnChain') })
+        patch({ preparationError: t('gasStation.unavailableOnChain') })
         return
       }
       if (options?.feeTier && !options.feeEdit) {
@@ -785,7 +786,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           allowCombinedApproval: config.allowCombinedApproval === true,
           feeTier: nextFeeTier,
           feeEdit: nextFeeEdit,
-          gas: () => ({ stationPaysGas, customFee: nextFeeEdit ?? null }),
+          gas: () => ({ stationPaysGas: prepareStationPaysGas, customFee: nextFeeEdit ?? null }),
           debugRequestId: `locked-prepare-${requestSequence}`,
           isCurrent: () => requestSequence === sequence.current,
           onReleased: patch,
@@ -821,12 +822,13 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     [
       assertMinimumOutput,
       config.allowCombinedApproval,
+      config.allowGasStation,
       config.initialFeeSelection,
       config.purpose,
       config.quoteBlocked,
       config.sourceMode,
       feeTier,
-      stationPaysGas,
+      prepareStationPaysGas,
       fundingSource,
       liveQuoteRequest,
       patch,
@@ -869,23 +871,12 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const preparedFeeUnaffordable =
     isPreparedSwapPrincipalUnaffordable(preparedTransfer) ||
     (!managedFee &&
-      !stationPaysGas &&
+      !payingWithStation &&
       (combinedFeeUnaffordable || isPreparedSwapFeeUnaffordable(preparedTransfer)))
   const reviewBalanceSymbol =
     preparedFeeUnaffordable && preparedTransfer?.family === 'evm'
       ? preparedTransfer.source.networkFeeAsset.metadata.symbol
       : (swap.tokenIn?.symbol ?? '')
-
-  const reviewedPayer = useRef(gas.payer)
-  useEffect(() => {
-    if (viewStep !== 'review' || !config.allowGasStation) {
-      reviewedPayer.current = gas.payer
-      return
-    }
-    if (reviewedPayer.current === gas.payer) return
-    reviewedPayer.current = gas.payer
-    void review()
-  }, [config.allowGasStation, gas.payer, review, viewStep])
 
   const reviewId = lockedQuoteReviewId(reviewedQuote)
   const reviewScope = quoteKey
@@ -953,7 +944,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   useEffect(() => {
     if (!config.autoReview || config.quoteBlocked || config.resumeApproval || viewStep !== 'input')
       return
-    if (stationUnavailable && gasStationCatalog.loading) return
+    if (config.allowGasStation && gasStationCatalog.loading) return
     const state = readState()
     if (!state.canGetQuote || state.quoting || state.preparing) return
     const scope = [
@@ -966,6 +957,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     autoReviewStartedScope.current = scope
     void review()
   }, [
+    config.allowGasStation,
     config.autoReview,
     config.quoteBlocked,
     config.resumeApproval,
@@ -1104,7 +1096,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         quoteRequestKey: liveQuoteRequest?.key,
         purpose: config.publicPrivacySend ? ('public-private-send' as const) : undefined
       }
-      if (feeHandle || (stationPaysGas && (state.preparedTransfer || nearReview))) {
+      if (feeHandle || (payingWithStation && (state.preparedTransfer || nearReview))) {
         if (
           !walletOwnedSource ||
           !state.quote ||
@@ -1321,7 +1313,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     reviewedQuote,
     sendTransaction,
     sourceCapabilities,
-    stationPaysGas,
+    payingWithStation,
     stationUnavailable,
     swap.isZecSource,
     walletId,
@@ -1383,7 +1375,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     gasStationSupported: Boolean(config.allowGasStation) && gasStationCatalog.supported,
     gasStationCatalogLoading: gasStationCatalog.loading,
     gas,
-    stationPaysGas,
+    stationPaysGas: payingWithStation,
     sequence
   }
 }
