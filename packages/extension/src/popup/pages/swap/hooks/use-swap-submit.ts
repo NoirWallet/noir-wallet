@@ -357,6 +357,7 @@ export function useSwapSubmit(
           if (privateSwap.feeEstimate.feeQuote) privateSwap.refreshQuote()
           return
         }
+        patch({ submittingSwap: true })
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -398,6 +399,7 @@ export function useSwapSubmit(
       const signing = state.signingReview
       const submitSigning = async () => {
         if (!signing) return
+        patch({ submittingSwap: true })
         const result = await runWalletConfirm(
           hostedSigning,
           () => confirmWalletReview(signing),
@@ -445,6 +447,7 @@ export function useSwapSubmit(
           return
         }
         const deposit = rheaZcashDeposit(state, state.quote, state.review, publicSwap.purpose)
+        patch({ submittingSwap: true })
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -507,6 +510,7 @@ export function useSwapSubmit(
           await review.reviewPublic()
           return
         }
+        patch({ submittingSwap: true })
         const result = await submitPreparedQuote(scope, route, preparedTransfer, state, update => {
           if (getState().scopeKey !== state.scopeKey) return
           if ('quoteError' in update && state.pendingApproval) {
@@ -609,7 +613,7 @@ export function useSwapSubmit(
       patch({ preparationError: getSwapSubmissionErrorMessage(error) })
     } finally {
       submitting.current = false
-      if (getState().scopeKey === state.scopeKey) patch({ sending: false })
+      if (getState().scopeKey === state.scopeKey) patch({ sending: false, submittingSwap: false })
     }
   }, [
     depositFee,

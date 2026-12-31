@@ -373,53 +373,27 @@ function rheaNearDrawerTitle(summary: SigningSummary): string {
     : 'NEAR transaction'
 }
 
-export function getRheaSubmissionSteps(
-  signing: RheaExecutionReview
-): TransactionProgressStep[] | null {
+export function getRheaSubmissionPlan(signing: RheaExecutionReview) {
   if (signing.kind !== 'batch') return null
-  return signing.review.summaries.map((summary, index) => ({
+  const { summaries, quoteHandle, executionId } = signing.review
+  const steps = summaries.map<TransactionProgressStep>((summary, index) => ({
     id: `near-swap-origin-${index}`,
     label: rheaNearDrawerTitle(summary),
     detail: 'NEAR',
     state: index === 0 ? 'active' : 'pending',
     statusLabel: index === 0 ? 'Submitting' : 'Pending'
   }))
-}
-
-export function getRheaLiveSubmissionSteps(
-  signing: RheaExecutionReview,
-  item: ActivityItem | undefined
-): TransactionProgressStep[] | null {
-  const initial = getRheaSubmissionSteps(signing)
-  if (!initial || !item) return initial
-  const origins = item.segments.filter(segment => segment.role === 'origin')
-  const currentIndex = origins.findIndex(
-    segment =>
-      segment.status !== 'broadcast' &&
-      segment.status !== 'confirming' &&
-      segment.status !== 'final' &&
-      segment.status !== 'failed'
-  )
-  return initial.map((step, index) => {
-    const origin = origins[index]
-    if (!origin) return step
-    if (origin.status === 'final') {
-      return { ...step, state: 'complete', statusLabel: 'Confirmed' }
+  return {
+    steps,
+    matches(item: ActivityItem) {
+      const protocol = item.snapshot?.protocol
+      return (
+        protocol?.provider === 'rhea-cross-chain-dex' &&
+        protocol.quoteHandle === quoteHandle &&
+        protocol.executionId === executionId
+      )
     }
-    if (origin.status === 'failed') {
-      return { ...step, state: 'failed', statusLabel: 'Failed' }
-    }
-    if (origin.status === 'confirming') {
-      return { ...step, state: 'active', statusLabel: 'Confirming' }
-    }
-    if (origin.status === 'broadcast') {
-      return { ...step, state: 'active', statusLabel: 'Submitted' }
-    }
-    if (index === currentIndex) {
-      return { ...step, state: 'active', statusLabel: 'Submitting' }
-    }
-    return { ...step, state: 'pending', statusLabel: 'Pending' }
-  })
+  }
 }
 
 export function getRheaLedgerDrawerSteps(

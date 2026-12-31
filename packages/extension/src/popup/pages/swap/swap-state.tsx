@@ -56,6 +56,7 @@ export type SwapPickerKind = 'catalog' | 'shield'
 
 export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'> {
   scopeKey: string | null
+  submittingSwap: boolean
   approvalRecoveryKey: string | null
   approvalFailed: boolean
   domain: SwapBalanceDomain
@@ -153,6 +154,7 @@ const EMPTY_SWAP_SESSION: SwapSession = {
 const initialState: SwapPageState = {
   ...initialQuoteState,
   scopeKey: null,
+  submittingSwap: false,
   approvalRecoveryKey: null,
   approvalFailed: false,
   domain: 'public',
