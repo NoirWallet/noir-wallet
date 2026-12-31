@@ -136,7 +136,7 @@ export function useSendTransfer<R extends TransferReview>(
     portfolio.model?.assets.find(
       item => item.asset.chainId === chain.chain.id && item.asset.kind === 'native'
     ) ?? (isNative ? asset : null)
-  const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? '0'
+  const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? null
 
   const parsedRecipient = useMemo(() => {
     try {

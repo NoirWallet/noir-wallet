@@ -156,6 +156,12 @@ test('fee payer balance notices distinguish native gas from Gas Station funding'
     resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100', l1FeeWei: '1' }),
     'Insufficient BNB balance'
   )
+  // A token send reads the native balance from the portfolio, which can still be loading when
+  // the review opens. Unknown must not be reported as a shortfall on the Gas Token tab.
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: null }),
+    null
+  )
   assert.equal(
     resolveGasPayerBalanceNotice({
       ...base,
