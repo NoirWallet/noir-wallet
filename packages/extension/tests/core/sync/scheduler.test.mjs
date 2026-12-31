@@ -422,6 +422,24 @@ function createPauseScheduler(overrides = {}) {
   })
 }
 
+test('expired Bonsai debits require a fresh balance even without pending credits', async () => {
+  let bonsaiAccount = { confirmedZats: '2', pendingZats: '0' }
+  let available = false
+  const scheduler = createPauseScheduler({
+    getBalance: () => ({ bonsaiAccount }),
+    runtime: {
+      refreshBonsaiBalance: async (walletId, signal, height) => {
+        assert.equal(height, 21)
+        if (available) bonsaiAccount = { confirmedZats: '12', pendingZats: '0' }
+      }
+    }
+  })
+  assert.equal(await scheduler.settleExpiredBonsaiSend('wallet', 'account', 21), false)
+  available = true
+  assert.equal(await scheduler.settleExpiredBonsaiSend('wallet-other', 'other-account', 21), false)
+  assert.equal(await scheduler.settleExpiredBonsaiSend('wallet', 'account', 21), true)
+})
+
 test(
   'settlement rechecks pending Bonsai funds without blocking transaction completion',
   { timeout: 5000 },
