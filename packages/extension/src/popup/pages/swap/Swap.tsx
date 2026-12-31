@@ -274,7 +274,8 @@ import {
 import {
   getSwapQuoteRetryLabel,
   NO_SWAP_ROUTE_NOTICE,
-  SWAP_APPROVAL_FAILED
+  SWAP_APPROVAL_FAILED,
+  SWAP_QUOTE_EXPIRED
 } from '@/popup/services/swap-quote-error-message'
 import {
   intentsAssetManagerClient,
@@ -3473,6 +3474,27 @@ function SwapWorkflow({
         : Promise.resolve({}),
     [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier, gasStationSupported]
   )
+  const clearInputQuote = () => {
+    reviewAfterQuoteRefresh.current = null
+    quoteRequestSequence.current += 1
+    setQuoteResult(null)
+    setRheaReview(null)
+    setLiveQuoteKey(null)
+    swap.setAmountOut('')
+    swap.setDepositAddress('')
+  }
+  const handleRefreshProviderRoutes = () => {
+    clearInputQuote()
+    lastRequestedQuoteKey.current = null
+    setQuoteRefreshTick(current => current + 1)
+  }
+  const handleFeeQuoteExpired = (retry: boolean) => {
+    prepareRequoteKey.current = null
+    if (retry) return handleRefreshProviderRoutes()
+    clearInputQuote()
+    swap.setQuoteError(SWAP_QUOTE_EXPIRED)
+    setQuoteRetryable(true)
+  }
   const formNetworkFee = useSwapFormNetworkFee({
     purpose:
       (ordinarySwapRequested || crossChainSendRequested) &&
@@ -3500,6 +3522,7 @@ function SwapWorkflow({
     isHardwareWallet,
     isLedgerWallet,
     confidentiality: liveQuoteRequest?.request.confidentiality,
+    onQuoteExpired: ordinarySwapRequested && !swap.isQuoting ? handleFeeQuoteExpired : undefined,
     setDepositAddress: swap.setDepositAddress
   })
   const previewFormEvmFee =
@@ -6161,17 +6184,7 @@ function SwapWorkflow({
     setQuoteRefreshTick(current => current + 1)
   }
 
-  const invalidateQuoteForSettings = () => {
-    reviewAfterQuoteRefresh.current = null
-    quoteRequestSequence.current += 1
-    setQuoteResult(null)
-    setRheaReview(null)
-    setLiveQuoteKey(null)
-    swap.setAmountOut('')
-    swap.setDepositAddress('')
-  }
-
-  const openSwapSettings = useOpenSwapSettings({ onChange: invalidateQuoteForSettings })
+  const openSwapSettings = useOpenSwapSettings({ onChange: clearInputQuote })
 
   const handleSelectProviderRoute = async (routeIndex: number) => {
     if (
@@ -6207,17 +6220,6 @@ function SwapWorkflow({
     } finally {
       if (sequence === quoteRequestSequence.current) swap.setIsQuoting(false)
     }
-  }
-
-  const handleRefreshProviderRoutes = () => {
-    quoteRequestSequence.current += 1
-    reviewAfterQuoteRefresh.current = null
-    lastRequestedQuoteKey.current = null
-    setQuoteResult(null)
-    setLiveQuoteKey(null)
-    swap.setAmountOut('')
-    swap.setDepositAddress('')
-    setQuoteRefreshTick(current => current + 1)
   }
 
   const handleReturnToInput = useCallback(() => {
@@ -8236,10 +8238,7 @@ function SwapWorkflow({
           {...(viewStep === 'approval-pending' ? {} : getHeaderProps())}
           rightContent={
             viewStep === 'input' ? (
-              <SwapSettingsButton
-                disabled={settingsDisabled}
-                onChange={invalidateQuoteForSettings}
-              />
+              <SwapSettingsButton disabled={settingsDisabled} onChange={clearInputQuote} />
             ) : undefined
           }
         />
