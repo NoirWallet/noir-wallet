@@ -10,7 +10,6 @@ import { EvmRpcError, type EvmContractRpc } from './evm-rpc-client'
 
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11'
 const BATCH_SIZE = 50
-const BATCH_TIMEOUT_MS = 2_500
 
 export async function readEvmMulticall(
   rpc: EvmContractRpc,
@@ -32,13 +31,12 @@ export async function readBatchedEvmPortfolioBalances(
   rpc: EvmContractRpc,
   assets: readonly AssetRegistryEntry[],
   addresses: readonly `0x${string}`[],
-  signal?: AbortSignal,
+  signal: AbortSignal,
   onBlockHeight?: (height: number) => void
-): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
+) {
   const balances = new Map<string, Map<string, string>>()
   let lowestBlock = Infinity
-  const deadline = AbortSignal.timeout(BATCH_TIMEOUT_MS)
-  const batchSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+  let failure: EvmRpcError | undefined
 
   const supported = assets.filter(
     ({ asset }) =>
@@ -50,7 +48,7 @@ export async function readBatchedEvmPortfolioBalances(
       const accountBalances = new Map<string, string>()
       balances.set(address, accountBalances)
       for (let offset = 0; offset < supported.length; offset += BATCH_SIZE) {
-        if (batchSignal.aborted) break
+        if (signal.aborted) break
         const batch = supported.slice(offset, offset + BATCH_SIZE)
         const calls = batch.map(({ asset }) => ({
           target: asset.kind === 'native' ? MULTICALL3 : (asset.reference as `0x${string}`),
@@ -71,7 +69,7 @@ export async function readBatchedEvmPortfolioBalances(
             callData: toFunctionSelector('getBlockNumber()')
           })
         try {
-          const items = await readEvmMulticall(rpc, calls, batchSignal)
+          const items = await readEvmMulticall(rpc, calls, signal)
           items.forEach(({ success, returnData }, index) => {
             if (index === batch.length) {
               const height =
@@ -83,13 +81,13 @@ export async function readBatchedEvmPortfolioBalances(
               accountBalances.set(batch[index].asset.id, BigInt(returnData).toString())
             }
           })
-        } catch {
+        } catch (error) {
+          if (error instanceof EvmRpcError && error.code !== 'rpc-error') failure = error
           break
         }
       }
     })
   )
-  if (signal?.aborted) throw new EvmRpcError('cancelled', 'EVM balance read was cancelled')
   if (
     onBlockHeight &&
     Number.isSafeInteger(lowestBlock) &&
@@ -97,5 +95,5 @@ export async function readBatchedEvmPortfolioBalances(
   ) {
     onBlockHeight(lowestBlock)
   }
-  return balances
+  return { balances, failure }
 }

@@ -1,4 +1,5 @@
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
+import { withFetchBatchTimeout } from '@/lib/fetch'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import type { AssetRegistry, AssetRegistryEntry } from '@/core/chains/registry'
@@ -18,6 +19,7 @@ import {
 
 const MAXIMUM_ASSETS_PER_READ = 512
 const READ_CONCURRENCY = 4
+const PORTFOLIO_READ_TIMEOUT_MS = 8_000
 const RAW_BALANCE_PATTERN = /^(0|[1-9][0-9]{0,127})$/
 
 export interface ReadEvmPortfolioInput {
@@ -154,6 +156,17 @@ export function completePublicOnlyEvmBalance(
 export async function readEvmPortfolioSource(
   input: ReadEvmPortfolioInput
 ): Promise<PortfolioSourceSnapshot> {
+  return withFetchBatchTimeout(
+    PORTFOLIO_READ_TIMEOUT_MS,
+    signal => readPortfolioBalances(input, signal),
+    input.signal
+  )
+}
+
+async function readPortfolioBalances(
+  input: ReadEvmPortfolioInput,
+  signal: AbortSignal
+): Promise<PortfolioSourceSnapshot> {
   const { address: accountAddress } = parseEvmAccountBinding(input.chainAccount, input.chainId)
   const address = parseEvmAddress(accountAddress, 'EVM Main Address')
   const privateAddress =
@@ -170,15 +183,20 @@ export async function readEvmPortfolioSource(
   if (assets.length === 0 || assets.length > MAXIMUM_ASSETS_PER_READ) {
     throw new Error('Invalid EVM asset inventory')
   }
-  try {
-    await input.rpc.assertExpectedChain(input.signal)
-  } catch (error) {
+  const readError = (error: unknown): PortfolioReadErrorCode => {
+    if (input.signal?.aborted) throw new EvmRpcError('cancelled', 'EVM balance read was cancelled')
+    if (signal.aborted) return 'network-unavailable'
     if (error instanceof EvmRpcError && error.code === 'cancelled') throw error
+    return error instanceof EvmRpcError ? mapErrorCode(error.code) : 'unknown'
+  }
+  try {
+    await input.rpc.assertExpectedChain(signal)
+  } catch (error) {
     return Object.freeze({
       chainAccount: input.chainAccount,
       status: 'error',
       balances: Object.freeze([]),
-      errorCode: error instanceof EvmRpcError ? mapErrorCode(error.code) : 'unknown'
+      errorCode: readError(error)
     })
   }
   const canBatch =
@@ -190,7 +208,7 @@ export async function readEvmPortfolioSource(
         input.rpc,
         assets,
         privateAddress ? [address, privateAddress] : [address],
-        input.signal,
+        signal,
         input.onBlockHeight
       )
     : undefined
@@ -204,9 +222,11 @@ export async function readEvmPortfolioSource(
   let nextIndex = 0
 
   const readBalance = (asset: AssetRegistryEntry, owner: string) => {
-    const raw = batched?.get(owner)?.get(asset.asset.id)
+    const raw = batched?.balances.get(owner)?.get(asset.asset.id)
     if (raw !== undefined) return balanceSnapshot(asset, raw, updatedAt)
-    return readAsset(asset, owner, input.rpc, input.signal, updatedAt)
+    if (batched?.failure) throw batched.failure
+    signal.throwIfAborted()
+    return readAsset(asset, owner, input.rpc, signal, updatedAt)
   }
 
   const worker = async () => {
@@ -221,8 +241,7 @@ export async function readEvmPortfolioSource(
             ? completePublicOnlyEvmBalance(main)
             : main
       } catch (error) {
-        if (error instanceof EvmRpcError && error.code === 'cancelled') throw error
-        errors.push(error instanceof EvmRpcError ? mapErrorCode(error.code) : 'unknown')
+        errors.push(readError(error))
       }
     }
   }

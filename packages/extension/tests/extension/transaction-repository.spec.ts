@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test'
+import { decodeFunctionData, encodeFunctionResult, multicall3Abi, toHex } from 'viem'
 import { getDefaultEvmRpcEndpoint } from '../../src/config/rpc-endpoints'
 import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
 
@@ -283,6 +284,7 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
   await waitForBackgroundWalletInitialization(popup)
   const rpcMethods: string[] = []
   const tokenBalances = new Map([
+    ['0xca11bde05977b3631167028862be2a173976ca11', 1_000_000_000_000_000_000n],
     ['0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 2_000_000n],
     ['0xdac17f958d2ee523a2206206994597c13d831ec7', 3_000_000n]
   ])
@@ -290,17 +292,24 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
     const request = route.request().postDataJSON() as {
       id: number
       method: string
-      params: [{ to: string }?]
+      params: [{ to: string; data: `0x${string}` }?]
     }
     rpcMethods.push(request.method)
-    const result =
-      request.method === 'eth_chainId'
-        ? '0x1'
-        : request.method === 'eth_getBalance'
-          ? '0xde0b6b3a7640000'
-          : request.method === 'eth_call'
-            ? `0x${(tokenBalances.get(request.params[0]!.to.toLowerCase()) ?? 0n).toString(16).padStart(64, '0')}`
-            : null
+    let result = '0x1'
+    if (request.method === 'eth_call') {
+      const { to, data } = request.params[0]!
+      expect(to.toLowerCase()).toBe('0xca11bde05977b3631167028862be2a173976ca11')
+      const decoded = decodeFunctionData({ abi: multicall3Abi, data })
+      if (decoded.functionName !== 'aggregate3') throw new Error('Expected a balance batch')
+      result = encodeFunctionResult({
+        abi: multicall3Abi,
+        functionName: 'aggregate3',
+        result: decoded.args[0].map(({ target }) => ({
+          success: true,
+          returnData: toHex(tokenBalances.get(target.toLowerCase())!, { size: 32 })
+        }))
+      })
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result })
@@ -347,7 +356,7 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
       assets: [{ freshness: 'fresh' }, { freshness: 'fresh' }, { freshness: 'fresh' }]
     }
   })
-  expect(rpcMethods.sort()).toEqual(['eth_call', 'eth_call', 'eth_chainId', 'eth_getBalance'])
+  expect(rpcMethods).toEqual(['eth_chainId', 'eth_call'])
 
   await popup.goto(
     `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
