@@ -70,8 +70,6 @@ export function OrdinarySwapInput({
       availableBalance={state.availableBalance}
       pendingBalance={state.pendingBalance}
       slippage={state.slippage}
-      networkFee={state.tokenIn ? state.networkFee : undefined}
-      networkFeeControl={state.tokenIn ? <SwapFeeControl actions={actions} /> : undefined}
       quoteFee={
         state.appFee && state.tokenIn ? (
           <QuoteFeeAmount
@@ -82,7 +80,6 @@ export function OrdinarySwapInput({
           />
         ) : undefined
       }
-      feeIsApproximate={state.feeIsApproximate}
       isQuoting={state.quoting || state.preparing}
       quoteError={state.quoteError}
       catalogError={state.catalogError}

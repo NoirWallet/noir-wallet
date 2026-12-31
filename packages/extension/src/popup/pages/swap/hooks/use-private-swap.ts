@@ -71,16 +71,8 @@ import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
-import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
-import {
-  applyConfidentialFundingFeeSelection,
-  clusterNetworkFeeDetails,
-  confidentialFundingClient,
-  previewClusterFeeTier
-} from '@/services/shield/funding/client'
 import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
 import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
-import { formatBaseUnitAmount } from '@/lib/number-format'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
@@ -577,25 +569,6 @@ export function usePrivateSwap(
         ) ?? null)
       : null
   const { customGas, picker: feePicker } = swapFeeControls(from?.chain.chain.family)
-  const formFeeRequest = useMemo(
-    () =>
-      previewRequest &&
-      applyConfidentialFundingFeeSelection(
-        previewRequest,
-        gasFeeSelection.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : gasFeeSelection
-      ),
-    [previewRequest, gasFeeSelection]
-  )
-  const formNetworkFee = useBalanceTransferEstimate({
-    enabled: Boolean(
-      confidentialActive && formFeeRequest && previewState.preview && !previewState.loading
-    ),
-    requestKey: JSON.stringify(formFeeRequest),
-    estimate: () => confidentialFundingClient.previewSourceNetworkFee(formFeeRequest!)
-  })
-  const selectedFormFee = previewClusterFeeTier(formNetworkFee.value, gasFeeSelection)
-  const currentFormFee =
-    formNetworkFee.loading || !previewState.preview || previewState.loading ? null : selectedFormFee
   const nativeFeeRaw = nativeFeeAsset
     ? (getTransferDomainBalanceRaw(nativeFeeAsset, 'public') ??
       getTransferDomainBalanceRaw(nativeFeeAsset, 'private') ??
@@ -806,10 +779,6 @@ export function usePrivateSwap(
               bps: nativeQuoteState.quote.review.appFeeBps
             }
           : null,
-      feeIsApproximate:
-        !feeEstimate.loading &&
-        feeEstimate.feeByTier.standard === null &&
-        feeEstimate.feeByTier.fast === null,
       maxDisabledReason: nativeMaximum.selectableAmount === null ? t('swap.noBalance') : null,
       canSwitchTokens: Boolean(
         swap.tokenIn && swap.tokenOut && swap.isZecSource && selectedZecSource
@@ -900,8 +869,7 @@ export function usePrivateSwap(
         !amountError &&
         previewRequest &&
         previewState.preview &&
-        !previewState.loading &&
-        !formNetworkFee.loading
+        !previewState.loading
       ),
       canSwitchTokens: canReverseConfidential,
       reverseUnavailableReason: canReverseConfidential
@@ -909,7 +877,7 @@ export function usePrivateSwap(
         : from && to
           ? (confidentialReverseUnavailableReason ?? t('swap.reverseUnavailable'))
           : null,
-      quoting: previewState.loading || formNetworkFee.loading,
+      quoting: previewState.loading,
       quoteError: keyNotice ?? previewState.error,
       appFee:
         previewState.preview?.appFeeBps && previewRequest
@@ -918,24 +886,9 @@ export function usePrivateSwap(
               bps: previewState.preview.appFeeBps
             }
           : null,
-      sourceNetworkFee: currentFormFee
-        ? {
-            amount: formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals),
-            symbol: currentFormFee.symbol
-          }
-        : null,
-      networkFee: currentFormFee
-        ? `${formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)} ${currentFormFee.symbol}`
-        : undefined,
+      // The source network fee arrives with the prepared review; the form never estimates it.
       feePicker: customGas ? feePicker : null,
-      feeUnavailable: Boolean(formFeeRequest && !currentFormFee && !formNetworkFee.loading),
-      feeError: formNetworkFee.error,
-      gasFeeAmountRaw: currentFormFee?.raw ?? null,
-      gasFeeLoading: formNetworkFee.loading,
-      gasNativeDecimals: nativeFeeAsset?.metadata.decimals ?? 18,
-      gasNativeSymbol: nativeFeeAsset?.metadata.symbol ?? '',
       gasFeeSelection,
-      gasFeeDetails: clusterNetworkFeeDetails(formNetworkFee.value),
       maxDisabledReason: confidentialMaximum.selectableAmount === null ? t('swap.noBalance') : null,
       catalogError: false,
       tokensLoading: catalogLoading && !fromToken,
@@ -961,15 +914,9 @@ export function usePrivateSwap(
     amountIn,
     decimals,
     canManageNear,
-    currentFormFee,
-    formFeeRequest,
-    formNetworkFee.error,
-    formNetworkFee.loading,
-    formNetworkFee.value,
     gasFeeSelection,
     customGas,
     feePicker,
-    nativeFeeAsset,
     nearMessageKey,
     catalogLoading,
     confidentialActive,

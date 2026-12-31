@@ -11,7 +11,6 @@ import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
   formatBaseUnitDecimalAmount,
-  formatFeeAmount,
   formatFiatAmount,
   formatTokenQuantity,
   isAmountDraft
@@ -103,6 +102,17 @@ export function SwapProviderCard({
   )
 }
 
+/** Provider app fee. Network fees are estimated and shown only on the review step. */
+function QuoteFeeRow({ children }: { readonly children: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="mt-1.5 flex justify-between gap-2 text-muted">
+      <span>{t('send.fee')}</span>
+      <span className="text-right text-foreground">{children}</span>
+    </div>
+  )
+}
+
 interface SwapInputViewProps {
   tokenIn: SwapToken | null
   tokenOut: SwapToken | null
@@ -143,7 +153,7 @@ interface SwapInputViewProps {
   pendingBalance?: string
   recipientError?: string | null
   slippage: number
-  networkFee?: string
+  /** Only non-swap flows pass a fee control; the Swap page estimates fees on its review step. */
   networkFeeControl?: ReactNode
   quoteFee?: ReactNode
   isQuoting: boolean
@@ -159,7 +169,6 @@ interface SwapInputViewProps {
   hasInsufficientFunds?: boolean
   insufficientMessage?: string
   walletManagedRefundAddress?: string
-  feeIsApproximate?: boolean
   sourceAddress?: string
   sourceBadge?: string
   sourceZcashFundingSource?: FundingSource
@@ -627,7 +636,6 @@ export function SwapInputView({
   pendingBalance,
   recipientError,
   slippage,
-  networkFee,
   networkFeeControl,
   quoteFee,
   isQuoting,
@@ -643,7 +651,6 @@ export function SwapInputView({
   hasInsufficientFunds,
   insufficientMessage,
   walletManagedRefundAddress,
-  feeIsApproximate,
   sourceAddress,
   sourceBadge,
   sourceZcashFundingSource,
@@ -690,27 +697,6 @@ export function SwapInputView({
       ? formatSymbol(token?.symbol ?? fallbackSymbol)
       : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
   const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
-  const providerNetworkFeeLabel =
-    !networkFeeControl && isZecSource && networkFee !== undefined
-      ? `${formatFeeAmount(networkFee)} ZEC`
-      : null
-  const providerFees =
-    quoteFee || providerNetworkFeeLabel ? (
-      <div className="mt-1.5 space-y-1.5 text-muted">
-        {quoteFee && (
-          <div className="flex justify-between gap-2">
-            <span>{t('send.fee')}</span>
-            <span className="text-right text-foreground">{quoteFee}</span>
-          </div>
-        )}
-        {providerNetworkFeeLabel && (
-          <div className="flex justify-between gap-2">
-            <span>{t('send.networkFee')}</span>
-            <span className="text-right text-foreground">{providerNetworkFeeLabel}</span>
-          </div>
-        )}
-      </div>
-    ) : undefined
 
   return (
     <>
@@ -854,7 +840,7 @@ export function SwapInputView({
                 </button>
               )
             }
-            details={providerFees}
+            details={quoteFee && <QuoteFeeRow>{quoteFee}</QuoteFeeRow>}
           />
         )}
         {networkFeeControl}
@@ -917,15 +903,6 @@ export function SwapInputView({
                 {outputSymbol(tokenOut) || '—'}
               </span>
             </div>
-            {networkFee && isZecSource && !showProviderCard && !networkFeeControl && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">{t('send.networkFee')}</span>
-                <span>
-                  {feeIsApproximate ? '≈ ' : ''}
-                  {formatFeeAmount(networkFee)} ZEC
-                </span>
-              </div>
-            )}
             {walletManagedRefundAddress && (
               <div>
                 <button
@@ -1115,7 +1092,7 @@ export function SwapInputView({
                     {formatTokenQuantity(estimatedOut)} {outputSymbol(tokenOut)}
                   </span>
                 </div>
-                {providerFees}
+                {quoteFee && <QuoteFeeRow>{quoteFee}</QuoteFeeRow>}
               </div>
             )}
             {providerAlternatives.map(route => (

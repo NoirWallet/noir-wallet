@@ -2,13 +2,16 @@ import { useRef, useState } from 'react'
 import { useNetworkFeePayerReset } from '@/popup/pages/gas-station/gas-panel'
 import type {
   NetworkFeeHandle,
+  NetworkFeeQuote,
   NetworkFeeState,
-  NetworkFeeTransaction,
-  NetworkFeeQuote
+  NetworkFeeTransaction
 } from '@/popup/pages/gas-station/gas-panel'
-import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
+import { reviewFeeControls, swapFeeControls } from '@/services/swap/swap-fee-workflow'
+import {
+  getQuoteDepositReviewFee,
+  loadQuoteDepositEvmFeePreviews
+} from '@/services/swap/quote-deposit-transfer-client'
 import { clusterNetworkFeeDetails } from '@/services/shield/funding/client'
-import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
 import { nearSwapWalletFeeRaw } from '@/services/swap/swap-page-model'
 import { rheaEvmPreparedMaximumFeeWei } from '@/services/swap/swap-network-fee'
 import type { usePublicIncognitoSwap } from './use-public-incognito-swap'
@@ -26,15 +29,25 @@ export function useSwapGasStationPayment(
   const signingReview = useSwapWorkflowState(state => state.signingReview)
   const review = useSwapWorkflowState(state => state.review)
   const pendingApproval = useSwapWorkflowState(state => state.pendingApproval)
-  const gasFeeDetails = useSwapWorkflowState(state => state.gasFeeDetails)
-  const standard = useSwapWorkflowState(state => state.gasDisplayTierFeeWei?.standard)
+  const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
+  const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
   useNetworkFeePayerReset(setFeeState, viewStep !== 'input')
   const source = publicSwap?.walletOwnedSource
   const draft = privateSwap?.confidential
+  const reviewedTier = gasFeeSelection?.kind === 'tier' ? gasFeeSelection.tier : networkFeeTier
+  const preparedEvm = preparedTransfer?.family === 'evm' ? preparedTransfer : null
+  const evmDetails = preparedEvm
+    ? (reviewFeeControls(preparedEvm, reviewedTier).details ?? null)
+    : null
+  const loadTierPreviews =
+    preparedEvm && source && swapFeeControls(source.family).customGas
+      ? () => loadQuoteDepositEvmFeePreviews(preparedEvm, publicSwap.sourceMode, reviewedTier)
+      : null
   let transaction: NetworkFeeTransaction | undefined
   let fee: NetworkFeeQuote | null = null
+  let details: NetworkFeeQuote['details'] = evmDetails
   if (
     viewStep === 'review' &&
     draft?.from &&
@@ -42,6 +55,7 @@ export function useSwapGasStationPayment(
     confidentialReview?.sourceNetworkFee
   ) {
     const { sourceNetworkFee } = confidentialReview
+    details = clusterNetworkFeeDetails({ ...sourceNetworkFee, ...confidentialReview.sourceEvmFee })
     transaction = {
       intentKey: JSON.stringify(confidentialRequest),
       chainId: confidentialRequest.source.chainId,
@@ -55,12 +69,7 @@ export function useSwapGasStationPayment(
       nativeSymbol: sourceNetworkFee.symbol,
       nativeDecimals: sourceNetworkFee.decimals
     }
-    fee = {
-      ...sourceNetworkFee,
-      details:
-        clusterNetworkFeeDetails({ ...sourceNetworkFee, ...confidentialReview.sourceEvmFee }) ??
-        gasFeeDetails
-    }
+    fee = { ...sourceNetworkFee, details }
   } else if (
     viewStep === 'review' &&
     source &&
@@ -94,15 +103,16 @@ export function useSwapGasStationPayment(
         nativeSymbol: symbol,
         nativeDecimals: decimals
       }
-      fee = {
-        raw,
-        symbol,
-        decimals,
-        details: gasFeeDetails,
-        standardFeeAmountRaw: standard ?? raw,
-        l1FeeWei: gasFeeDetails && 'l1FeeWei' in gasFeeDetails ? gasFeeDetails.l1FeeWei : undefined
-      }
+      fee = { raw, symbol, decimals, details: evmDetails }
     }
   }
-  return { feeRef, transaction, fee, feeState: transaction ? feeState : null, setFeeState }
+  return {
+    feeRef,
+    transaction,
+    fee,
+    feeState: transaction ? feeState : null,
+    setFeeState,
+    details,
+    loadTierPreviews
+  }
 }

@@ -81,7 +81,6 @@ import {
 } from '@/services/tokens/intents-asset-manager-client'
 import { buildZcashSwapRows, selectZcashSwapSource } from '@/services/shield/swap-zec-sources'
 import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
-import { useGasStationCatalog } from '@/popup/pages/gas-station/gas-panel'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
@@ -710,15 +709,17 @@ export function usePublicIncognitoSwap(
     sourceMode,
     currentNetwork
   )
-  const { picker, gasStation } = swapFeeControls(walletOwnedSource?.family)
-  const gasStationChainId = gasStation && walletOwnedSource ? walletOwnedSource.chain.chain.id : ''
-  const gasStationCatalog = useGasStationCatalog({
-    chainId: gasStationChainId,
-    family: walletOwnedSource?.family
-  })
+  const { picker } = swapFeeControls(walletOwnedSource?.family)
+  // Only a Zcash source prepares its review on the form: the deposit address feeds the ZEC fee
+  // that Max and the balance check must reserve. Every other source estimates fees on review.
   const formFee = useSwapFormNetworkFee({
     purpose:
-      active && viewStep === 'input' && !recoveringApproval && !preparing && !omniSelected
+      active &&
+      viewStep === 'input' &&
+      swap.isZecSource &&
+      !recoveringApproval &&
+      !preparing &&
+      !omniSelected
         ? purpose
         : null,
     quote,
@@ -734,8 +735,7 @@ export function usePublicIncognitoSwap(
     executionMode: sourceMode,
     feeTier: networkFeeTier,
     customFee: gasCustomFee,
-    stationPaysGas: gasStationCatalog.supported,
-    gasStationCatalogLoading: gasStationCatalog.loading,
+    stationPaysGas: false,
     capabilities: sourceCapabilities,
     setDepositAddress
   })
@@ -808,9 +808,6 @@ export function usePublicIncognitoSwap(
     amount: swap.amountIn,
     onAmountChange: amount => swap.updateAmountIn(amount)
   })
-  const preview = formFee.preview
-  const gasPreview = preview?.kind === 'gas' ? preview : null
-  const gasFeeAmountRaw = preview && 'amountRaw' in preview ? preview.amountRaw : null
   const hasShieldedSource =
     hasManagedZcashDestination && zcashOptions.some(option => option.type === 'shielded')
   const isSupportedSource = useCallback(
@@ -1027,11 +1024,6 @@ export function usePublicIncognitoSwap(
             zcashAvailable: zcashAvailability.amount
           }))
     const selectedFee = selectDepositFee(feeEstimate, feeTier)
-    const ordinaryFormFeePending =
-      !swap.isZecSource &&
-      !nearDirectExchange &&
-      Boolean(quote) &&
-      (formFee.loading || Boolean(formFee.error) || (formFee.required && !formFee.ready))
     const zecFeePending =
       swap.isZecSource && Boolean(quote) && (!depositAddress || !selectedFee.ready)
     const quoteReady = nearDirectExchange
@@ -1050,7 +1042,6 @@ export function usePublicIncognitoSwap(
           quoteKey === liveQuoteRequest.key &&
           isRheaSwapQuoteFresh(quote) &&
           !swap.isQuoting &&
-          !ordinaryFormFeePending &&
           !zecFeePending
         )
     const recipientNotice = resolveOrdinarySwapRecipientNotice({
@@ -1184,11 +1175,6 @@ export function usePublicIncognitoSwap(
         quote?.appFeeBps && liveQuoteRequest && quoteKey === liveQuoteRequest.key
           ? { sourceAmountRaw: liveQuoteRequest.amount, bps: quote.appFeeBps }
           : null,
-      feeIsApproximate:
-        swap.isZecSource &&
-        !feeEstimate.loading &&
-        feeEstimate.feeByTier.standard === null &&
-        feeEstimate.feeByTier.fast === null,
       retryQuoteLabel: canRetryWithLowFee && !storeState.reverseError ? t('swap.lowFee') : null,
       quoteRetryable: storeState.reverseError
         ? true
@@ -1206,12 +1192,7 @@ export function usePublicIncognitoSwap(
         network: currentNetwork
       }),
       connectRequired: false,
-      feePicker: picker,
-      gasFeeAmountRaw,
-      gasFeeLoading: formFee.loading,
-      gasNativeDecimals: walletOwnedSource?.networkFeeAsset.metadata.decimals ?? 18,
-      gasNativeSymbol: walletOwnedSource?.networkFeeAsset.metadata.symbol ?? '',
-      ...(storeState.viewStep === 'input' && { gasFeeSelection: gasPreview?.feeSelection ?? null })
+      feePicker: picker
     })
   }, [
     accountId,
@@ -1257,8 +1238,6 @@ export function usePublicIncognitoSwap(
     feeTier,
     formFee,
     picker,
-    gasFeeAmountRaw,
-    gasPreview,
     walletId,
     walletOwnedSource,
     zecDestinationRows,
