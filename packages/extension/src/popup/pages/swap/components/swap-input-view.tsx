@@ -31,13 +31,11 @@ import { getSwapCatalogChainForAsset } from '@/services/swap/swap-catalog-loadin
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import {
   getSwapQuoteNotice,
-  NO_SWAP_ROUTE_NOTICE,
+  type SwapQuoteReason,
   presentNearBalanceShortage,
-  readNearBalanceShortage,
-  SWAP_APPROVAL_FAILED,
-  SWAP_PROVIDER_UNAVAILABLE,
-  SWAP_SLIPPAGE_SUGGESTION
+  readNearBalanceShortage
 } from '@/services/swap/swap-quote-error-message'
+import { isNoSwapRouteError } from '@/lib/errors'
 import {
   Dialog,
   DialogContent,
@@ -157,6 +155,7 @@ interface SwapInputViewProps {
   quoteFee?: ReactNode
   isQuoting: boolean
   quoteError?: string | null
+  quoteReason?: SwapQuoteReason
   onEnableReceiveNetwork?: () => void
   maxLoading?: boolean
   maxDisabled?: boolean
@@ -639,6 +638,7 @@ export function SwapInputView({
   quoteFee,
   isQuoting,
   quoteError,
+  quoteReason,
   onEnableReceiveNetwork,
   maxLoading = false,
   maxDisabled = false,
@@ -685,17 +685,19 @@ export function SwapInputView({
     destinationBadgeOverride ??
     (isZecDestination && !requiresRecipientAddress ? addressType : undefined)
   const balanceValidationMessage =
-    hasInsufficientFunds && !recipientError && quoteError !== SWAP_PROVIDER_UNAVAILABLE
+    hasInsufficientFunds && !recipientError && quoteReason !== 'provider-unavailable'
       ? (insufficientMessage ?? insufficientBalanceLabel(t, tokenIn?.symbol ?? tokenInSymbol))
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
-  const quoteNotice = getSwapQuoteNotice(quoteError, t)
-  const suggestSlippage = quoteError === SWAP_SLIPPAGE_SUGGESTION
+  const quoteNotice = getSwapQuoteNotice(quoteError, t, quoteReason)
+  const suggestSlippage = quoteReason === 'slippage'
+  const noRoute = quoteReason ? quoteReason === 'no-route' : isNoSwapRouteError(quoteError)
   const outputSymbol = (token: SwapToken | null | undefined, fallbackSymbol?: string) =>
     catalogSymbols
       ? formatSymbol(token?.symbol ?? fallbackSymbol)
       : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
-  const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
+  const nearBalanceShortage =
+    quoteReason === 'near-shortage' || (quoteError && readNearBalanceShortage(quoteError))
 
   return (
     <>
@@ -951,9 +953,9 @@ export function SwapInputView({
           />
         ) : !isQuoting && isNearAccessKeyUnavailableMessage(quoteError) ? (
           <NearAccessKeyUnavailableNotice message={quoteError} className="mt-2" />
-        ) : !isQuoting && (suggestSlippage || quoteError === SWAP_APPROVAL_FAILED) ? (
+        ) : !isQuoting && (suggestSlippage || quoteReason === 'approval-simulation') ? (
           <TransactionNotice
-            message={t('swap.unableToSwap')}
+            message={t(suggestSlippage ? 'swap.adjustSlippage' : 'swap.approvalSimulationFailed')}
             tone={suggestSlippage ? 'warning' : 'error'}
             onRetry={suggestSlippage ? onAdjustSlippage : onRetryQuote}
             retryLabel={suggestSlippage ? t('swap.tryAdjustingSlippage') : undefined}
@@ -975,9 +977,7 @@ export function SwapInputView({
                     ? 'warning'
                     : 'error'
             }
-            onRetry={
-              nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
-            }
+            onRetry={nearBalanceShortage || noRoute ? undefined : onRetryQuote}
             retryLabel={retryQuoteLabel}
             className="mt-2"
           />

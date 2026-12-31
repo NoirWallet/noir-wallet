@@ -1,3 +1,4 @@
+import { GasStationError } from './errors'
 import type { FeeTier } from '@/config/fee'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import { inflateGasStationFunding } from '@/core/chains/evm/fee-selection'
@@ -12,8 +13,6 @@ import { marginalFeeForTier, previewFeeZats } from '@/core/zcash/fee-policy'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 const RAW_AMOUNT = /^(0|[1-9]\d*)$/
-export const INSUFFICIENT_NATIVE_DEPOSIT_FEE =
-  'Insufficient balance for the deposit amount and network fee'
 /** Another implicit account: prepaid Max includes create-account gas that a self-transfer omits. */
 const NEAR_IMPLICIT_DEPOSIT_PROBE = '0'.repeat(64)
 const NEAR_IMPLICIT_DEPOSIT_PROBE_ALT = 'f'.repeat(64)
@@ -39,13 +38,13 @@ export function reserveGasStationDepositMaximumRaw(
     !RAW_AMOUNT.test(feeRaw) ||
     feeRaw === '0'
   ) {
-    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+    throw new GasStationError('gasStation.insufficientNativeDepositFee')
   }
   const fee = BigInt(feeRaw)
   const maximumRaw = BigInt(maximum.amountRaw)
   const amount = maximumRaw - (inflateGasStationFunding(fee) - fee)
   if (amount <= 0n || maximumRaw + fee > BigInt(availableRaw)) {
-    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+    throw new GasStationError('gasStation.insufficientNativeDepositFee')
   }
   return amount.toString()
 }
@@ -56,7 +55,7 @@ export async function estimateGasStationNativeDepositMaximum(
   client: Pick<QuoteDepositTransferClient, 'estimateMaximum'> = quoteDepositTransferClient
 ): Promise<string> {
   if (!supportsGasStationFunding(source.family)) {
-    throw new Error('Gas Station deposit route is unsupported')
+    throw new GasStationError('gasStation.depositRouteUnsupported')
   }
   if (source.asset.asset.kind !== 'native') return source.asset.balance.availableRaw
   const maximum = await client.estimateMaximum({
@@ -101,7 +100,7 @@ export async function estimateGasStationZcashDepositMaximum(input: {
       feeTier
     })
     if (!RAW_AMOUNT.test(estimate.amountZats) || estimate.amountZats === '0') {
-      throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
+      throw new GasStationError('gasStation.insufficientZecDepositFee')
     }
     return { maxAmountZats: estimate.amountZats, feeZats: estimate.feeZats }
   }
@@ -119,7 +118,7 @@ export async function estimateGasStationZcashDepositMaximum(input: {
   )
     throw new Error('Invalid network fee estimate')
   if (estimate.maxAmountZats === '0') {
-    throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
+    throw new GasStationError('gasStation.insufficientZecDepositFee')
   }
   return { maxAmountZats: estimate.maxAmountZats, feeZats: estimate.feeZats }
 }

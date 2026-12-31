@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useEffect, useRef, useState } from 'react'
 import {
   getFullZcashRecoveryBirthdayHeight,
@@ -150,7 +151,7 @@ export function useNetworkSelection(
       if (!guideMode) goBack()
     } catch (cause) {
       if (attempts.current.isCurrent(attempt))
-        setError(cause instanceof Error ? cause.message : t('account.networksFailed'))
+        setError(presentError(cause, t, t('account.networksFailed')))
     } finally {
       if (attempts.current.isCurrent(attempt)) {
         savingRef.current = false

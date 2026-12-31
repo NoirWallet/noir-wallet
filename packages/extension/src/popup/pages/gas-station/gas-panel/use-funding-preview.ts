@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
+import { gasStationFeedback } from '@/services/gas-station/errors'
 import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import type { GasQuote } from '@/services/gas-station/api/endpoints'
 import { previewGasFunding, type GasStationQuoteRequest } from '@/services/gas-station/funding'
@@ -50,10 +50,7 @@ export function useGasFundingPreview(operation: GasStationQuoteTarget | null) {
           setState({
             key,
             quote: null,
-            error: localizeGasStationMessage(
-              cause instanceof Error ? cause.message : t('gasStation.quoteUnavailableStation'),
-              t
-            ),
+            error: gasStationFeedback(cause, t, t('gasStation.quoteUnavailableStation')),
             loading: false
           })
       }

@@ -1,5 +1,7 @@
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
 import { nearAccessKeyMessages } from '@/i18n/messages/near-access-key'
+import { english, type Translator } from '@/i18n/translator'
+import { presentError } from '@/lib/errors'
 import type {
   AccountNetworkView,
   AccountNetworksView
@@ -43,10 +45,10 @@ function isNearAccessKeyCopyKey(value: string): value is keyof typeof nearAccess
   return Object.prototype.hasOwnProperty.call(nearAccessKeyMessages, value)
 }
 
-export function privateKeyManageErrorMessage(messageKey: string): string {
-  if (messageKey === 'incorrectPassword') return 'Incorrect password. Please try again.'
-  if (isNearAccessKeyCopyKey(messageKey)) return nearAccessKeyMessages[messageKey][0]
-  return 'Could not complete this request'
+export function privateKeyManageErrorMessage(messageKey: string, t: Translator = english): string {
+  if (messageKey === 'incorrectPassword') return t('errors.incorrectPassword')
+  if (isNearAccessKeyCopyKey(messageKey)) return t(`nearAccessKey.${messageKey}`)
+  return t('nearAccessKey.requestFailed')
 }
 
 export function isValidPrivateKeyExport(
@@ -73,10 +75,10 @@ export function isValidPrivateKeyExport(
   }
 }
 
-export function getPrivateKeyExportErrorMessage(reason: unknown): string {
-  const message = reason instanceof Error ? reason.message : String(reason)
-  if (/credential envelope authentication failed|incorrect password/i.test(message)) {
-    return 'Incorrect password. Please try again.'
+export function getPrivateKeyExportErrorMessage(reason: unknown, t: Translator): string {
+  const message = reason instanceof Error ? reason.message : reason
+  if (typeof message === 'string' && /credential envelope authentication failed/i.test(message)) {
+    return t('errors.incorrectPassword')
   }
-  return message || 'Private-key export failed'
+  return presentError(reason, t, t('account.exportFailed'))
 }

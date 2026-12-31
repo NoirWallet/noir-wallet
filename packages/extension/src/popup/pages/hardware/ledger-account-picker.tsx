@@ -271,7 +271,7 @@ export function LedgerAccountPicker(props: {
         )
     }
   }
-  const rejectIndex = () => rejected(t('hardware.indexRange', { max: LEDGER_PAGED_INDEX_LIMIT }))
+  const rejectIndex = () => rejected(t('account.invalidIndex', { max: LEDGER_PAGED_INDEX_LIMIT }))
   const evmPreviewChains = props.family === 'evm' ? listLedgerEvmPreviewChains(props.network) : []
   const selectedEvmPreviewChain =
     evmPreviewChains.find(chain => chain.chainId === props.evmChainId) ?? evmPreviewChains[0]

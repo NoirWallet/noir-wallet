@@ -24,7 +24,7 @@ export function useGasStationMerge(onMerged?: () => void) {
     eligible && walletId && accountId && mainWalletId ? `${network}:${walletId}:${accountId}` : null
   const [sourceBalance, setSourceBalance] = useState<string | null>(null)
   const [merging, setMerging] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState(false)
   const [errorCode, setErrorCode] = useState<string | number | null>(null)
   const sequence = useRef(0)
   const idempotencyKey = useRef<string | null>(null)
@@ -49,7 +49,7 @@ export function useGasStationMerge(onMerged?: () => void) {
 
   useEffect(() => {
     setSourceBalance(null)
-    setError(null)
+    setError(false)
     setErrorCode(null)
     idempotencyKey.current = null
     void refresh()
@@ -74,17 +74,14 @@ export function useGasStationMerge(onMerged?: () => void) {
   const merge = useCallback(async () => {
     if (!walletId || !mainWalletId || merging) return false
     setMerging(true)
-    setError(null)
+    setError(false)
     setErrorCode(null)
     if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID()
     try {
       const result = await mergeGasStationBalance(walletId, mainWalletId, idempotencyKey.current)
-      if (result.status === 'REJECTED') {
-        setError(result.error || 'Unable to merge this balance. Try again.')
-        return false
-      }
       if (result.status !== 'DONE') {
-        throw new Error('Unable to merge this balance. Try again.')
+        setError(true)
+        return false
       }
       idempotencyKey.current = null
       setSourceBalance(null)
@@ -92,9 +89,7 @@ export function useGasStationMerge(onMerged?: () => void) {
       return true
     } catch (caught) {
       if (caught instanceof GasStationMergeCommandError) setErrorCode(caught.code)
-      setError(
-        caught instanceof Error ? caught.message : 'Unable to merge this balance. Try again.'
-      )
+      setError(true)
       return false
     } finally {
       setMerging(false)

@@ -1,5 +1,4 @@
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { Button } from '@/popup/components/ui/button'
 import { GasStationReviewRow } from '../components/review-row'
 import type { WithdrawalIntent } from '@/core/gas-station/asset-withdrawal-intent'
@@ -64,7 +63,7 @@ export function GasStationWithdrawReview({
       )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-          {localizeGasStationMessage(error, t)}
+          {error}
         </p>
       )}
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2.5">

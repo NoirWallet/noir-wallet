@@ -9,19 +9,13 @@ export function selectedZeroIndexerNodeLabel(status: ZeroIndexerNodeStatus | nul
   )
 }
 
-export function validateZeroIndexerNodeUrl(value: string): string | null {
+export function validateZeroIndexerNodeUrl(value: string) {
   const input = value.trim()
-  if (!input) return 'Enter a URL'
+  if (!input) return 'networks.enterUrl'
   try {
     normalizeZeroIndexerUrl(input)
   } catch {
-    return 'Enter a valid HTTPS URL without credentials, query, or fragment'
+    return 'networks.invalidNodeUrl'
   }
   return null
-}
-
-export function zeroIndexerNodeErrorField(error: string): 'name' | 'url' | 'general' {
-  if (/name|label/i.test(error)) return 'name'
-  if (/url|https|endpoint|node/i.test(error)) return 'url'
-  return 'general'
 }

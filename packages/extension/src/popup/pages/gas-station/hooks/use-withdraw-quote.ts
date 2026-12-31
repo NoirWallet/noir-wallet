@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { quoteFailureMessage } from '@/services/gas-station/errors'
 import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
@@ -27,7 +28,7 @@ export function useWithdrawQuote(input: {
   )
   const [quoteState, setQuoteState] = useState<{ key: string; quote: QuoteResult } | null>(null)
   const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
-  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
+  const [quoteError, setQuoteError] = useState<{ key: string; message?: string } | null>(null)
   const amountRaw = gasStationWithdrawAmountRaw(input.amount)
   const pair =
     input.catalog.length > 0 && input.asset
@@ -86,7 +87,7 @@ export function useWithdrawQuote(input: {
         .then(quote => {
           if (controller.signal.aborted) return
           if (quote.quoteStatus === 'error') {
-            setQuoteError({ key: quoteKey, message: quote.message ?? 'Quote unavailable' })
+            setQuoteError({ key: quoteKey, message: quoteFailureMessage(quote.message) })
           } else if (
             quote.quoteSuccessResult &&
             !quote.quoteSuccessResult.quote.depositMemo &&
@@ -95,12 +96,11 @@ export function useWithdrawQuote(input: {
             setQuoteState({ key: quoteKey, quote })
             setQuoteError(null)
           } else {
-            setQuoteError({ key: quoteKey, message: 'Withdrawal quote unavailable' })
+            setQuoteError({ key: quoteKey })
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted)
-            setQuoteError({ key: quoteKey, message: 'Withdrawal quote unavailable' })
+          if (!controller.signal.aborted) setQuoteError({ key: quoteKey })
         })
         .finally(() => {
           if (!controller.signal.aborted)
@@ -120,14 +120,14 @@ export function useWithdrawQuote(input: {
     quoteLoading,
     quoteError:
       quoteError?.key === quoteKey
-        ? quoteError.message
+        ? quoteError
         : input.open &&
             amountRaw &&
             input.recipient &&
             input.asset &&
             !input.catalogLoading &&
             !pair
-          ? 'Withdrawal quote unavailable'
+          ? { key: quoteKey, message: undefined }
           : null,
     quoteReady: Boolean(shownQuote)
   }

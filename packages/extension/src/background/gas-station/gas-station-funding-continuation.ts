@@ -22,6 +22,8 @@ import type {
 } from '@/core/gas-station/funding-task'
 import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 
+export class GasStationReviewExpiredError extends Error {}
+
 export class GasStationFundingLockedError extends Error {
   constructor() {
     super('Wallet is locked')
@@ -70,10 +72,10 @@ async function assertContinuationScope(
   }
   const now = deps.now()
   if (!(task.expiresAt > now)) {
-    throw new Error('The reviewed transaction expired. Review it again.')
+    throw new GasStationReviewExpiredError('The reviewed transaction expired. Review it again.')
   }
   if (task.continuation.kind === 'swap' && !(task.continuation.binding.expiresAt > now)) {
-    throw new Error('The swap quote expired. Get a new quote.')
+    throw new GasStationReviewExpiredError('The swap quote expired. Get a new quote.')
   }
 }
 

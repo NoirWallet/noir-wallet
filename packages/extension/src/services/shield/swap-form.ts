@@ -324,7 +324,7 @@ export function shieldSwapFormAmountError(
       return t('swap.refreshShield')
     case 'insufficient': {
       const symbol = formatShieldSymbol(asset?.asset.metadata.symbol)
-      return symbol ? t('swap.insufficientAsset', { symbol }) : t('swap.insufficient')
+      return symbol ? t('errors.asset', { symbol }) : t('swap.insufficient')
     }
     case 'invalid':
       return t('swap.invalidAmount')

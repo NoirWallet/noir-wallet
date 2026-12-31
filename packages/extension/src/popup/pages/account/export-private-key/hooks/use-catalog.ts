@@ -11,13 +11,13 @@ export function useCatalog(walletId: string, accountId: string, requestedChain: 
   const [catalogAccount, setCatalogAccount] = useState<ReturnType<typeof privateKeyExportCatalog>>()
   const [chainId, setChainId] = useState('')
   const [loading, setLoading] = useState(true)
-  const [catalogError, setCatalogError] = useState<{ message: string | null }>()
+  const [catalogError, setCatalogError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    setCatalogError(undefined)
+    setCatalogError(false)
     setCatalogAccount(undefined)
     void accountNetworksClient
       .getCatalog()
@@ -35,9 +35,9 @@ export function useCatalog(walletId: string, accountId: string, requestedChain: 
             : defaultPrivateKeyExportChainId(networks, requestedChain)
         )
       })
-      .catch(reason => {
+      .catch(() => {
         if (!cancelled) {
-          setCatalogError({ message: reason instanceof Error ? reason.message : null })
+          setCatalogError(true)
         }
       })
       .finally(() => {

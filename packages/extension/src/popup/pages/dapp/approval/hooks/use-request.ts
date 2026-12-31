@@ -63,7 +63,7 @@ export function useRequest(requestId: string | null) {
 
       if (parsed.status === 'error') {
         setCanRetryLoad(parsed.retryable)
-        setError(parsed.error)
+        setError({ key: parsed.retryable ? 'dapp.loadApprovalFailed' : 'dapp.approvalUnavailable' })
         return
       }
 

@@ -8,6 +8,7 @@ import { zcashProductDefinitions } from '@/core/chains/zcash/product-definitions
 import { parseZcashAddress } from '@/core/zcash/address'
 import { parseEvmAddress } from '@/core/dapp/eip1193'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
+import { ContactValidationError } from './validation'
 
 export const ALL_EVM_NETWORKS_CHAIN_ID = 'evm:all' as const
 export const ALL_EVM_NETWORKS_NAME = 'All EVM networks' as const
@@ -20,7 +21,7 @@ interface ContactNetwork {
 interface AddressBookCapability {
   readonly showInSettings: boolean
   readonly saveAfterSend: boolean
-  readonly invalidNetworkMessage: string
+  readonly invalidNetworkError: () => Error
   readonly getNetwork: (chainId: string, network: Network) => ContactNetwork | undefined
   readonly parseAddress: (
     value: string,
@@ -46,7 +47,7 @@ const capabilities = {
   zcash: {
     showInSettings: true,
     saveAfterSend: false,
-    invalidNetworkMessage: 'Zcash contact network does not match its chain',
+    invalidNetworkError: () => new Error('Zcash contact network does not match its chain'),
     getNetwork: (chainId, network) => {
       const chain = zcashProductDefinitions.chains(network).find(chain => chain.id === chainId)
       return chain && { name: chain.displayName }
@@ -56,7 +57,7 @@ const capabilities = {
   evm: {
     showInSettings: true,
     saveAfterSend: true,
-    invalidNetworkMessage: 'Invalid EVM contact',
+    invalidNetworkError: () => new ContactValidationError('evm'),
     getNetwork: (chainId, network) => {
       if (chainId === ALL_EVM_NETWORKS_CHAIN_ID) return { name: ALL_EVM_NETWORKS_NAME }
       const config = findBuiltinEvmNetworkConfig(network, chainId)
@@ -68,9 +69,9 @@ const capabilities = {
           return { address: value, scheme: 'evm' }
         }
       } catch {
-        throw new Error('Invalid EVM contact')
+        throw new ContactValidationError('evm')
       }
-      throw new Error('Invalid EVM contact')
+      throw new ContactValidationError('evm')
     },
     normalizeAddress: value => value.toLowerCase(),
     sharedScope: {
@@ -82,7 +83,7 @@ const capabilities = {
   bitcoin: {
     showInSettings: false,
     saveAfterSend: true,
-    invalidNetworkMessage: 'Bitcoin contact network does not match its chain',
+    invalidNetworkError: () => new Error('Bitcoin contact network does not match its chain'),
     getNetwork: (chainId, network) => {
       const chain = bitcoinProductDefinitions.chains(network).find(chain => chain.id === chainId)
       return chain && { name: chain.displayName }

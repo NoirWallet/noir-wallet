@@ -29,22 +29,18 @@ import {
   EVM_MINIMUM_RETURN_NOTICE,
   EVM_SWAP_SIMULATION_NOTICE
 } from '@/core/chains/evm/runtime-contract'
-import { classifyError, isRpcEndpointError } from '@/lib/errors'
-import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { classifyError, isRpcEndpointError, presentError } from '@/lib/errors'
+import { english, type Translator } from '@/i18n/translator'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 import { withNearNativeCatalogToken } from '@/services/swap/rhea/rhea-swap-near-wrap'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { isCurrentRheaSwapQuote } from '../quote-review'
 import {
-  getSwapQuoteFailureMessage,
+  getSwapQuoteIssue,
+  swapQuoteIssue,
+  type SwapQuoteIssue,
   isSwapQuoteTimeout,
-  isSwapRouteUnavailable,
-  NO_SWAP_ROUTE_NOTICE,
-  SWAP_APPROVAL_FAILED,
-  SWAP_PROVIDER_UNAVAILABLE,
-  isSwapQuotePriceMoved,
-  SWAP_QUOTE_EXPIRED,
-  SWAP_QUOTE_UNAVAILABLE,
-  SWAP_SLIPPAGE_SUGGESTION
+  isSwapRouteUnavailable
 } from '@/services/swap/swap-quote-error-message'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 
@@ -133,12 +129,14 @@ function isMinimumReturnFailure(error: unknown): boolean {
   )
 }
 
-export function getRheaSwapErrorMessage(error: unknown): string {
-  if (isMinimumReturnFailure(error)) return SWAP_SLIPPAGE_SUGGESTION
+export function getRheaSwapIssue(error: unknown, t: Translator = english): SwapQuoteIssue {
+  if (isMinimumReturnFailure(error)) return swapQuoteIssue('slippage', t)
+  if (error instanceof EvmWalletClientError && error.code === 'quote-expired')
+    return swapQuoteIssue('expired', t)
   if (error instanceof Error && error.message === EVM_SWAP_SIMULATION_NOTICE)
-    return EVM_SWAP_SIMULATION_NOTICE
+    return swapQuoteIssue('swap-simulation', t)
   if (error instanceof Error && error.message === EVM_APPROVAL_SIMULATION_NOTICE)
-    return SWAP_APPROVAL_FAILED
+    return swapQuoteIssue('approval-simulation', t)
   if (
     error instanceof Error &&
     (error.message === 'RHEA Swap quote does not match its request' ||
@@ -146,30 +144,34 @@ export function getRheaSwapErrorMessage(error: unknown): string {
       error.message === 'Swap review does not match the requested transfer.' ||
       error.message === 'Private quote execution does not match its reviewed route.')
   ) {
-    return 'The swap details changed. Get a new quote.'
+    return swapQuoteIssue('details-changed', t)
   }
-  return getSwapQuoteFailureMessage(error)
+  return getSwapQuoteIssue(error, t)
 }
 
-export const SWAP_AWAITING_BROADCAST_MESSAGE =
-  'The swap is signed and still being submitted. Check Activity before starting another swap.'
+export function getRheaSwapErrorMessage(error: unknown): string {
+  return getRheaSwapIssue(error).message
+}
+
+export const SWAP_AWAITING_BROADCAST_MESSAGE = english('swap.awaitingBroadcast')
 
 export function isSwapAwaitingBroadcastMessage(message: string): boolean {
   return message === SWAP_AWAITING_BROADCAST_MESSAGE
 }
 
-export function getSwapSubmissionErrorMessage(error: unknown): string {
-  if (error instanceof Error && /signed and waiting to broadcast/.test(error.message)) {
-    return SWAP_AWAITING_BROADCAST_MESSAGE
-  }
+export function isSwapAwaitingBroadcast(error: unknown): boolean {
+  return error instanceof Error && /signed and waiting to broadcast/.test(error.message)
+}
+
+export function getSwapSubmissionErrorMessage(error: unknown, t: Translator = english): string {
+  if (isSwapAwaitingBroadcast(error)) return t('swap.awaitingBroadcast')
   if (error instanceof Error && isNearAccessKeyUnavailableMessage(error.message)) {
-    return getSwapQuoteFailureMessage(error)
+    return getSwapQuoteIssue(error, t).message
   }
   const signing = signingFailureMessage(error)
-  if (signing) return signing
-  return isRetryableSwapRead(error)
-    ? 'Check Activity for the latest transaction status.'
-    : classifyError(error).userMessage
+  if (signing) return t === english ? signing : presentSigningTimeout(signing, t)
+  if (isRetryableSwapRead(error)) return t('swap.checkActivity')
+  return presentError(error, t)
 }
 
 interface SwapPreparationContext {
@@ -182,22 +184,23 @@ interface SwapPreparationContext {
 
 export function getRheaSwapQuoteFailure(
   error: unknown,
-  preparation?: SwapPreparationContext
-): { message: string; retryable: boolean; requote?: true; feeShortfall?: true } {
-  const message = getRheaSwapErrorMessage(error)
+  preparation?: SwapPreparationContext,
+  t: Translator = english
+): SwapQuoteIssue & { retryable: boolean; requote?: true; feeShortfall?: true } {
+  const issue = getRheaSwapIssue(error, t)
   const stage = preparation?.stage
   const simulation =
     stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval'
   const build = stage === 'rhea-prepare'
-  if ((simulation && isMinimumReturnFailure(error)) || (build && isSwapQuotePriceMoved(error))) {
-    return { message, retryable: true, requote: true }
+  if ((simulation && issue.reason === 'slippage') || (build && issue.reason === 'price-changed')) {
+    return { ...issue, retryable: true, requote: true }
   }
   if (
     build &&
-    (message === SWAP_QUOTE_EXPIRED ||
+    (issue.reason === 'expired' ||
       (error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)))
   ) {
-    return { message: SWAP_QUOTE_EXPIRED, retryable: true, requote: true }
+    return { ...swapQuoteIssue('expired', t), retryable: true, requote: true }
   }
   if (
     preparation?.ordinarySwap &&
@@ -206,34 +209,35 @@ export function getRheaSwapQuoteFailure(
     error.code === 'insufficient-funds' &&
     error.shortfallRaw
   ) {
-    return { message, retryable: false, feeShortfall: true }
+    return { ...issue, retryable: false, feeShortfall: true }
   }
   const preparingSwap = build || simulation || stage === 'rhea-prepare-execution'
   if (
     preparation &&
     (!preparation.ordinarySwap || (!preparingSwap && stage !== 'refresh-review-quote'))
   ) {
-    return { message, retryable: classifyError(error).retryable }
+    return { ...issue, retryable: classifyError(error).retryable }
   }
-  if (message === NO_SWAP_ROUTE_NOTICE) return { message, retryable: false }
+  if (issue.reason === 'no-route') return { ...issue, retryable: false }
   if (
     preparingSwap &&
     preparation?.quote?.router &&
     isCurrentRheaSwapQuote(preparation.quote, preparation.quoteKey, preparation.requestKey) &&
-    (message === EVM_SWAP_SIMULATION_NOTICE ||
+    issue.reason !== 'approval-simulation' &&
+    (issue.reason === 'swap-simulation' ||
       (error instanceof EvmWalletClientError && error.code === 'simulation-failed') ||
       (error instanceof Error && /\bslippage tolerance exceeded\b/i.test(error.message)))
   ) {
-    return { message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
+    return { ...swapQuoteIssue('slippage', t), retryable: false }
   }
   return {
-    message,
+    ...issue,
     retryable:
-      message === SWAP_QUOTE_UNAVAILABLE ||
-      message === SWAP_APPROVAL_FAILED ||
-      message === SWAP_QUOTE_EXPIRED ||
-      message === 'Request timed out.' ||
-      message === SWAP_PROVIDER_UNAVAILABLE
+      issue.reason === 'unavailable' ||
+      issue.reason === 'approval-simulation' ||
+      issue.reason === 'expired' ||
+      issue.reason === 'timeout' ||
+      issue.reason === 'provider-unavailable'
   }
 }
 

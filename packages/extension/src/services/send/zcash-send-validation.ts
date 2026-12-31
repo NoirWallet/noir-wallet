@@ -12,7 +12,7 @@ import {
 import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
 import { safeBig } from '@/lib/big'
 import { classifyError, isUnmappedError } from '@/lib/errors'
-import { isZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import { isZcashPreBroadcastError, ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
 import type { Network, ZcashBalance } from '@/types/wallet'
 
 export type ZcashPrivateSendFunding =
@@ -41,7 +41,7 @@ export function getFundingAmountErrorCopy(error: FundingAmountError | null, t: T
   if (!error) return undefined
   return error === 'pending'
     ? t('transaction.pendingFunds')
-    : t('swap.insufficientAsset', { symbol: 'ZEC' })
+    : t('errors.asset', { symbol: 'ZEC' })
 }
 
 export function minimumShieldMessage(t: Translator) {
@@ -62,10 +62,14 @@ export function getNu8SendQuoteFailure(
     return { message: t('send.amountAndFee'), amountError: true, retryable: false }
   }
   if (isZcashPreBroadcastError(error)) {
-    return { message: error.message, amountError: false, retryable: true }
+    return {
+      message: error.code === ZCASH_SYNC_REQUIRED ? t('send.waitingForSync') : t('send.feeChanged'),
+      amountError: false,
+      retryable: true
+    }
   }
   if (!isUnmappedError(error)) {
-    const failure = classifyError(error)
+    const failure = classifyError(error, undefined, t)
     if (!failure.balanceAsset) {
       return { message: failure.userMessage, amountError: false, retryable: failure.retryable }
     }

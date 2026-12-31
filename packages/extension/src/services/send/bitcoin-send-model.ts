@@ -1,10 +1,11 @@
-import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { english, type Translator } from '@/i18n/translator'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 import type { BitcoinPsbtSummary } from '@/core/keyring/domain'
 import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 import type { BitcoinTransferReview } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
 import { formatSendReviewAmounts } from './send-transfer-model'
-import { formatInsufficientBalance } from '@/lib/format'
+
 import { BitcoinWalletClientError } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 
 type BitcoinSigningInput = BitcoinPsbtSummary['fields']['inputs'][number]
@@ -61,32 +62,30 @@ export function createBitcoinSendIntent(input: {
   return { recipient: input.recipient, amount: { mode: 'exact', valueSats: input.amountRaw } }
 }
 
-export function getBitcoinSendPrepareError(error: unknown): string {
+export function getBitcoinSendPrepareError(error: unknown, t: Translator = english): string {
   if (!(error instanceof BitcoinWalletClientError)) {
-    return 'The transfer could not be prepared. Please try again.'
+    return t('send.preparationFailed')
   }
   if (error.code === 'network-unavailable') {
-    return 'The Bitcoin network is unavailable. Check your connection and try again.'
+    return t('send.networkUnavailable')
   }
   if (error.code === 'account-unavailable') {
-    return 'This Wallet does not have a Bitcoin account.'
+    return t('send.accountMissing', { network: 'Bitcoin' })
   }
-  if (error.code === 'expired') return 'The review expired. Prepare the transfer again.'
+  if (error.code === 'expired') return t('send.reviewExpired')
   if (error.code === 'insufficient-funds') {
-    return formatInsufficientBalance('BTC')
+    return t('errors.asset', { symbol: 'BTC' })
   }
-  if (error.code === 'invalid-request') return 'Check the amount and Bitcoin address.'
-  return 'The transfer could not be prepared. Please try again.'
+  if (error.code === 'invalid-request') return t('send.checkRecipient')
+  return t('send.preparationFailed')
 }
 
-export function getBitcoinSendApprovalError(error: unknown): string {
+export function getBitcoinSendApprovalError(error: unknown, t: Translator = english): string {
+  const signing = signingFailureMessage(error)
   if (error instanceof BitcoinWalletClientError && error.code === 'expired') {
-    return 'The review expired. Prepare the transfer again.'
+    return t('send.reviewExpired')
   }
-  return (
-    signingFailureMessage(error) ??
-    'The transaction could not be signed. Prepare the transfer again and retry.'
-  )
+  return signing ? presentSigningTimeout(signing, t) : t('send.signingFailed')
 }
 
 export function isBitcoinBalanceKnown(updatedAt: number): boolean {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { networkErrorKey } from './network-errors'
 import { Icon } from '@iconify/react'
 import type { CustomEvmNetwork } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
@@ -69,9 +70,8 @@ export function Networks() {
   const [errors, setErrors] = useState<CustomEvmNetworkErrors>({})
   const [deleteTarget, setDeleteTarget] = useState<CustomEvmNetwork | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failureMessage, setError] = useState<string | { key: MessageKey } | null>(null)
-  const error =
-    failureMessage && typeof failureMessage !== 'string' ? t(failureMessage.key) : failureMessage
+  const [failureKey, setError] = useState<MessageKey | null>(null)
+  const error = failureKey && t(failureKey)
   const operation = useRef(0)
   const readOperation = useRef(0)
   const options = useMemo(() => buildNetworkSettingsOptions(settings), [settings])
@@ -96,9 +96,9 @@ export function Networks() {
         if (request !== readOperation.current) return
         setSettings(result)
         setLoadStatus('ready')
-      } catch (failure) {
+      } catch {
         if (request !== readOperation.current) return
-        setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
+        setError('networks.loadFailed')
         setLoadStatus('failed')
       }
     },
@@ -128,13 +128,13 @@ export function Networks() {
   const save = async () => {
     if (!ready || busy || editing === undefined) return
     const built = buildCustomEvmNetwork(form, DEFAULT_NETWORK, editing ?? undefined)
-    const nextErrors = { ...built.errors }
+    const nextErrors = built.errors
     if (
       built.network &&
       !editing &&
       settings.customEvmNetworks.some(item => item.chainId === built.network?.chainId)
     ) {
-      nextErrors.chainId = t('networks.alreadyAdded')
+      nextErrors.chainId = 'networks.alreadyAdded'
     }
     setErrors(nextErrors)
     if (!built.network || Object.keys(nextErrors).length > 0) return
@@ -152,8 +152,7 @@ export function Networks() {
         setEditing(undefined)
       }
     } catch (failure) {
-      if (token === operation.current)
-        setError(failure instanceof Error ? failure.message : { key: 'networks.saveFailed' })
+      if (token === operation.current) setError(networkErrorKey(failure, 'networks.saveFailed'))
     } finally {
       if (token === operation.current) setBusy(false)
     }
@@ -172,8 +171,7 @@ export function Networks() {
         setDetailChainId(null)
       }
     } catch (failure) {
-      if (token === operation.current)
-        setError(failure instanceof Error ? failure.message : { key: 'networks.removeFailed' })
+      if (token === operation.current) setError(networkErrorKey(failure, 'networks.removeFailed'))
     } finally {
       if (token === operation.current) setBusy(false)
     }
@@ -249,28 +247,28 @@ export function Networks() {
           <div className="space-y-4">
             {fields
               .filter(field => !editing || (field.key !== 'rpcUrl' && field.key !== 'explorerUrl'))
-              .map(field => (
-                <label key={field.key} className="block space-y-1.5 text-sm">
-                  <span>{t(field.label)}</span>
+              .map(({ key, label, inputMode }) => (
+                <label key={key} className="block space-y-1.5 text-sm">
+                  <span>{t(label)}</span>
                   <Input
-                    value={form[field.key]}
-                    onChange={event => updateField(field.key, event.target.value)}
-                    disabled={busy || (field.key === 'chainId' && !!editing)}
-                    inputMode={field.inputMode}
+                    value={form[key]}
+                    onChange={event => updateField(key, event.target.value)}
+                    disabled={busy || (key === 'chainId' && !!editing)}
+                    inputMode={inputMode}
                     placeholder={
-                      field.key === 'explorerUrl'
+                      key === 'explorerUrl'
                         ? t('networks.optional')
-                        : field.key === 'rpcUrl'
+                        : key === 'rpcUrl'
                           ? 'https://rpc.example'
                           : undefined
                     }
-                    maxLength={field.key === 'rpcUrl' || field.key === 'explorerUrl' ? 2048 : 64}
-                    aria-invalid={!!errors[field.key]}
+                    maxLength={key === 'rpcUrl' || key === 'explorerUrl' ? 2048 : 64}
+                    aria-invalid={!!errors[key]}
                     className="h-10"
                   />
-                  {errors[field.key] && (
+                  {errors[key] && (
                     <span role="alert" className="block text-xs text-danger">
-                      {errors[field.key]}
+                      {t(errors[key])}
                     </span>
                   )}
                 </label>

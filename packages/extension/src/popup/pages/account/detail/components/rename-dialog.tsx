@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -27,7 +28,7 @@ export function RenameDialog({ scope }: { scope: FullDetailScope }) {
       await zcashWalletRuntimeClient.renameAccount(scope.walletId, scope.accountId, draft.trim())
       setOpen(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('account.renameAccountFailed'))
+      toast.error(presentError(error, t, t('account.renameAccountFailed')))
     } finally {
       setRenaming(false)
     }

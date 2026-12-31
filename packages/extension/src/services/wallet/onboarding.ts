@@ -15,7 +15,8 @@ import {
   generateAddWalletMnemonic,
   provisionAdditionalSoftwareWallet
 } from '@/services/wallet/software-wallet-provisioning-client'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
+import { english, type Translator } from '@/i18n/translator'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   onboardingGenerationAttempts,
@@ -32,7 +33,7 @@ function finishProvisioning(route: NearMnemonicCreateRouteName): string {
   return route === 'named' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
 }
 
-export async function generateSeedPhrase(): Promise<void> {
+export async function generateSeedPhrase(t: Translator = english): Promise<void> {
   if (getState().isLoading) return
   const attempt = onboardingGenerationAttempts.begin()
   setState({ isLoading: true, error: null })
@@ -58,12 +59,15 @@ export async function generateSeedPhrase(): Promise<void> {
     if (!onboardingGenerationAttempts.isCurrent(attempt)) return
     setState({
       isLoading: false,
-      error: (err as Error).message || 'Failed to generate seed phrase'
+      error: presentError(err, t, t('onboarding.generateFailed'))
     })
   }
 }
 
-export async function createOnboardingWallet(flowMode: FlowMode): Promise<string | null> {
+export async function createOnboardingWallet(
+  flowMode: FlowMode,
+  t: Translator = english
+): Promise<string | null> {
   setState({ isLoading: true, error: null })
   try {
     const {
@@ -93,12 +97,15 @@ export async function createOnboardingWallet(flowMode: FlowMode): Promise<string
     await rehydrateWalletStore()
     return finishProvisioning(route)
   } catch (err) {
-    setState({ isLoading: false, error: classifyError(err).userMessage })
+    setState({ isLoading: false, error: presentError(err, t) })
     return null
   }
 }
 
-export async function importOnboardingWallet(flowMode: FlowMode): Promise<string | null> {
+export async function importOnboardingWallet(
+  flowMode: FlowMode,
+  t: Translator = english
+): Promise<string | null> {
   const attempt = onboardingImportAttempts.begin()
   setState({ isLoading: true, error: null })
   try {
@@ -132,7 +139,7 @@ export async function importOnboardingWallet(flowMode: FlowMode): Promise<string
     return finishProvisioning(route)
   } catch (err) {
     if (!onboardingImportAttempts.isCurrent(attempt)) return null
-    setState({ isLoading: false, error: classifyError(err).userMessage })
+    setState({ isLoading: false, error: presentError(err, t) })
     return null
   }
 }

@@ -250,7 +250,7 @@ export function ZcashSendForm({
         </SendFormSlot>
       ) : (
         <div className="flex-1 flex items-center justify-center px-5">
-          <p className="text-muted text-center">{t('send.noAccount')}</p>
+          <p className="text-muted text-center">{t('portfolio.noAccount')}</p>
         </div>
       )}
       {assetPickerOpen && transfer.available && (

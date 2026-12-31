@@ -5,7 +5,7 @@ import { quoteReviewPrimaryAction, type QuoteTermsChange } from '@/services/swap
 export function insufficientBalanceLabel(t: Translator, symbol?: string) {
   const displaySymbol = formatSymbol(symbol)
   return displaySymbol
-    ? t('swap.insufficientAsset', { symbol: displaySymbol })
+    ? t('errors.asset', { symbol: displaySymbol })
     : t('swap.insufficient')
 }
 

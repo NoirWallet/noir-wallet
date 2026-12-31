@@ -20,14 +20,7 @@ export async function requestFourMemeGas(input: {
   readonly stage: 'mca' | 'execute'
 }): Promise<void> {
   const { api } = input
-  try {
-    await api.quote('bnb', input.amount)
-  } catch (error) {
-    if (error instanceof NoirApiError && error.code === 600004) {
-      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
-    }
-    throw error
-  }
+  await api.quote('bnb', input.amount)
   const idempotencyKey = await fourMemeGasIdempotencyKey(
     input.direction,
     input.referenceId,
@@ -52,8 +45,5 @@ export async function requestFourMemeGas(input: {
 }
 
 export function isGasStationBalanceError(error: unknown): boolean {
-  return (
-    (error instanceof Error && /Gas Station balance is unavailable/i.test(error.message)) ||
-    (error instanceof NoirApiError && error.code === 600004)
-  )
+  return error instanceof NoirApiError && error.code === 600004
 }

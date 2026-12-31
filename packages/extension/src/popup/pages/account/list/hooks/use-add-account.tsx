@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { stageNearAddAccountChoice } from '@/infrastructure/chains/near/account-choice-session'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
@@ -94,15 +95,9 @@ export function useAddAccount() {
       await zcashWalletRuntimeClient.switchAccount(walletId, added.accountId)
       replace(added.nearNamedAccount ? nearAddedAccountPath(walletId, added.accountId) : '/')
     } catch (e) {
-      console.error('Failed to add account:', e)
       await alert({
-        title: accountCreated ? t('account.switchFailed') : t('account.setupIncomplete'),
-        message:
-          e instanceof Error
-            ? e.message
-            : accountCreated
-              ? t('account.selectionFailed')
-              : t('account.setupFailed')
+        title: t(accountCreated ? 'account.selectionFailed' : 'account.setupIncomplete'),
+        message: presentError(e, t, '')
       })
     } finally {
       setAddingWalletId(null)

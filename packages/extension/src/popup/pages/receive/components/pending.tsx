@@ -16,7 +16,7 @@ export function Pending({
       <div className="px-4 py-6 text-center text-sm text-muted">
         {scope.kind === 'error' ? (
           <TransactionNotice
-            message={t('portfolio.receiveLoadAddressesFailed')}
+            message={t('portfolio.loadAddressesFailed')}
             retryLabel={t('portfolio.tryAgain')}
             onRetry={() => void scope.refresh()}
           />

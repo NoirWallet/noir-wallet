@@ -21,6 +21,7 @@ import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
+import { presentHardwareError } from '@/services/hardware/signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
@@ -161,11 +162,11 @@ function KeystoneTransferSigning<SigningId extends string>({
           logger.error(
             `[Hardware signing] Keystone ${adapter.name} request loading failed: ${message}`
           )
-          setError(message)
+          setError(presentHardwareError(cause, t, 'hardware.loadRequestFailed'))
           setStep('invalid')
         }
       })
-  }, [adapter.name, client, signingId])
+  }, [adapter.name, client, signingId, t])
 
   const handleScan = useCallback(
     async (ur: UR) => {
@@ -180,7 +181,7 @@ function KeystoneTransferSigning<SigningId extends string>({
       } catch (cause) {
         const message = formatHardwareSigningError(cause)
         logger.error(`[Hardware signing] Keystone ${adapter.name} QR decoding failed: ${message}`)
-        setScanError(message)
+        setScanError(t('hardware.decodeFailed'))
         setScannerKey(value => value + 1)
         return
       }
@@ -212,13 +213,19 @@ function KeystoneTransferSigning<SigningId extends string>({
         if (terminal.current) return
         const message = formatHardwareSigningError(cause)
         logger.error(`[Hardware signing] Keystone ${adapter.name} submission failed: ${message}`)
-        setError(message)
+        setError(
+          presentHardwareError(
+            cause,
+            t,
+            adapter.signatureOnly ? 'hardware.signingIncomplete' : 'hardware.checkActivity'
+          )
+        )
         setStep('failed')
       } finally {
         submitting.current = false
       }
     },
-    [adapter, client, request, signingId, expire, family]
+    [adapter, client, request, signingId, expire, family, t]
   )
 
   const close = async () => {
@@ -386,7 +393,7 @@ function KeystoneTransferSigning<SigningId extends string>({
         <CenteredNotice
           icon="lucide:triangle-alert"
           iconClass="text-warning"
-          title={bitcoin ? t('hardware.signingIncomplete') : t('hardware.signatureRejected')}
+          title={t('hardware.signingIncomplete')}
           description={
             error ??
             (bitcoin

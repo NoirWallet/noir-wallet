@@ -1485,8 +1485,13 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
       ? 'No route found. Try a different amount or token.'
       : message.includes('quote_timeout')
         ? 'Request timed out.'
-        : 'Quote unavailable. Please try again.'
+        : 'Quote unavailable'
     assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
+      reason: !retryable
+        ? 'no-route'
+        : message.includes('quote_timeout')
+          ? 'timeout'
+          : 'unavailable',
       message: expected,
       retryable
     })
@@ -1508,6 +1513,7 @@ it('requests a new quote when the swap session is missing', () => {
     'No route found. Try a different amount or token.'
   )
   assert.deepEqual(getRheaSwapQuoteFailure(error, buildContext), {
+    reason: 'expired',
     message: 'Quote expired.',
     retryable: true,
     requote: true
@@ -1519,6 +1525,7 @@ it('keeps a NEAR balance shortage instead of a missing route', () => {
   const grouped = 'Not enough NEAR. Available 1,129.707 NEAR. Required 1,200.5 NEAR.'
   assert.equal(getSwapQuoteFailureMessage(new Error(message), { source: 'NEAR' }), message)
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
+    reason: 'near-shortage',
     message,
     retryable: false
   })
@@ -1593,6 +1600,7 @@ it('keeps a quote timeout retryable when a successful HTTP response also mention
     assert.equal(runtimeMessage, 'quote_timeout')
     const popupError = new RheaSwapClientError(runtimeMessage)
     assert.deepEqual(getRheaSwapQuoteFailure(popupError), {
+      reason: 'timeout',
       message: 'Request timed out.',
       retryable: true
     })
@@ -1606,14 +1614,21 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     'rango: route does not support this chain pair'
   ]
   for (const [errors, expected] of [
-    [noRoute, { message: 'No route found. Try a different amount or token.', retryable: false }],
+    [
+      noRoute,
+      {
+        reason: 'no-route',
+        message: 'No route found. Try a different amount or token.',
+        retryable: false
+      }
+    ],
     [
       [...noRoute, 'nearintents quote timeout after 2s'],
-      { message: 'Request timed out.', retryable: true }
+      { reason: 'timeout', message: 'Request timed out.', retryable: true }
     ],
     [
       [...noRoute, 'contract: all Rhea bridge quotes failed'],
-      { message: 'Quote unavailable. Please try again.', retryable: true }
+      { reason: 'unavailable', message: 'Quote unavailable', retryable: true }
     ]
   ]) {
     const api = new RheaSwapApi({

@@ -1,6 +1,11 @@
 import type { Network } from '@/types'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import {
+  ADDRESS_BOOK_MAX_CONTACTS,
+  ADDRESS_BOOK_MAX_NAME_LENGTH,
+  ContactValidationError
+} from './validation'
+import {
   getAddressBookCapability,
   getAddressBookFamily,
   isAddressBookFamily,
@@ -15,8 +20,7 @@ export {
 } from './chain-capabilities'
 
 export const ADDRESS_BOOK_SCHEMA_VERSION = 2 as const
-export const ADDRESS_BOOK_MAX_CONTACTS = 500
-export const ADDRESS_BOOK_MAX_NAME_LENGTH = 64
+export { ADDRESS_BOOK_MAX_CONTACTS, ADDRESS_BOOK_MAX_NAME_LENGTH, ContactValidationError }
 
 export interface AddressBookContact {
   readonly id: string
@@ -59,7 +63,7 @@ function parseContactName(value: unknown): string {
     name.length > ADDRESS_BOOK_MAX_NAME_LENGTH ||
     /[\u0000-\u001f\u007f]/.test(name)
   ) {
-    throw new Error(`Contact name must contain 1-${ADDRESS_BOOK_MAX_NAME_LENGTH} characters`)
+    throw new ContactValidationError('name')
   }
   return name
 }
@@ -100,7 +104,7 @@ export function createAddressBookContact(
   const capability = getAddressBookCapability(input.chainFamily)
   const chain = capability.getNetwork(input.chainId, input.network)
   if (!chain || getAddressBookFamily(input.chainId) !== input.chainFamily) {
-    throw new Error(capability.invalidNetworkMessage)
+    throw capability.invalidNetworkError()
   }
   const { address, scheme: addressScheme } = capability.parseAddress(
     input.address,

@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from '@/lib/async-utils'
+import { NetworkSettingsError } from '@/core/chains/network-settings-error'
 import {
   findChainEndpointOverride,
   parseChainEndpointSettings,
@@ -210,7 +211,16 @@ export class ChainEndpointSettingsCoordinator {
     await mapWithConcurrency(
       [...attestations.values()],
       MAXIMUM_ATTESTATION_CONCURRENCY,
-      attestation => attestation()
+      async attestation => {
+        try {
+          await attestation()
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'chain-mismatch') {
+            throw new NetworkSettingsError('networks.wrongRpcChain', 'RPC chain mismatch')
+          }
+          throw new NetworkSettingsError('networks.rpcUnreachable', 'RPC verification failed')
+        }
+      }
     )
 
     await beforeCommit?.()
@@ -290,13 +300,16 @@ export class ChainEndpointSettingsCoordinator {
         segment => segment.role === 'origin' && segment.target.kind === 'onchain'
       )?.target
       if (!chainId || chainId.kind !== 'onchain') {
-        throw new Error('A signed EVM transaction must be recovered before switching networks')
+        throw new NetworkSettingsError(
+          'networks.recoverFirst',
+          'Signed EVM transaction needs recovery'
+        )
       }
-      if (removedChainIds.has(chainId.chainId as `eip155:${string}`)) {
-        throw new Error('Broadcast the signed EVM transaction before removing its network')
-      }
-      if (currentChainId !== nextChainId && nextChainId !== chainId.chainId) {
-        throw new Error('Broadcast the signed EVM transaction before switching networks')
+      if (
+        removedChainIds.has(chainId.chainId as `eip155:${string}`) ||
+        (currentChainId !== nextChainId && nextChainId !== chainId.chainId)
+      ) {
+        throw new NetworkSettingsError('networks.broadcastFirst', 'Unbroadcast EVM transaction')
       }
     }
   }

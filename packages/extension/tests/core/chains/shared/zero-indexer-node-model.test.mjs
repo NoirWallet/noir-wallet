@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   selectedZeroIndexerNodeLabel,
-  validateZeroIndexerNodeUrl,
-  zeroIndexerNodeErrorField
+  validateZeroIndexerNodeUrl
 } from '../../../../src/services/chains/zcash/zero-indexer-node-model.ts'
 
 const baseStatus = {
@@ -31,18 +30,16 @@ describe('ZeroIndexer node settings', () => {
   })
 
   it('keeps invalid URLs in the URL field before asking the background to verify a node', () => {
-    assert.equal(validateZeroIndexerNodeUrl(''), 'Enter a URL')
-    assert.equal(validateZeroIndexerNodeUrl('http://node.example')?.includes('HTTPS'), true)
+    assert.equal(validateZeroIndexerNodeUrl(''), 'networks.enterUrl')
+    assert.equal(validateZeroIndexerNodeUrl('http://node.example'), 'networks.invalidNodeUrl')
     assert.equal(
-      validateZeroIndexerNodeUrl('https://user:pass@node.example')?.includes('HTTPS'),
-      true
+      validateZeroIndexerNodeUrl('https://user:pass@node.example'),
+      'networks.invalidNodeUrl'
     )
     assert.equal(
-      validateZeroIndexerNodeUrl('https://node.example?key=value')?.includes('HTTPS'),
-      true
+      validateZeroIndexerNodeUrl('https://node.example?key=value'),
+      'networks.invalidNodeUrl'
     )
     assert.equal(validateZeroIndexerNodeUrl(' https://node.example '), null)
-    assert.equal(zeroIndexerNodeErrorField('Invalid ZeroIndexer name'), 'name')
-    assert.equal(zeroIndexerNodeErrorField('Invalid ZeroIndexer URL'), 'url')
   })
 })

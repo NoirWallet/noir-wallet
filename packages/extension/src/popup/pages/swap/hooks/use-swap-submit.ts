@@ -30,7 +30,10 @@ import {
   submitPreparedQuote
 } from '@/popup/hooks/quote-submission'
 import { confirmWalletReview, getRheaLedgerDrawerSteps } from '@/services/swap/rhea/rhea-review'
-import { getSwapSubmissionErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import {
+  getSwapSubmissionErrorMessage,
+  isSwapAwaitingBroadcast
+} from '@/services/swap/rhea/rhea-swap-client'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
@@ -287,7 +290,7 @@ export function useSwapSubmit(
                 onFundFailed: () => {
                   if (isCurrent()) patch({ confidentialReview: null, viewStep: 'input' })
                 },
-                describeError: getSwapSubmissionErrorMessage,
+                describeError: error => getSwapSubmissionErrorMessage(error, t),
                 expiresAt: confidentialReview.expiresAt,
                 continuation: { kind: 'confidential', request, planId: crypto.randomUUID() },
                 activity: {
@@ -610,7 +613,10 @@ export function useSwapSubmit(
         })
       )
         return
-      patch({ preparationError: getSwapSubmissionErrorMessage(error) })
+      patch({
+        preparationError: getSwapSubmissionErrorMessage(error, t),
+        reviewReason: isSwapAwaitingBroadcast(error) ? 'awaitingBroadcast' : undefined
+      })
     } finally {
       submitting.current = false
       if (getState().scopeKey === state.scopeKey) patch({ sending: false, submittingSwap: false })

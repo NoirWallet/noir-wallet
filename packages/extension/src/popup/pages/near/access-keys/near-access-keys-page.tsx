@@ -459,7 +459,7 @@ function NearAccessKeysLoaded({
           if (mounted.current) setLabelEntries(next)
         })
       } catch {
-        // The key is already on chain. A failed custom-label write keeps the ordinal from the list.
+        if (mounted.current) toast.error(t('nearAccessKey.addedWithoutName'))
       }
     })()
   }
@@ -604,6 +604,7 @@ function NearAccessKeysLoaded({
         title={title}
         notices={notices}
         password={sheet.status === 'password' ? sheet.password : ''}
+        passwordInvalid={sheet.status === 'password' && sheet.errorKey === 'incorrectPassword'}
         errorMessage={
           sheet.status === 'password' && sheet.errorKey
             ? t(`nearAccessKey.${sheet.errorKey}`)
@@ -745,7 +746,7 @@ function KeyLabelSheet({
               )
             }
           />
-          {edit?.error ? <InlineError message={t('nearAccessKey.requestFailed')} /> : null}
+          {edit?.error ? <InlineError message={t('nearAccessKey.renameFailed')} /> : null}
           <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"

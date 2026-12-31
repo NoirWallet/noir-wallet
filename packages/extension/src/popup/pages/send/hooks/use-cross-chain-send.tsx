@@ -267,7 +267,10 @@ export function useCrossChainSend(options: {
     : destinationCatalogError
       ? destinationCatalogError
       : destinationTokenMissing
-        ? `${formatSymbol(state.tokenIn?.symbol ?? '')} is not available on ${selectedDestination?.chain.chain.displayName ?? 'this network'}. Choose another network.`
+        ? t('swap.destinationTokenUnavailable', {
+            symbol: formatSymbol(state.tokenIn?.symbol ?? ''),
+            network: selectedDestination?.chain.chain.displayName ?? t('common.selectedNetwork')
+          })
         : state.quoteError
   const maxDisabled =
     !recipient || !flow.walletOwnedSource || flow.maximum.selectableAmount === null
@@ -376,6 +379,10 @@ export function useCrossChainSend(options: {
     routeDisplay,
     recipientError,
     quoteError: inputQuoteError,
+    quoteReason:
+      sourceUnavailable || destinationCatalogError || destinationTokenMissing
+        ? undefined
+        : state.quoteReason,
     destinationNetworksLoading,
     maxDisabled,
     maxDisabledReason,

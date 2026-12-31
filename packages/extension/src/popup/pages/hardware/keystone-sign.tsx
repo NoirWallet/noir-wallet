@@ -60,7 +60,7 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
-import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import { presentHardwareError } from '@/services/hardware/signing-error'
 import { logger } from '@/lib/logger'
 
 type Step =
@@ -275,7 +275,7 @@ export function KeystoneSign() {
           return
         }
         if (diagnostic.includes('SAPLING_UNSUPPORTED')) setRetryable(false)
-        setError(ledgerUserErrorMessage(e) ?? diagnostic)
+        setError(presentHardwareError(e, t, 'hardware.prepareFailed'))
         setStep('failed')
       }
     },
@@ -302,7 +302,7 @@ export function KeystoneSign() {
       if (invalidated.current) return
       const diagnostic = formatHardwareSigningError(cause)
       logger.error(`[Hardware signing] Request loading failed: ${diagnostic}`)
-      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+      setError(presentHardwareError(cause, t, 'hardware.loadRequestFailed'))
       setRetryable(false)
       setStep('failed')
     })
@@ -463,7 +463,7 @@ export function KeystoneSign() {
       setError(
         updates.failureReason
           ? ZCASH_TRANSACTION_EXPIRED_MESSAGE
-          : (ledgerUserErrorMessage(failure) ?? diagnostic)
+          : presentHardwareError(failure, t, 'hardware.checkActivity')
       )
       setStep('failed')
     }
@@ -475,7 +475,7 @@ export function KeystoneSign() {
     } catch (cause) {
       const message = formatHardwareSigningError(cause)
       logger.error(`[Hardware signing] Keystone QR decoding failed: ${message}`)
-      setScanError(message)
+      setScanError(t('hardware.decodeFailed'))
       setScannerKey(key => key + 1)
     }
   }
@@ -534,7 +534,7 @@ export function KeystoneSign() {
         setReviewNotice(t('hardware.inputsChanged'))
         return
       }
-      setError(ledgerUserErrorMessage(cause) ?? message)
+      setError(presentHardwareError(cause, t))
       setRetryable(true)
       setStep('failed')
     } finally {
@@ -781,7 +781,7 @@ export function KeystoneSign() {
             retryable || !deviceName
               ? failedCopy.resultStatus === 'neutral'
                 ? t('send.transactionCancelled')
-                : t('hardware.notCompleted')
+                : t('send.notCompleted')
               : t('hardware.cannotSign', { device: deviceName })
           }
           description={error || t('hardware.checkActivity')}

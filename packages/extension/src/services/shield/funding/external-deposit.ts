@@ -1,5 +1,5 @@
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import { NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
+import { english, type Translator } from '@/i18n/translator'
 import type { Network } from '@/types'
 import {
   assertConfidentialQuoteBinding,
@@ -231,34 +231,37 @@ export class ExternalShieldDepositError extends Error {
   }
 }
 
-export function externalShieldDepositFailureMessage(error: unknown): string {
+export function externalShieldDepositFailureMessage(
+  error: unknown,
+  t: Translator = english
+): string {
   const message = error instanceof Error ? error.message : ''
   if (message === 'Wallet is locked' || message === 'Credential is not unlocked')
-    return 'Unlock your wallet, then try again.'
+    return t('errors.locked')
   if (
     message === 'External Shield deposit asset catalog changed' ||
     message === 'External Shield deposit request is invalid'
   )
-    return 'Could not prepare this receiving address. Select your token and network again.'
+    return t('errors.receiveToken')
   if (
     message === 'Confidential funding requires an active software EVM Account' ||
     message === 'External Shield deposit Account has no EVM identity'
   )
-    return 'Select a software account with Ethereum enabled, then try again.'
-  if (message === 'NEAR refund account was not found') return 'Enter a NEAR account'
+    return t('errors.receiveAccount')
+  if (message === 'NEAR refund account was not found') return t('errors.receiveNearRefund')
   if (
     message === 'External Shield deposit refund address is invalid' ||
     message === 'External Shield deposit requires a transparent Zcash refund address'
   )
-    return 'A receiving address is unavailable for this account on the selected network.'
-  if (readNearBalanceShortage(message)) return message
+    return t('errors.receiveRefund')
+  const shortage = readNearBalanceShortage(message)
+  if (shortage) return t('swap.notEnoughNear', shortage)
   const stage = (error as { depositStage?: unknown } | null)?.depositStage
-  if (stage === 'account')
-    return 'Could not access this account. Unlock your wallet again and retry.'
-  if (stage === 'quote') return NO_SWAP_ROUTE_NOTICE
-  if (stage === 'authorization') return 'Could not connect this account to the provider. Try again.'
-  if (stage === 'storage') return 'Could not save the receiving address. Try again.'
-  return 'Receiving address unavailable. Try again.'
+  if (stage === 'account') return t('errors.receiveLocked')
+  if (stage === 'quote') return t('swap.quoteUnavailable')
+  if (stage === 'authorization') return t('errors.receiveAuth')
+  if (stage === 'storage') return t('errors.receiveSave')
+  return t('portfolio.receiveAddressFailed')
 }
 
 const UNFUNDED_AUTO_REFRESH_MS = 3 * 60 * 60 * 1000

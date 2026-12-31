@@ -3,6 +3,8 @@ import type { TaskWalletsOverview } from '@/services/task/task-wallets'
 import { taskFeaturesEnabled } from '@/services/task/task-features'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { taskFundingClient } from '@/services/task/task-funding-client'
+import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 
 // Task addresses hold Shield funds, which exist only on Mainnet.
 export const taskWalletsEnabled = taskFeaturesEnabled && DEFAULT_NETWORK === 'mainnet'
@@ -14,6 +16,7 @@ export const taskWalletsEnabled = taskFeaturesEnabled && DEFAULT_NETWORK === 'ma
 export function useTaskWallets(
   options: Readonly<{ enabled: boolean; pollMs: number; advance?: boolean; scopeKey?: string }>
 ) {
+  const { t } = useTranslation()
   const [overview, setOverview] = useState<TaskWalletsOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
@@ -29,9 +32,9 @@ export function useTaskWallets(
       setError(null)
     } catch (cause) {
       if (current !== request.current) return
-      setError(cause instanceof Error ? cause.message : 'Unable to load task addresses')
+      setError(presentError(cause, t, t('tasks.loadAddressesFailed')))
     }
-  }, [advance])
+  }, [advance, t])
 
   useEffect(() => {
     setOverview(null)

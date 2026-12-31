@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '@/popup/components/ui/dialog'
-import { classifyError } from '@/lib/errors'
+import { classifyError, presentError } from '@/lib/errors'
 import { formatSymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -482,8 +482,7 @@ function NetworkFeeTierEditContent({
       if (mounted.current) close()
     } catch (cause) {
       if (mounted.current) {
-        console.error('[Transaction] Fee update failed', cause)
-        const failure = classifyError(cause)
+        const failure = classifyError(cause, undefined, t)
         setFailure({
           message: failure.retryable ? t('send.updateFeeFailed') : failure.userMessage,
           retry: failure.retryable ? next : undefined
@@ -500,7 +499,7 @@ function NetworkFeeTierEditContent({
     try {
       void applySelection(parseEvmFeeDraft(draft, feeModel, fixedGasLimit))
     } catch (cause) {
-      setFailure({ message: cause instanceof Error ? cause.message : t('send.invalidFee') })
+      setFailure({ message: presentError(cause, t, t('send.invalidFee')) })
     }
   }
 

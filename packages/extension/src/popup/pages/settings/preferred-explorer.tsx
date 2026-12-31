@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { networkErrorKey } from './network-errors'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import {
@@ -86,12 +87,9 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       setCurrentSettings(current)
       setEditorOpen(true)
       setCustomEditing(false)
-    } catch (error) {
+    } catch {
       if (request === operation.current) {
-        toast.error(
-          t('networks.explorerUnavailable'),
-          error instanceof Error ? error.message : t('networks.pleaseRetry')
-        )
+        toast.error(t('networks.explorerUnavailable'))
       }
     } finally {
       if (request === operation.current) {
@@ -126,10 +124,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       setEditorOpen(false)
     } catch (error) {
       if (request === operation.current) {
-        toast.error(
-          t('networks.explorerFailed'),
-          error instanceof Error ? error.message : t('networks.checkExplorer')
-        )
+        toast.error(t(networkErrorKey(error, 'networks.explorerFailed')))
       }
     } finally {
       if (request === operation.current) {

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
 import { useCallback, useMemo, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -53,6 +54,7 @@ export function useBitcoinSendTransfer({
   readonly selection: BitcoinSendAsset
   readonly onSubmitted: (submission: BitcoinTransferSubmission) => void
 }) {
+  const { t } = useTranslation()
   const [manualAmount, setAmount] = useState('')
   const [recipient, setRecipient] = useState('')
   const [selectedRecipient, setSelectedRecipient] = useState<{
@@ -174,7 +176,7 @@ export function useBitcoinSendTransfer({
 
   const handleSelectRecipient = async () => {
     await openModal<string | undefined>({
-      title: 'Select Recipient',
+      title: t('send.selectRecipient'),
       showCloseButton: true,
       scroll: 'body',
       fixedHeight: true,
@@ -216,7 +218,7 @@ export function useBitcoinSendTransfer({
         await discard(value)
         if (attempt.isCurrent()) {
           if (previous) throw new Error('The Bitcoin review does not match the requested transfer.')
-          setError('Check the recipient and amount before continuing.')
+          setError(t('send.checkRecipient'))
         }
         return
       }
@@ -225,7 +227,7 @@ export function useBitcoinSendTransfer({
     } catch (cause) {
       if (attempt.isCurrent() && released) {
         if (previous) forget(previous)
-        setError(getBitcoinSendPrepareError(cause))
+        setError(getBitcoinSendPrepareError(cause, t))
       }
       if (previous && attempt.isCurrent()) throw cause
     } finally {
@@ -254,7 +256,7 @@ export function useBitcoinSendTransfer({
         onSubmitted
       })
     } catch (cause) {
-      setError(getBitcoinSendApprovalError(cause))
+      setError(getBitcoinSendApprovalError(cause, t))
       void closeReview()
     }
   }
@@ -274,8 +276,8 @@ export function useBitcoinSendTransfer({
     networkName: formatPortfolioNetworkName(chain),
     recipientPlaceholder: testnet ? 'Bitcoin testnet address' : 'Bitcoin address',
     invalidRecipientMessage: testnet
-      ? 'Enter a valid Bitcoin testnet address.'
-      : 'Enter a valid Bitcoin address.',
+      ? t('send.validAddress', { network: 'Bitcoin Testnet' })
+      : t('send.validAddress', { network: 'Bitcoin' }),
     reviewDescription:
       'Review the Bitcoin recipient, inputs, and exact network fee before sending.',
     feeSymbol: 'BTC',

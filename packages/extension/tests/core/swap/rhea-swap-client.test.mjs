@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createTranslator } from '../../../src/i18n/translator.ts'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { mapEvmWalletRuntimeError } from '../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
@@ -279,6 +280,7 @@ test('does not retry a transport failure at either quote boundary', async () => 
       expect(error.retryable).toBe(false)
       const serialized = new RheaSwapClientError(error.message)
       expect(getRheaSwapQuoteFailure(serialized)).toEqual({
+        reason: 'other',
         message: error.message,
         retryable: false
       })
@@ -477,7 +479,8 @@ test('retries one invalid swap read and keeps a persistent runtime error out of 
     new Error('The message port closed before a response was received.')
   ]) {
     expect(getRheaSwapQuoteFailure(failure)).toEqual({
-      message: 'Quote unavailable. Please try again.',
+      reason: 'unavailable',
+      message: 'Quote unavailable',
       retryable: true
     })
   }
@@ -503,6 +506,7 @@ test('does not retry a business failure or a read for outdated swap inputs', asy
     getRheaSwapQuoteFailure(insufficientFunds, prepareContext('evm-prepare-contract-call'))
   ).toEqual({
     message: 'Not enough balance to cover the amount and network fee.',
+    reason: 'other',
     retryable: false,
     feeShortfall: true
   })
@@ -528,15 +532,17 @@ test('limits the slippage fallback to the current swap route without automatical
   const build = prepareContext('rhea-prepare')
   const unknown = new RheaSwapClientError('Slippage tolerance exceeded')
   const noRoute = 'No route found. Try a different amount or token.'
-  const suggestion = { message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
+  const suggestion = { reason: 'slippage', message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
   expect(getRheaSwapQuoteFailure(unknown, build)).toEqual(suggestion)
   expect(getRheaSwapQuoteFailure(unknown, { ...build, quoteKey: 'previous' })).toEqual({
-    message: 'Quote unavailable. Please try again.',
+    reason: 'unavailable',
+    message: 'Quote unavailable',
     retryable: true
   })
   expect(getRheaSwapQuoteFailure(new Error('route_not_found'), build).message).toBe(noRoute)
   expect(getRheaSwapQuoteFailure(new Error('fetch failed'), build)).toEqual({
-    message: 'Quote unavailable. Please try again.',
+    reason: 'unavailable',
+    message: 'Quote unavailable',
     retryable: true
   })
   const stage = prepareContext('evm-estimate-swap-gas-after-approval')
@@ -544,9 +550,23 @@ test('limits the slippage fallback to the current swap route without automatical
     new RheaSwapClientError(new EvmSequentialSimulationRevertedError(undefined, call).message)
   expect(getRheaSwapQuoteFailure(simulation('swap'), stage)).toEqual(suggestion)
   expect(getRheaSwapQuoteFailure(simulation('approval'), stage)).toEqual({
-    message: 'Unable to swap.',
+    reason: 'approval-simulation',
+    message: 'Token approval failed during simulation.',
     retryable: true
   })
+  for (const locale of ['ko', 'zh-TW']) {
+    const translate = createTranslator(locale)
+    expect(getRheaSwapQuoteFailure(simulation('approval'), stage, translate)).toEqual({
+      reason: 'approval-simulation',
+      message: translate('swap.approvalSimulationFailed'),
+      retryable: true
+    })
+    expect(getRheaSwapQuoteFailure(simulation('swap'), stage, translate)).toEqual({
+      reason: 'slippage',
+      message: translate('swap.adjustSlippage'),
+      retryable: false
+    })
+  }
   expect(
     getRheaSwapQuoteFailure(
       new EvmWalletClientError('simulation-failed', 'The EVM transaction failed simulation'),

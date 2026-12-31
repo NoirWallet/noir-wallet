@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TaskFundingLeg } from '@/services/task'
 import { canEndTask } from '@/services/task/task-wallets'
@@ -97,7 +98,7 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
       await taskFundingClient.createReview(built.request)
       onCreated()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('tasks.prepareFailed'))
+      setError(presentError(cause, t, t('tasks.prepareFailed')))
     } finally {
       setBusy(false)
     }
@@ -253,7 +254,7 @@ function LoopCard({
     try {
       onChanged((await action()) ?? undefined)
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : failure)
+      toast.error(presentError(cause, t, failure))
     } finally {
       setBusy(false)
     }
@@ -413,26 +414,28 @@ function LoopCard({
 export function TaskFunding() {
   const { t } = useTranslation()
   const [views, setViews] = useState<readonly TaskFundingLoopView[] | null>(null)
-  const [loadFailure, setLoadFailure] = useState<{ message: string | null } | null>(null)
-  const loadError = loadFailure && (loadFailure.message ?? t('tasks.loadFundingFailed'))
+  const [loadError, setLoadFailure] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const request = useRef(0)
 
-  const refresh = useCallback(async (advance: boolean) => {
-    const current = ++request.current
-    try {
-      const next = advance ? await taskFundingClient.tick() : await taskFundingClient.list()
-      if (current !== request.current) return
-      setViews(next)
-      setLoadFailure(null)
-      setNow(Date.now())
-    } catch (cause) {
-      if (current === request.current) {
-        setLoadFailure({ message: cause instanceof Error ? cause.message : null })
+  const refresh = useCallback(
+    async (advance: boolean) => {
+      const current = ++request.current
+      try {
+        const next = advance ? await taskFundingClient.tick() : await taskFundingClient.list()
+        if (current !== request.current) return
+        setViews(next)
+        setLoadFailure(null)
+        setNow(Date.now())
+      } catch (cause) {
+        if (current === request.current) {
+          setLoadFailure(presentError(cause, t, t('tasks.loadFundingFailed')))
+        }
       }
-    }
-  }, [])
+    },
+    [t]
+  )
 
   useEffect(() => {
     void refresh(false)

@@ -1,6 +1,5 @@
 import { english, type Translator } from '@/i18n/translator'
 import { currentGasStationChains } from '@/store/gas-station-store'
-import { localizeGasStationMessage } from './localize'
 import { supportsGasStationAccount } from './dispatch'
 import type { openEvmGasStationReview, openNearGasStationReview, GasStationReview } from './review'
 import type { GasStationSigningSource } from '@/core/gas-station/signing'
@@ -50,7 +49,7 @@ export async function confirmWithGasStation(input: {
   const t = input.t ?? english
   const settle = (result: { error: string | null; resumable?: boolean } | undefined) => {
     if (result?.error && !result.resumable) input.onFundFailed?.()
-    return { error: result?.error ? localizeGasStationMessage(result.error, t) : null }
+    return { error: result?.error || null }
   }
   // Checked before the payer: paying from the wallet could repeat a submitted transaction.
   if (input.resume) {
@@ -75,7 +74,7 @@ export async function confirmWithGasStation(input: {
   if (refreshNearFunding || !review || review.feeKey !== input.feeKey) {
     if (!input.draft) return { error: t('gasStation.unavailableOnChain') }
     const opened = await input.openReview(input.draft)
-    if (!opened.ok) return { error: localizeGasStationMessage(opened.error, t) }
+    if (!opened.ok) return { error: opened.error }
     review = opened.review
   }
   if (input.beforeFund) await input.beforeFund()

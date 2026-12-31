@@ -1,6 +1,12 @@
 import type { MessageCatalog } from '../translator'
 
 export const accountMessages = {
+  invalidIndex: [
+    'Enter an index from 0 to {max}.',
+    '0에서 {max} 사이의 인덱스를 입력하세요.',
+    '請輸入 0 至 {max} 的索引。'
+  ],
+  indexTaken: ['This account is already added.', '이미 추가된 계정입니다.', '已新增此帳戶。'],
   current: ['Current account', '현재 계정', '目前帳戶'],
   detailsTitle: ['Account Details', '계정 세부 정보', '帳戶詳情'],
   actions: ['Account actions for {name}', '{name} 계정 메뉴', '{name} 的帳戶操作'],
@@ -44,14 +50,9 @@ export const accountMessages = {
   switchFailed: ['Unable to switch account', '계정을 전환하지 못했습니다', '無法切換帳戶'],
   setupIncomplete: ['Account setup incomplete', '계정 설정 미완료', '帳戶設定尚未完成'],
   selectionFailed: [
-    'The account was created, but could not be selected. Please try again.',
-    '계정을 만들었지만 선택하지 못했습니다. 다시 시도하세요.',
-    '帳戶已建立，但無法選取。請再試一次。'
-  ],
-  setupFailed: [
-    'Account setup did not finish. Please try again.',
-    '계정 설정을 완료하지 못했습니다. 다시 시도하세요.',
-    '帳戶設定未完成。請再試一次。'
+    'Account created but not selected',
+    '계정을 만들었지만 선택하지 못했습니다',
+    '帳戶已建立，但未能切換'
   ],
   addWallet: ['Add wallet', '지갑 추가', '新增錢包'],
   addWalletButton: ['Add Wallet', '지갑 추가', '新增錢包'],
@@ -123,17 +124,7 @@ export const accountMessages = {
     '刪除最後一個錢包後，這部裝置會回到歡迎頁。下一個錢包需要設定新密碼。'
   ],
   removeWalletFailed: ['Unable to remove wallet', '지갑 제거 실패', '無法移除錢包'],
-  walletNotRemoved: [
-    'The wallet could not be removed.',
-    '지갑을 제거하지 못했습니다.',
-    '未能移除錢包。'
-  ],
   removeAccountFailed: ['Unable to remove account', '계정 제거 실패', '無法移除帳戶'],
-  accountNotRemoved: [
-    'The account could not be removed.',
-    '계정을 제거하지 못했습니다.',
-    '未能移除帳戶。'
-  ],
   verifyPhrase: ['Verify your secret phrase', '비밀 복구 구문 확인', '驗證助記詞'],
   verifyToRemove: [
     'Enter two words from your saved secret phrase to remove this wallet.',
@@ -271,6 +262,7 @@ export const accountMessages = {
     '현재 {network} 네트워크에서 사용 가능',
     '可在目前的 {network} 網路上使用'
   ],
+  alreadyImported: ['This account is already imported', '이미 가져온 계정입니다', '已匯入此帳戶'],
   previewFailed: ['Private-key preview failed', '개인 키 미리보기 실패', '私鑰預覽失敗'],
   previewMismatch: [
     'Private-key preview does not match the selected network',
@@ -345,7 +337,6 @@ export const accountMessages = {
   publicAccount: ['Public account', '공개 계정', '公開帳戶'],
   incognitoAccount: ['Incognito account', 'Incognito 계정', 'Incognito 帳戶'],
   notAvailable: ['Not available', '사용 불가', '無法使用'],
-  addressUnavailable: ['Address unavailable', '주소를 사용할 수 없습니다', '地址無法使用'],
   customAddress: ['Custom address', '사용자 지정 주소', '自訂地址'],
   transferToIncognito: ['Transfer to Incognito', 'Incognito로 이체', '轉帳至 Incognito'],
   enableIncognito: ['Enable Incognito', 'Incognito 활성화', '啟用 Incognito'],

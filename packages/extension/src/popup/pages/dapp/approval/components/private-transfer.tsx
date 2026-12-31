@@ -119,7 +119,7 @@ export function PrivateTransferReview({
         ) : !privacyError && !privacyUpdateError ? (
           <WarningBox>{t('dapp.privateReviewUnavailable')}</WarningBox>
         ) : null}
-        {transfer && transfer.expiresAt <= privacyNow && !privacyError && (
+        {transfer && transfer.expiresAt <= privacyNow && !privacyError && !privacyUpdateError && (
           <InlineError
             message={t('dapp.privateQuoteExpired')}
             onRetry={onRetryPrivacy}

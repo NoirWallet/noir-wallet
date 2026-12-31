@@ -1,5 +1,8 @@
 import { useTranslation } from '@/i18n'
-import { shieldReceiveFailureMessage } from '@/services/shield/funding/shield-receive'
+import {
+  isShieldReceiveRouteUnavailable,
+  shieldReceiveFailureMessage
+} from '@/services/shield/funding/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -159,7 +162,8 @@ export function ShieldReceiveAddress({
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setError] = useState<{ message: string; routeUnavailable: boolean } | null>(null)
+  const error = failure?.message ?? null
   const [checkError, setCheckError] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [showRefundInfo, setShowRefundInfo] = useState(false)
@@ -333,7 +337,7 @@ export function ShieldReceiveAddress({
           })
         )
       } catch {
-        setError(t('portfolio.openWalletFailed'))
+        setError({ message: t('transaction.walletTabFailed'), routeUnavailable: false })
       } finally {
         busyRef.current = false
         setBusy(false)
@@ -382,7 +386,10 @@ export function ShieldReceiveAddress({
       pendingRequestId.current = null
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope)
-        setError(shieldReceiveFailureMessage(cause, t))
+        setError({
+          message: shieldReceiveFailureMessage(cause, t),
+          routeUnavailable: isShieldReceiveRouteUnavailable(cause)
+        })
     } finally {
       busyRef.current = false
       if (mounted.current) setBusy(false)
@@ -868,7 +875,7 @@ export function ShieldReceiveAddress({
             ) : error ? (
               <TransactionNotice
                 message={error}
-                tone={error === t('portfolio.receiveRouteUnavailable') ? 'muted' : 'warning'}
+                tone={failure?.routeUnavailable ? 'muted' : 'warning'}
                 onRetry={() => void createAddress()}
                 retrying={busy}
               />
@@ -900,7 +907,7 @@ export function ShieldReceiveAddress({
         <TransactionNotice
           message={error}
           className="mt-2"
-          tone={error === t('portfolio.receiveRouteUnavailable') ? 'muted' : 'error'}
+          tone={failure?.routeUnavailable ? 'muted' : 'error'}
         />
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>

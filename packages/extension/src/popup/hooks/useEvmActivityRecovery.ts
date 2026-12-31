@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
@@ -101,6 +102,7 @@ export function useEvmActivityRecovery(
   target: EvmActivityRecoveryTarget,
   initialRecovery: EvmNonceRecoveryState
 ) {
+  const { t } = useTranslation()
   const { chainId, executionMode } = target
   const { activeAccount } = useActiveAccountNetworks()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
@@ -139,8 +141,8 @@ export function useEvmActivityRecovery(
         setRecovery(null)
         setError(
           cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds'
-            ? 'Not enough funds for the network fee.'
-            : 'Unable to continue recovery. Check the transaction queue again.'
+            ? t('activity.feeShortfall')
+            : t('activity.recoveryUnavailable')
         )
       }
     } finally {
@@ -169,7 +171,7 @@ export function useEvmActivityRecovery(
       return false
     }
     setRecovery(null)
-    setOutcome('Transaction broadcast.')
+    setOutcome(t('activity.broadcast'))
     return true
   }
 
@@ -179,7 +181,7 @@ export function useEvmActivityRecovery(
       const next = await readQueue()
       if (!isCurrent()) return
       setRecovery(next)
-      if (!next) setOutcome('No nonce recovery needed.')
+      if (!next) setOutcome(t('activity.recoveryNotNeeded'))
     })
 
   const retry = () =>
@@ -196,7 +198,7 @@ export function useEvmActivityRecovery(
         const broadcast = await reportCompletedRetry(transactionId, isCurrent)
         if (!broadcast && isCurrent()) {
           setRecovery(null)
-          setError('The transaction queue changed. Check it again.')
+          setError(t('activity.queueChanged'))
         }
         return
       }
@@ -209,9 +211,7 @@ export function useEvmActivityRecovery(
       if (!submission || !isCurrent()) return
       setRecovery(null)
       setOutcome(
-        submission.status === 'broadcast'
-          ? 'Transaction broadcast.'
-          : 'Transaction is still waiting to be broadcast.'
+        submission.status === 'broadcast' ? t('activity.broadcast') : t('activity.waitingBroadcast')
       )
     })
 
@@ -222,7 +222,7 @@ export function useEvmActivityRecovery(
       if (!isCurrent()) return
       if (next?.action !== 'fill-gap' || next.pendingNonce !== recovery.pendingNonce) {
         setRecovery(null)
-        setError('The transaction queue changed. Check it again.')
+        setError(t('activity.queueChanged'))
         return
       }
       const transfer = await requireAccountTransfer(
@@ -236,7 +236,7 @@ export function useEvmActivityRecovery(
         await rejectReview(transfer)
         if (isCurrent()) {
           setRecovery(null)
-          setError('The recovery review changed. Check the transaction queue again.')
+          setError(t('activity.recoveryChanged'))
         }
         return
       }
@@ -262,7 +262,7 @@ export function useEvmActivityRecovery(
       setRecovery(null)
       if (transfer.review.expiresAt <= Date.now()) {
         await rejectReview(transfer)
-        if (isCurrent()) setError('The review expired. Check the transaction queue again.')
+        if (isCurrent()) setError(t('activity.recoveryExpired'))
         return
       }
       try {
@@ -292,8 +292,8 @@ export function useEvmActivityRecovery(
             if (isCurrent()) {
               setOutcome(
                 resumed.status === 'broadcast'
-                  ? 'Recovery transaction broadcast.'
-                  : 'Recovery transaction is waiting to be broadcast.'
+                  ? t('activity.recoveryBroadcast')
+                  : t('activity.recoveryWaiting')
               )
             }
             return
@@ -302,8 +302,8 @@ export function useEvmActivityRecovery(
         } else if (isCurrent()) {
           setOutcome(
             submission.status === 'broadcast'
-              ? 'Recovery transaction broadcast.'
-              : 'Recovery transaction is waiting to be broadcast.'
+              ? t('activity.recoveryBroadcast')
+              : t('activity.recoveryWaiting')
           )
         }
       } catch (cause) {

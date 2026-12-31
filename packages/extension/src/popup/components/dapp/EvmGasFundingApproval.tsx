@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
@@ -73,6 +74,8 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
       : !props.fundingComplete && !hasAccount && !props.accountLoading
         ? t('dapp.gasAccountFailed')
         : preview?.error
+          ? presentError(preview.error, t, t('dapp.gasCheckFailed'))
+          : null
   const format = (raw: string | null) =>
     details ? formatEvmGasFundingAmount(raw, details.decimals) : null
   const hasEstimate = details !== null && BigInt(details.maximumGasCostRaw) > 0n

@@ -1,6 +1,11 @@
 import type { MessageCatalog } from '../translator'
 
 export const onboardingMessages = {
+  generateFailed: [
+    'Could not create a recovery phrase.',
+    '비밀 복구 구문을 만들지 못했습니다.',
+    '無法建立助記詞。'
+  ],
   wallet: ['Wallet', '지갑', '錢包'],
   welcome: ['Welcome to Noir Wallet', 'Noir Wallet에 오신 것을 환영합니다', '歡迎使用 Noir Wallet'],
   createWalletButton: ['Create Wallet', '지갑 만들기', '建立錢包'],
@@ -80,9 +85,9 @@ export const onboardingMessages = {
   ],
   selectedWords: ['Selected words:', '선택한 단어:', '已選擇的單字：'],
   phraseWordsMismatch: [
-    'Selected words do not match. Please try again.',
-    '선택한 단어가 일치하지 않습니다. 다시 시도하세요.',
-    '所選單字不相符，請再試一次。'
+    'Selected words do not match.',
+    '선택한 단어가 일치하지 않습니다.',
+    '所選單字不相符。'
   ],
   ordinal: ['{number}', '{number}번째', '第 {number} 個'],
   creatingWallet: ['Creating wallet...', '지갑을 만드는 중…', '正在建立錢包…'],
@@ -231,7 +236,6 @@ export const onboardingMessages = {
     '嘗試次數過多，請在 {seconds} 秒後重試。'
   ],
   lockedButton: ['Locked ({seconds}s)', '잠김({seconds}초)', '已鎖定（{seconds} 秒）'],
-  incorrectPassword: ['Incorrect password', '비밀번호가 올바르지 않습니다', '密碼錯誤'],
   remainingAttempts: [
     'Incorrect password. {count} attempts remaining.',
     '비밀번호가 올바르지 않습니다. 남은 시도 횟수: {count}회.',
@@ -252,7 +256,11 @@ export const onboardingMessages = {
     '지갑 접근 데이터가 손상되었습니다. 비밀 복구 구문으로 복원하세요.',
     '錢包存取資料已損毀，請使用助記詞還原。'
   ],
-  retryUnlock: ['Try unlocking again.', '잠금 해제를 다시 시도하세요.', '請重新解鎖。'],
+  retryUnlock: [
+    'Could not unlock the wallet.',
+    '지갑을 잠금 해제하지 못했습니다.',
+    '無法解鎖錢包。'
+  ],
   resetWallet: ['Reset Wallet', '지갑 초기화', '重設錢包'],
   resetRestore: [
     'After resetting, you can import your software wallets with their recovery phrases or reconnect your hardware wallets.',
@@ -269,20 +277,11 @@ export const onboardingMessages = {
     '초기화하기 전에 모든 지갑을 복원할 수 있는지 확인하세요.',
     '重設前，請確認您能還原每個錢包。'
   ],
-  resetFailed: [
-    'Unable to reset wallet. Please try again.',
-    '지갑을 초기화하지 못했습니다. 다시 시도하세요.',
-    '無法重設錢包，請再試一次。'
-  ],
+  resetFailed: ['Unable to reset wallet.', '지갑을 초기화하지 못했습니다.', '無法重設錢包。'],
   backUpNow: [
     'Secure your assets — back up your Secret Recovery Phrase now.',
     '자산을 보호하려면 비밀 복구 문구를 지금 백업하세요.',
     '立即備份秘密助記詞，保護您的資產。'
-  ],
-  walletAlreadyImported: [
-    'This recovery phrase is already in the wallet.',
-    '이 복구 구문은 이미 지갑에 있습니다.',
-    '此恢復片語已在錢包中。'
   ],
   upgradeFailed: ['Wallet upgrade failed', '지갑 업그레이드 실패', '錢包升級失敗'],
   upgradeLocked: [

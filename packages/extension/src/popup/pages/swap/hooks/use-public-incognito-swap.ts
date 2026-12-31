@@ -92,11 +92,7 @@ import { getFundingAmountErrorCopy } from '@/services/send/zcash-send-validation
 import { estimateNearNativeSwapMaximum } from '@/services/swap/rhea/route-maximum'
 import {
   presentNearBalanceShortage,
-  NO_SWAP_ROUTE_NOTICE,
-  SWAP_APPROVAL_FAILED,
-  SWAP_FEE_UNAVAILABLE,
-  SWAP_QUOTE_UNAVAILABLE,
-  SWAP_PROVIDER_UNAVAILABLE
+  swapQuoteIssue
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
 import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
@@ -569,6 +565,7 @@ export function usePublicIncognitoSwap(
     onOmniFinalized
   )
   const inputQuote = useRheaSwapQuote({
+    t,
     viewStep: viewStep === 'progress' ? 'approval-pending' : viewStep,
     recoveringApproval,
     autoRefresh: active,
@@ -1100,16 +1097,17 @@ export function usePublicIncognitoSwap(
           t
         )
       : undefined
-    const quoteError = recipientNotice
-      ? t(`swap.${recipientNotice}`)
+    const issue = recipientNotice
+      ? { message: t(`swap.${recipientNotice}`), reason: undefined }
       : nearSettlement?.kind === 'unavailable'
-        ? NO_SWAP_ROUTE_NOTICE
+        ? swapQuoteIssue('no-route', t)
         : requestUnavailable
-          ? SWAP_QUOTE_UNAVAILABLE
+          ? swapQuoteIssue('unavailable', t)
           : (storeState.reverseError ??
-            currentSwapFeeError?.message ??
-            formFee.error ??
-            swap.quoteError)
+            (currentSwapFeeError && { message: currentSwapFeeError.message, reason: undefined }) ??
+            (formFee.error
+              ? { message: formFee.error, reason: formFee.reason }
+              : { message: swap.quoteError, reason: swap.quoteReason }))
     const displayedZecSource = sourceMatches
       ? swap.isZecSource
       : getSwapCatalogChainForAsset(displayPair?.tokenInId)?.blockchain === 'zec'
@@ -1171,7 +1169,8 @@ export function usePublicIncognitoSwap(
           : Boolean(swap.tokenIn && swap.tokenOut && !reverseUnavailableReason)),
       reverseUnavailableReason,
       quoting: swap.isQuoting,
-      quoteError,
+      quoteError: issue.message,
+      quoteReason: issue.reason,
       providerName: quote?.router,
       routerName: quote?.routerName,
       ...compareSwapRoutes(quote),
@@ -1190,8 +1189,8 @@ export function usePublicIncognitoSwap(
       quoteRetryable:
         Boolean(storeState.reverseError) ||
         canRetryWithLowFee ||
-        formFee.error === SWAP_FEE_UNAVAILABLE ||
-        formFee.error === SWAP_QUOTE_UNAVAILABLE ||
+        formFee.reason === 'fee-unavailable' ||
+        formFee.reason === 'unavailable' ||
         (Boolean(swap.quoteError) && storeState.quoteRetryable),
       pickerKind: 'catalog',
       zecSourceRows,
@@ -1319,10 +1318,10 @@ export function usePublicIncognitoSwap(
     privateExecutionAddresses,
     destinationTarget,
     refreshQuote: () => {
-      if (getState().quoteError === SWAP_PROVIDER_UNAVAILABLE) {
+      if (getState().quoteReason === 'provider-unavailable') {
         inputQuote.selectedProvider.current = null
       }
-      if (getState().quoteError === SWAP_APPROVAL_FAILED) prepareRequoteKey.current = null
+      if (getState().quoteReason === 'approval-simulation') prepareRequoteKey.current = null
       if (getState().viewStep === 'review' || prepareRequoteKey.current === liveQuoteRequest?.key) {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)
@@ -1370,9 +1369,13 @@ export function usePublicIncognitoSwap(
           patch({ quote: null, quoteKey: null, review: null, amountOut: '', depositAddress: '' })
           swap.setAmountOut('')
           swap.setDepositAddress('')
-          const quoteFailure = getRheaSwapQuoteFailure(error)
-          patch({ quoteRetryable: quoteFailure.retryable, quoteError: quoteFailure.message })
-          swap.setQuoteError(quoteFailure.message)
+          const quoteFailure = getRheaSwapQuoteFailure(error, undefined, t)
+          patch({
+            quoteRetryable: quoteFailure.retryable,
+            quoteError: quoteFailure.message,
+            quoteReason: quoteFailure.reason
+          })
+          swap.setQuoteError(quoteFailure.message, quoteFailure.reason)
         }
       } finally {
         if (requestSequence === sequence.current) {

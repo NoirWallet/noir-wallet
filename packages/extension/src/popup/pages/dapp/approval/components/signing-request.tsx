@@ -103,7 +103,7 @@ export function renderSigningRequest({
       sendPrivately={privacy.sendPrivately}
       isLoading={isLoading}
       privacyUpdateError={privacy.privacyUpdateError}
-      privacyError={data.privacyError}
+      privacyError={privacy.privacyError}
       privacyRetryEnabled={privacy.privacyRetryEnabled}
       onToggle={enabled => void privacy.handleEvmTransferPrivacyChange(enabled)}
     />
@@ -115,7 +115,7 @@ export function renderSigningRequest({
         site={site}
         transfer={privacy.selectedPrivateTransfer}
         privacyNow={privacy.privacyNow}
-        privacyError={data.privacyError}
+        privacyError={privacy.privacyError}
         privacyUpdateError={privacy.privacyUpdateError}
         privateTransferReady={privacy.privateTransferReady}
         isLoading={isLoading}

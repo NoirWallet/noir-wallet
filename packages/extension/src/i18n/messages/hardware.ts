@@ -12,7 +12,6 @@ export const hardwareMessages = {
     '已新增 Ledger 網路'
   ],
   ledgerWalletAdded: ['Ledger account added', 'Ledger 계정이 추가되었습니다', '已新增 Ledger 帳戶'],
-  walletCheck: ['Wallet check: {error}', '지갑 확인: {error}', '錢包檢查：{error}'],
   walletCheckFailed: ['Wallet check failed', '지갑 확인 실패', '錢包檢查失敗'],
   extendIncognito: ['Add Incognito network', 'Incognito 네트워크 추가', '新增 Incognito 網路'],
   verifyNear: ['Enable NEAR Incognito', 'NEAR Incognito 활성화', '啟用 NEAR Incognito'],
@@ -41,7 +40,16 @@ export const hardwareMessages = {
     'NEAR Incognito가 활성화되었습니다.',
     '已啟用 NEAR Incognito。'
   ],
-  ledgerWalletError: ['Ledger wallet: {error}', 'Ledger 지갑: {error}', 'Ledger 錢包：{error}'],
+  incognitoInterrupted: [
+    'Incognito setup was interrupted. Review this action again.',
+    'Incognito 설정이 중단되었습니다. 이 작업을 다시 검토하세요.',
+    'Incognito 設定已中斷，請重新檢閱此操作。'
+  ],
+  ledgerVerificationFailed: [
+    'Could not start Ledger verification. Reopen the request.',
+    'Ledger 확인을 시작하지 못했습니다. 요청을 다시 여세요.',
+    '無法啟動 Ledger 驗證，請重新開啟請求。'
+  ],
   ledgerAccountUnavailable: [
     'Ledger account unavailable',
     'Ledger 계정을 사용할 수 없습니다',
@@ -217,11 +225,6 @@ export const hardwareMessages = {
   index: ['Index', '인덱스', '索引'],
   increaseIndex: ['Increase index', '인덱스 증가', '增加索引'],
   decreaseIndex: ['Decrease index', '인덱스 감소', '減少索引'],
-  indexRange: [
-    'Enter an index from 0 to {max}.',
-    '0~{max} 사이의 인덱스를 입력하세요.',
-    '請輸入 0 到 {max} 之間的索引。'
-  ],
   loadingNear: ['Loading NEAR accounts', 'NEAR 계정 불러오는 중', '正在載入 NEAR 帳戶'],
   nearUnavailable: [
     'Named and bound NEAR accounts are unavailable.',
@@ -407,6 +410,17 @@ export const hardwareMessages = {
     '轉帳 {current}/{total}'
   ],
   loadingRequest: ['Loading signing request', '서명 요청 불러오는 중', '正在載入簽署請求'],
+  loadRequestFailed: [
+    'Unable to load the signing request',
+    '서명 요청을 불러올 수 없습니다',
+    '無法載入簽署請求'
+  ],
+  prepareFailed: ['Unable to prepare the transaction', '거래를 준비할 수 없습니다', '無法準備交易'],
+  keystoneImportFailed: [
+    'Unable to add the Keystone wallet',
+    'Keystone 지갑을 추가할 수 없습니다',
+    '無法新增 Keystone 錢包'
+  ],
   requestExpired: [
     'Request expired. Review this action again.',
     '요청이 만료되었습니다. 이 작업을 다시 검토하세요.',
@@ -526,7 +540,6 @@ export const hardwareMessages = {
     '{device}로 서명할 수 없습니다',
     '無法使用 {device} 簽署'
   ],
-  notCompleted: ['Transaction not completed', '거래 미완료', '交易未完成'],
   checkActivity: [
     'Check Activity before trying again.',
     '다시 시도하기 전에 활동 내역을 확인하세요.',
@@ -610,7 +623,6 @@ export const hardwareMessages = {
     '已儲存簽署完成的交易。網路恢復後，Noir Wallet 會重新嘗試廣播。'
   ],
   signingIncomplete: ['Signing not completed', '서명 미완료', '簽署未完成'],
-  signatureRejected: ['Signature rejected', '서명 거절됨', '簽章遭拒'],
   bitcoinFailed: [
     'The signed Bitcoin transaction could not be completed.',
     '서명된 Bitcoin 거래를 완료하지 못했습니다.',

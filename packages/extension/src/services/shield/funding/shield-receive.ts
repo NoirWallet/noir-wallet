@@ -3,13 +3,12 @@ import {
   type ExternalShieldDepositError
 } from './external-deposit'
 import type { Translator } from '@/i18n/translator'
-import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
-import { classifyError, NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
+import { isNoSwapRouteError } from '@/lib/errors'
 import {
   ConfidentialFundingApiError,
   isRecord
 } from '@/services/clients/near-intents/confidential/http'
-import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 
 const NO_ROUTE = 'RECEIVE_NO_ROUTE'
 const INVALID_QUOTE = 'RECEIVE_INVALID_QUOTE'
@@ -29,19 +28,25 @@ export function shieldDepositErrorMessage(error: ExternalShieldDepositError, req
   }
   if (cause.status === null || cause.status >= 500 || [401, 403, 408, 429].includes(cause.status))
     return UNAVAILABLE
-  const failure = classifyError(cause)
-  return !failure.retryable && failure.userMessage === NO_SWAP_ROUTE_NOTICE ? NO_ROUTE : UNAVAILABLE
+  return isNoSwapRouteError(cause) ? NO_ROUTE : UNAVAILABLE
+}
+
+export function isShieldReceiveRouteUnavailable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'depositStage' in error &&
+    error.depositStage === 'quote' &&
+    error.message === NO_ROUTE
+  )
 }
 
 export function shieldReceiveFailureMessage(error: unknown, t: Translator): string {
   const signing = signingFailureMessage(error)
-  if (signing) return signing
+  if (signing) return presentSigningTimeout(signing, t)
   if (error instanceof Error && 'depositStage' in error && error.depositStage === 'quote') {
-    if (error.message === NO_ROUTE) return t('portfolio.receiveRouteUnavailable')
+    if (isShieldReceiveRouteUnavailable(error)) return t('portfolio.receiveRouteUnavailable')
     if (error.message === INVALID_QUOTE) return t('portfolio.receiveVerificationFailed')
     return t('portfolio.receiveAddressFailed')
   }
-  const message = externalShieldDepositFailureMessage(error)
-  const shortage = readNearBalanceShortage(message)
-  return shortage ? t('swap.notEnoughNear', shortage) : message
+  return externalShieldDepositFailureMessage(error, t)
 }

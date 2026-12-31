@@ -169,7 +169,7 @@ function useEstimateForTier(
         if (current !== sequence.current) return 'discarded'
         const failure = sourceAddress
           ? getNu8SendQuoteFailure(error, false, t)
-          : classifyError(error)
+          : classifyError(error, undefined, t, t('send.feeUnavailable'))
         const syncRequired = isZcashSendSyncRequired(error)
         const insufficientBalance =
           'amountError' in failure ? failure.amountError : !!failure.balanceAsset

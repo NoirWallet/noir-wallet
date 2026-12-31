@@ -243,7 +243,7 @@ export function useActions(
       )
       applyConfidentialPlan(plan)
     } catch {
-      toast.error('Could not resume the transfer. Check its status before trying again.')
+      toast.error(t('activity.resumeFailed'))
     } finally {
       setResumingConfidentialFunding(false)
     }

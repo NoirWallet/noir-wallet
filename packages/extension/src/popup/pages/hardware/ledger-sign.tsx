@@ -39,7 +39,8 @@ import {
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/evm-review-metadata'
-import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import { hardwareErrorNotice } from '@/services/hardware/signing-error'
+import { presentError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -64,12 +65,13 @@ export function LedgerSign() {
     'loading' | 'review' | 'device' | 'signing' | 'success' | 'error'
   >('loading')
   const [error, setError] = useState<string | { key: MessageKey }>('')
-  const deviceBusy = error === LEDGER_DEVICE_BUSY_MESSAGE
-  const errorText = deviceBusy
-    ? t('hardware.ledgerBusy')
-    : typeof error === 'string'
-      ? error
-      : t(error.key)
+  const deviceBusy = typeof error !== 'string' && error.key === 'hardware.ledgerBusy'
+  const errorText = typeof error === 'string' ? error : t(error.key)
+  const signingError = (cause: unknown, fallback: MessageKey = 'hardware.ledgerSignFailed') => {
+    const notice = hardwareErrorNotice(cause)
+    if (!notice) return presentError(cause, t, t(fallback))
+    return notice.values ? t(notice.messageKey, notice.values) : { key: notice.messageKey }
+  }
   const [interaction, setInteraction] = useState<MessageKey>('hardware.openLedgerApp')
   const [swapApprovalId, setSwapApprovalId] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -105,7 +107,7 @@ export function LedgerSign() {
         if (!disposed) {
           const diagnostic = formatHardwareSigningError(cause)
           logger.error(`[Hardware signing] Ledger request loading failed: ${diagnostic}`)
-          setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+          setError(signingError(cause, 'hardware.loadRequestFailed'))
           setStep('error')
         }
       })
@@ -246,11 +248,11 @@ export function LedgerSign() {
         return
       }
       if (view.purpose && stage === 'device signing' && Date.now() < view.expiresAt) {
-        setError(ledgerUserErrorMessage(cause) ?? { key: 'hardware.ledgerSignFailed' })
+        setError(signingError(cause))
         setStep('device')
         return
       }
-      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+      setError(signingError(cause))
       setStep('error')
     } finally {
       signing.current = false

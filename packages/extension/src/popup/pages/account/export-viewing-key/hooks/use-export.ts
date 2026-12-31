@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
@@ -79,7 +80,7 @@ export function useExport(walletId: string, accountId: string, network: Network)
       if (canUseExport()) setViewingKey(result)
     } catch (reason) {
       if (canUseExport()) {
-        setError(reason instanceof Error ? reason.message : t('account.viewingKeyFailed'))
+        setError(presentError(reason, t, t('account.viewingKeyFailed')))
       }
     } finally {
       exportInFlight.current = false

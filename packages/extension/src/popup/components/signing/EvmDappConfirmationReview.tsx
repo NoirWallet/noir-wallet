@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
+import { InvalidApprovalReview } from '@/services/dapp/dapp-approval-request'
 import { cn } from '@/lib/utils'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
@@ -245,7 +247,11 @@ function SpendingCapEditor({
       await onEditSpendingCap(amountRaw)
       setOpen(false)
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : t('dapp.capUpdateFailed'))
+      setError(
+        cause instanceof InvalidApprovalReview
+          ? t('dapp.invalidCapReview')
+          : presentError(cause, t, t('dapp.capUpdateFailed'))
+      )
     } finally {
       setSaving(false)
     }
@@ -254,8 +260,8 @@ function SpendingCapEditor({
   const save = () => {
     try {
       void commit(parseSpendingCapInput(draft, confirmation.token.decimals))
-    } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : t('dapp.enterCap'))
+    } catch {
+      setError(t('dapp.enterCap'))
     }
   }
 

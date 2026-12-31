@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import {
+  InvalidApprovalReview,
   requireBonsaiApprovalReview,
   requirePendingApproval
 } from '@/services/dapp/dapp-approval-request'
@@ -68,8 +69,10 @@ export function useDecision(
       input.setIsLoading(true)
       try {
         await rejectPendingApproval(input.requestId)
-      } catch (err) {
-        console.error('Failed to send rejection:', err)
+      } catch {
+        input.setError({ key: 'dapp.rejectionFailed' })
+        input.setIsLoading(false)
+        return false
       }
       finishExtensionPrompt()
       return false
@@ -145,11 +148,12 @@ export function useDecision(
       unsubscribeResult.current = null
       if (input.action === 'exportViewingKey') {
         input.setError({ key: 'dapp.shareKeyFailed' })
+      } else if (err instanceof InvalidApprovalReview) {
+        input.setError({ key: 'dapp.invalidFeeReview' })
       } else if (fees.hasShieldDepositFee) {
-        toast.error(classifyError(err).userMessage)
+        toast.error(presentError(err, t, t('dapp.decisionFailed')))
       } else {
-        console.error('Failed to send decision:', err)
-        const message = classifyError(err).userMessage
+        const message = presentError(err, t, t('dapp.decisionFailed'))
         if (options?.onFailure) options.onFailure(message)
         else input.setError(message)
       }

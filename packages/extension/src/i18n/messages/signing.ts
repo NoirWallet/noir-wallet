@@ -1,6 +1,11 @@
 import type { MessageCatalog } from '../translator'
 
 export const signingMessages = {
+  rejected: [
+    'You rejected the signature. Review this action again.',
+    '서명을 거절했습니다. 이 작업을 다시 검토하세요.',
+    '您已拒絕簽署。請重新檢閱此操作。'
+  ],
   ledgerConfirmationTimedOut: [
     'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.',
     'Ledger 확인 시간이 초과되었습니다. Ledger에서 요청을 완료하거나 거부한 뒤 이 작업을 다시 검토하세요.',

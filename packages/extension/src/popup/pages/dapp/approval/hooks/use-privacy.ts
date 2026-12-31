@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
+import { InvalidApprovalReview } from '@/services/dapp/dapp-approval-request'
 import { parseEvmPrivateTransferApproval } from '@/services/dapp/dapp-approval-summary'
 import type { ApprovalRequestState } from './use-request'
 
@@ -56,13 +58,20 @@ export function usePrivacy(
       setPrivacyRetryEnabled(null)
     } catch (cause) {
       setPrivacyRetryEnabled(enabled)
-      setPrivacyUpdateError(cause instanceof Error ? cause.message : t('dapp.updateRouteFailed'))
+      setPrivacyUpdateError(
+        cause instanceof InvalidApprovalReview
+          ? t('dapp.invalidTransferReview')
+          : presentError(cause, t, t('dapp.updateRouteFailed'))
+      )
     } finally {
       input.setIsLoading(false)
     }
   }
 
   return {
+    privacyError: input.data.privacyError
+      ? presentError(input.data.privacyError, t, t('dapp.updateRouteFailed'))
+      : null,
     privacyUpdateError,
     privacyRetryEnabled,
     privacyNow,

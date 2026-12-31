@@ -25,14 +25,14 @@ import {
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
 } from '@/services/clients/crosschain-dex/protocol'
 import {
-  getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   isSwapRouteUnavailable,
   presentNearBalanceShortage,
   readNearBalanceShortage,
-  NO_SWAP_ROUTE_NOTICE
+  getSwapQuoteIssue,
+  type SwapQuoteIssue
 } from '@/services/swap/swap-quote-error-message'
-import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -450,7 +450,11 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       : accountLoading || loadingShieldBalances
         ? 'checking'
         : 'required'
-  const [shieldError, setShieldError] = useState<string | null>(null)
+  const [shieldIssue, setShieldError] = useState<
+    string | SwapQuoteIssue | { reason: 'review-expired'; message: string } | null
+  >(null)
+  const shieldError = typeof shieldIssue === 'string' ? shieldIssue : (shieldIssue?.message ?? null)
+  const shieldReason = typeof shieldIssue === 'string' ? null : shieldIssue?.reason
   const [preparingShield, setPreparingShield] = useState(false)
   const [confirmingShield, setConfirmingShield] = useState(false)
   const confirmingShieldRef = useRef(false)
@@ -1746,9 +1750,9 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     quoteMinimumError ??
     viewerQuoteError ??
     (depositSelected && depositEstimate.error
-      ? getSwapQuoteFailureMessage(depositEstimate.errorMessage)
+      ? getSwapQuoteIssue(depositEstimate.errorMessage, t).message
       : null) ??
-    (transferUnavailable ? getSwapQuoteFailureMessage(selectedEstimate.errorMessage) : null)
+    (transferUnavailable ? getSwapQuoteIssue(selectedEstimate.errorMessage, t).message : null)
   useEffect(() => {
     if (clusterUnavailable || userPickedMethod.current || method === 'cluster') return
     setMethod('cluster')
@@ -2069,7 +2073,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
           return
         void confidentialFundingClient.cancel(activeShieldReview.planId).catch(() => {})
         setPreparedShield(null)
-        setShieldError(t('swap.shieldReviewExpired'))
+        setShieldError({ reason: 'review-expired', message: t('swap.shieldReviewExpired') })
       },
       Math.max(0, activeShieldReview.expiresAt - Date.now())
     )
@@ -2079,7 +2083,9 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     if (maximumShield || !activeShieldReview || confirmingShield || confirmUncertain) return
     const showExpired = () => {
       if (confirmingShieldRef.current) return
-      setShieldError(current => current ?? t('swap.shieldReviewExpired'))
+      setShieldError(
+        current => current ?? { reason: 'review-expired', message: t('swap.shieldReviewExpired') }
+      )
     }
     const remaining = activeShieldReview.expiresAt - Date.now()
     if (remaining <= 0) {
@@ -2177,12 +2183,12 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
           setHardwareReviewNeedsAuthorization(true)
           return false
         }
-        const userMessage = getSwapQuoteFailureMessage(error, {
+        const issue = getSwapQuoteIssue(error, t, {
           source: selected.asset.metadata.symbol,
           fee: nativeFeeAsset?.metadata.symbol
         })
-        setShieldError(userMessage)
-        if (replacingReview) throw new Error(userMessage)
+        setShieldError(issue)
+        if (replacingReview) throw new Error(issue.message)
       }
       return false
     } finally {
@@ -2300,7 +2306,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     } catch (error) {
       if (scopeStillCurrent())
         setShieldError(
-          getSwapQuoteFailureMessage(error, {
+          getSwapQuoteIssue(error, t, {
             source: selected?.asset.metadata.symbol,
             fee: nativeFeeAsset?.metadata.symbol
           })
@@ -2326,7 +2332,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     )
       return
     if (!confirmUncertain && pending.expiresAt <= Date.now()) {
-      setShieldError(t('swap.shieldReviewExpired'))
+      setShieldError({ reason: 'review-expired', message: t('swap.shieldReviewExpired') })
       return
     }
     if (!confirmUncertain && !areEvmFeeSelectionsEqual(displayFeeSelection, evmMoveFee)) {
@@ -2362,8 +2368,8 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         result.kind === 'checked'
           ? t('swap.reviewAgain')
           : pending.expiresAt <= Date.now()
-            ? t('swap.shieldReviewExpired')
-            : (signingFailureMessage(result.cause) ?? getSwapQuoteFailureMessage(result.cause))
+            ? { reason: 'review-expired', message: t('swap.shieldReviewExpired') }
+            : (signingFailureMessage(result.cause) ?? getSwapQuoteIssue(result.cause, t))
       )
     }
     try {
@@ -2384,7 +2390,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                   setPreparedShield(current =>
                     current?.review.planId === pending.planId ? null : current
                   ),
-                describeError: cause => getSwapQuoteFailureMessage(cause),
+                describeError: cause => getSwapQuoteIssue(cause, t).message,
                 expiresAt: pending.expiresAt,
                 continuation: {
                   kind: 'confidential',
@@ -2469,9 +2475,9 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         updateFeeRefresh({ ...refresh, cancelled: true })
       }
     } catch (error) {
-      const message = getSwapQuoteFailureMessage(error)
-      if (scopeStillCurrent()) setShieldError(message)
-      throw new Error(message)
+      const issue = getSwapQuoteIssue(error, t)
+      if (scopeStillCurrent()) setShieldError(issue)
+      throw new Error(issue.message)
     } finally {
       if (scopeStillCurrent()) setCancellingShield(false)
     }
@@ -2522,7 +2528,8 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     )
   }
 
-  const shieldNotice = getSwapQuoteNotice(shieldError, t)
+  const shieldNotice =
+    getSwapQuoteNotice(shieldError, t) ?? (shieldReason === 'no-route' ? shieldError : null)
   const transferNotice = getSwapQuoteNotice(transferError, t)
   if (activeShieldReview && selected && draftScope === scopeKey) {
     const shieldReviewView: ConfidentialFundingReview = activeShieldReview
@@ -2757,7 +2764,10 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
             ) : shieldError ? (
               <TransactionNotice
                 className="mt-3"
-                message={presentNearBalanceShortage(shieldNotice ?? shieldError, t)}
+                message={presentNearBalanceShortage(
+                  shieldNotice ?? presentSigningTimeout(shieldError, t),
+                  t
+                )}
                 tone={
                   readNearBalanceShortage(shieldNotice ?? shieldError)
                     ? 'warning'
@@ -2771,10 +2781,10 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                 onRetry={
                   feeRefresh
                     ? () => void changeShieldFee(feeRefresh.selection).catch(() => {})
-                    : shieldError === t('swap.shieldReviewExpired') ||
+                    : shieldReason === 'review-expired' ||
                         (!confirmUncertain && shieldReviewView.expiresAt <= Date.now())
                       ? () => void retryExpiredShieldReview()
-                      : shieldError === NO_SWAP_ROUTE_NOTICE
+                      : shieldReason === 'no-route'
                         ? undefined
                         : () => void confirmShield()
                 }
@@ -3201,7 +3211,10 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
               <NearAccessKeyUnavailableNotice message={shieldError} />
             ) : shieldError && !activeShieldReview ? (
               <TransactionNotice
-                message={presentNearBalanceShortage(shieldNotice ?? shieldError, t)}
+                message={presentNearBalanceShortage(
+                  shieldNotice ?? presentSigningTimeout(shieldError, t),
+                  t
+                )}
                 tone={
                   readNearBalanceShortage(shieldNotice ?? shieldError)
                     ? 'warning'

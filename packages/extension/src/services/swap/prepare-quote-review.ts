@@ -25,7 +25,8 @@ import {
 import { assertSwapReviewMatchesRequest } from './swap-network-fee'
 import { matchesFeeSource, type SwapFeePreview } from './swap-fee-workflow'
 import type { buildLiveSwapQuoteRequest } from './swap-page-model'
-import { SWAP_PROVIDER_UNAVAILABLE } from './swap-quote-error-message'
+import { SwapQuoteError, presentBlockedSwapReview } from './swap-quote-error-message'
+import type { Translator } from '@/i18n/translator'
 
 type WalletInput = Parameters<typeof prepareWalletReview>[0]
 type BindingInput = Parameters<typeof createRheaSwapBinding>[0]
@@ -37,6 +38,7 @@ type ReviewPolicy =
     }
   | {
       kind: 'swap'
+      t?: Translator
       finalized?: { quote: RheaSwapQuoteView; review: RheaSwapReviewView }
       formFee: { review: RheaSwapReviewView | null; preview: SwapFeePreview | null }
       selectedProvider: () => string | null
@@ -222,7 +224,7 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
       const provider = !recovery && isCurrent() && swap?.selectedProvider()
       if (provider) {
         quote = await resolveSwapProviderQuote(quote, provider)
-        if (!quote) throw new Error(SWAP_PROVIDER_UNAVAILABLE)
+        if (!quote) throw new SwapQuoteError('provider-unavailable')
       }
       unclaimedHandle = quote.quoteHandle
     }
@@ -265,7 +267,14 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
         wallet.pendingApproval = estimate.afterApproval
       } else {
         if (recovery) throw new Error(action.notice)
-        preparationError = action.notice
+        preparationError =
+          policy.kind === 'swap' && input.source
+            ? presentBlockedSwapReview(
+                action.reason,
+                input.source.networkFeeAsset.metadata.symbol,
+                policy.t
+              )
+            : action.notice
       }
     }
     if (!isCurrent()) return false

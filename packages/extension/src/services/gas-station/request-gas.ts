@@ -1,18 +1,28 @@
-import { english, type Translator } from '@/i18n/translator'
+import { english } from '@/i18n/translator'
 import { NoirApiError } from '@/services/api/noir-api-client'
+import { readBusinessMessage } from '@/services/api/business-message'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 import type { CreateGasRequest, GasRequest, GasStationApi } from './api/endpoints'
-import { GasStationBindingError } from './binding-error'
+import { gasStationFailure } from './errors'
 import { isGasRequestTerminal } from './history-status'
-import { localizeGasStationMessage } from './localize'
 
 export function gasRequestPollDelay(startedAt: number, now = Date.now()): number {
   return now - startedAt > 180_000 ? 15_000 : 2_500
 }
 
 export class GasRequestStopped extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(
+    readonly status: string,
+    readonly userMessage?: string
+  ) {
+    super(
+      userMessage ??
+        english(
+          status === 'RELEASED'
+            ? 'gasStation.gasRequestReleased'
+            : 'gasStation.gasRequestIncomplete'
+        )
+    )
     this.name = 'GasRequestStopped'
   }
 }
@@ -51,11 +61,8 @@ export async function waitForGasSettlement(input: {
   input.signal?.throwIfAborted()
   if (status !== 'SETTLED') {
     throw new GasRequestStopped(
-      (status === 'REJECTED' || status === 'FAILED') && failure
-        ? failure
-        : status === 'RELEASED'
-          ? 'The gas request was not completed and the reserved balance was released.'
-          : 'The gas request was not completed.'
+      status,
+      status === 'REJECTED' || status === 'FAILED' ? readBusinessMessage(failure) : undefined
     )
   }
   return 'settled'
@@ -72,27 +79,28 @@ export async function requestGas(input: {
   await waitForGasSettlement({ ...input, request, failOnReadError: true })
 }
 
-export function gasStationErrorMessage(cause: unknown, t: Translator = english): string {
-  if (cause instanceof GasRequestStopped || cause instanceof GasStationBindingError)
-    return localizeGasStationMessage(cause.message, t)
-  if (cause instanceof NoirApiError) {
-    switch (cause.code) {
-      case 600002:
-      case 600005:
-        return t('gasStation.gasRequestSignatureInvalid')
-      case 600006:
-        return t('gasStation.gasRequestSignatureExpired')
-      case 600003:
-        return t('gasStation.gasAmountOutOfRange')
-      case 600004:
-        return t('gasStation.balanceUnavailableDeposit')
-      case 600008:
-        return t('gasStation.gasPriceUnavailable')
-      case 2004:
-        return t('gasStation.newAttemptRequired')
-      default:
-        return t('gasStation.gasRequestFailed')
-    }
+export function gasRequestFailure(cause: unknown): string {
+  if (cause instanceof GasRequestStopped) {
+    if (cause.status === 'RELEASED') return 'gasStation.gasRequestReleased'
+    return cause.userMessage ?? 'gasStation.gasRequestIncomplete'
   }
-  return t('gasStation.gasRequestFailed')
+  if (!(cause instanceof NoirApiError))
+    return gasStationFailure(cause) ?? 'gasStation.gasRequestIncomplete'
+  switch (cause.code) {
+    case 600002:
+    case 600005:
+      return 'gasStation.gasRequestSignatureInvalid'
+    case 600006:
+      return 'gasStation.gasRequestSignatureExpired'
+    case 600003:
+      return cause.userMessage ?? 'gasStation.gasAmountOutOfRange'
+    case 600004:
+      return cause.userMessage ?? 'gasStation.balanceUnavailableDeposit'
+    case 600008:
+      return cause.userMessage ?? 'gasStation.gasPriceUnavailable'
+    case 2004:
+      return 'gasStation.newAttemptRequired'
+    default:
+      return cause.userMessage ?? 'gasStation.gasRequestFailed'
+  }
 }

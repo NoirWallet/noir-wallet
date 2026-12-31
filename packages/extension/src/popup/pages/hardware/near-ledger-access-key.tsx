@@ -6,10 +6,9 @@ import {
 import { readNearChainPublicKey } from '@/core/chains/near/access-keys'
 import { discoverLedger } from '@/lib/ledger/device'
 import { exportLedgerNearAccount, exportLedgerNearAccounts } from '@/lib/ledger/near'
-import {
-  formatHardwareSigningError,
-  isHardwareDeviceSelectionCancelled
-} from '@/lib/hardware-signing-error'
+import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error'
+import { hardwareErrorNotice } from '@/services/hardware/signing-error'
+import type { MessageKey } from '@/i18n/translator'
 import {
   NEAR_LEDGER_KEY_SESSION_TTL_MS,
   clearNearLedgerKeyRequest,
@@ -120,15 +119,13 @@ export function NearLedgerAccessKey() {
     }
   }
 
-  const fail = async (message: string) => {
-    const secret = requestRef.current?.password ?? ''
-    const safe = nearLedgerKeyErrorMessage(message, secret)
+  const fail = async (key: MessageKey) => {
     if (mounted.current) {
-      setError(safe)
+      setError(t(key, { app: 'NEAR' }))
       setPhase('error')
     }
     try {
-      await publish({ status: 'error', message: safe })
+      await publish({ status: 'error', message: key })
     } catch {
       requestRef.current = null
     }
@@ -168,7 +165,7 @@ export function NearLedgerAccessKey() {
         })
         if (!started.ok) {
           if (started.messageKey !== 'keyAlreadyAdded') {
-            await fail(t(`nearAccessKey.${started.messageKey}`))
+            await fail(`nearAccessKey.${started.messageKey}`)
             return
           }
           const imported = await requestNearAccessKeyImportHardware({
@@ -180,7 +177,7 @@ export function NearLedgerAccessKey() {
           if (!imported.ok) {
             const messageKey =
               imported.messageKey === 'keyNotForAccount' ? 'keyAlreadyAdded' : imported.messageKey
-            await fail(t(`nearAccessKey.${messageKey}`))
+            await fail(`nearAccessKey.${messageKey}`)
             return
           }
           await publish({ status: 'done' })
@@ -200,7 +197,7 @@ export function NearLedgerAccessKey() {
         })
         if (!polled.ok) {
           if (polled.status === 'stopped' || controller.signal.aborted) return
-          await fail(t(`nearAccessKey.${polled.messageKey}`))
+          await fail(`nearAccessKey.${polled.messageKey}`)
           return
         }
       } else {
@@ -213,7 +210,7 @@ export function NearLedgerAccessKey() {
           request.absentPublicKeys.some(key => samePublicKey(key, item.publicKey))
         )
         if (!match) {
-          await fail(t('nearAccessKey.keyNotForAccount'))
+          await fail('nearAccessKey.keyNotForAccount')
           return
         }
         const confirmed = await exportLedgerNearAccount(match.path, {
@@ -228,7 +225,7 @@ export function NearLedgerAccessKey() {
           password: request.password
         })
         if (!imported.ok) {
-          await fail(t(`nearAccessKey.${imported.messageKey}`))
+          await fail(`nearAccessKey.${imported.messageKey}`)
           return
         }
       }
@@ -242,7 +239,7 @@ export function NearLedgerAccessKey() {
         setError('')
         return
       }
-      await fail(formatHardwareSigningError(cause))
+      await fail(hardwareErrorNotice(cause)?.messageKey ?? 'nearAccessKey.signingFailed')
     } finally {
       connecting.current = false
       if (abortRef.current === controller) abortRef.current = null

@@ -34,10 +34,7 @@ test('chain=near selects the visible NEAR network and otherwise keeps the first 
 })
 
 test('a rejected Near password check uses the existing password error', () => {
-  assert.equal(
-    privateKeyManageErrorMessage('incorrectPassword'),
-    'Incorrect password. Please try again.'
-  )
+  assert.equal(privateKeyManageErrorMessage('incorrectPassword'), 'Incorrect password')
   assert.equal(privateKeyManageErrorMessage('requestFailed'), 'Could not complete this request')
   assert.equal(
     privateKeyManageErrorMessage('peaReadOnly'),

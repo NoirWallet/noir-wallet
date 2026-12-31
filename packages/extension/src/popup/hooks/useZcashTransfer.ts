@@ -19,14 +19,13 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-quote-error-message'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { signWalletPczt, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { toast } from '@/store/toast-store'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { useActiveZcashBalance, useZcashFundingOptions } from './usePortfolioSnapshot'
@@ -423,6 +422,7 @@ export function useZcashTransfer({
     beginReview: beginMoveReview,
     acceptReview: acceptMoveReview,
     error: moveQuoteError,
+    reason: moveQuoteReason,
     ready: moveQuoteReady,
     reviewReady: moveReviewReady,
     loading: moveQuoteLoading,
@@ -490,6 +490,7 @@ export function useZcashTransfer({
   const {
     preview: privateRoute,
     error: privateQuoteError,
+    reason: privateQuoteReason,
     ready: privatePreviewReady,
     key: previewKey,
     retry: retryPrivatePreview
@@ -748,7 +749,7 @@ export function useZcashTransfer({
             isNu8 || sendPrivately || !feeReady ? null : feeAdjustedAvailable
           )
   const amountErrorCopy =
-    (coverDebitExceedsBalance ? t('swap.insufficientAsset', { symbol: 'ZEC' }) : undefined) ??
+    (coverDebitExceedsBalance ? t('errors.asset', { symbol: 'ZEC' }) : undefined) ??
     (isNu8 && isAmountDraft(amountDraft) && amountDraft !== amount
       ? t('send.maxDecimals', { count: ZEC_DECIMALS })
       : undefined) ??
@@ -1119,7 +1120,7 @@ export function useZcashTransfer({
               state: resultNavigationState
             })
           } catch (cause) {
-            toast.error(t('send.signingFailed'), classifyError(cause).userMessage)
+            toast.error(t('send.signingFailed'), presentError(cause, t))
           } finally {
             setIsHardwareSigning(false)
           }
@@ -1162,7 +1163,7 @@ export function useZcashTransfer({
             toast.error(t('send.hardwareTimeout'), t('send.formRestored'))
           }
         } catch (cause) {
-          toast.error(t('send.signingFailed'), classifyError(cause).userMessage)
+          toast.error(t('send.signingFailed'), presentError(cause, t))
         } finally {
           setIsHardwareSigning(false)
         }
@@ -1250,7 +1251,7 @@ export function useZcashTransfer({
         return
       toast.error(
         actionLabel === 'Send' ? t('send.sendZecFailed') : t(`send.start${actionLabel}Failed`),
-        classifyError(cause).userMessage
+        presentError(cause, t)
       )
     } finally {
       if (!handedOffMoveQuote) moveQuoteSubmitting.current = null
@@ -1316,8 +1317,7 @@ export function useZcashTransfer({
     loadingByTier: displayedFeeLoadingByTier,
     loading: displayedFeeLoading
   }
-  const privatePreviewNotice = getSwapQuoteNotice(privatePreviewError, t)
-  const moveQuoteNotice = getSwapQuoteNotice(moveQuoteError, t)
+  const moveRetry = moveQuoteReason === 'no-route' ? undefined : retryMoveQuote
   const keyNotice = useNearAccessKeyUnavailableNotice(
     sendPrivately ? privatePreviewError : isConfidentialMove ? moveQuoteError : null
   )
@@ -1331,11 +1331,11 @@ export function useZcashTransfer({
         : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
           ? keyNotice
             ? keyNotice
-            : !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
+            : !moveQuoteLoading && (moveQuoteError || moveQuote)
               ? {
-                  message: moveQuoteNotice ?? moveQuoteError ?? t('swap.quoteExpired'),
-                  tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
-                  onRetry: moveQuoteError === NO_SWAP_ROUTE_NOTICE ? undefined : retryMoveQuote
+                  message: moveQuoteError ?? t('swap.quoteExpired'),
+                  tone: moveQuoteReason !== 'other' ? ('muted' as const) : undefined,
+                  onRetry: moveRetry
                 }
               : null
           : hasAmountError
@@ -1478,7 +1478,7 @@ export function useZcashTransfer({
         }
       : null,
     depositErrors: [
-      moveQuoteError ? { message: moveQuoteError, onRetry: retryMoveQuote } : null,
+      moveQuoteError ? { message: moveQuoteError, onRetry: moveRetry } : null,
       moveUnavailable
         ? {
             message: moveUnavailableReason
@@ -1557,10 +1557,12 @@ export function useZcashTransfer({
           ? keyNotice
           : sendPrivately && privatePreviewError
             ? {
-                message: privatePreviewNotice ?? privatePreviewError,
-                tone: privatePreviewNotice ? ('muted' as const) : undefined,
-                onRetry:
-                  privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+                message: privatePreviewError,
+                tone:
+                  privateQuoteReason && privateQuoteReason !== 'other'
+                    ? ('muted' as const)
+                    : undefined,
+                onRetry: privateQuoteReason === 'no-route' ? undefined : retryPrivatePreview
               }
             : null
     },

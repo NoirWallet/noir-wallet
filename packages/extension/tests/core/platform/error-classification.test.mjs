@@ -94,7 +94,7 @@ test.describe('Error classification', () => {
       })
     }
     expect(classifyError(new Error('pre-swap 1Click upstream error'))).toMatchObject({
-      userMessage: 'Try again in a moment.',
+      userMessage: 'Could not reach the quote provider.',
       retryable: true
     })
   })
@@ -110,7 +110,7 @@ test.describe('Error classification', () => {
       expect(error.message).toBe(`HTTP ${status}: Request failed`)
       expect(isRpcEndpointError(error)).toBe(true)
       expect(classifyError(error)).toEqual({
-        userMessage: 'Try again in a moment.',
+        userMessage: 'Could not reach the network.',
         technicalMessage: error.message,
         retryable: true
       })

@@ -86,8 +86,11 @@ export function useFees(
     estimate: usesFeeTiers ? estimate : undefined,
     enabled: usesFeeTiers && input.walletReady && hasEnoughShieldingBalance
   })
-  const retryFee = usesFeeTiers && feeEstimate.error
-  const preparationError = retryFee && !feeEstimate.retryable ? feeEstimate.errorMessage : null
+  const feeFailed = usesFeeTiers && hasEnoughShieldingBalance && feeEstimate.error
+  const retryFee = feeFailed && feeEstimate.retryable
+  const preparationError = feeFailed
+    ? (feeEstimate.errorMessage ?? t('dapp.feeEstimateFailed'))
+    : null
   const tieredFeeReady =
     !!feeEstimate.feeQuote &&
     feeEstimate.feeQuote.expiresAt > Date.now() &&

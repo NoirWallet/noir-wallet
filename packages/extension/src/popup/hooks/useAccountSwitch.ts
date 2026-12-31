@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isWalletLockedError } from '@/lib/errors'
+import { isWalletLockedError, presentError } from '@/lib/errors'
 import type { SwitcherAccount } from '@/services/account/account-list-model'
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { useNavigate } from '../provider/Router'
@@ -62,7 +62,7 @@ export function useAccountSwitch() {
         } else {
           void alert({
             title: t('account.switchFailed'),
-            message: error instanceof Error ? error.message : t('send.tryAgain')
+            message: presentError(error, t, '')
           })
         }
       }

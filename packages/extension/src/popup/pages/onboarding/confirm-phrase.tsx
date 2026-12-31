@@ -66,7 +66,7 @@ export function ConfirmPhrase() {
       navigate(NEAR_NAMED_ACCOUNT_PATH)
       return
     }
-    const destination = await createOnboardingWallet(flowMode)
+    const destination = await createOnboardingWallet(flowMode, t)
     if (destination) replace(destination)
   }
 

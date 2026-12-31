@@ -9,8 +9,7 @@ import {
   submitLedgerIncognitoResponse,
   type LedgerIncognitoView
 } from '@/services/hardware/ledger-incognito-client'
-import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
-import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error'
+import { presentHardwareError } from '@/services/hardware/signing-error'
 import { PageHeader } from '../../components/common/PageHeader'
 import { HardwareWalletLogo } from '../../components/hardware/HardwareWalletLogo'
 import { Button } from '../../components/ui/button'
@@ -65,7 +64,11 @@ export function LedgerIncognito() {
         if (disposed) return
         const message = cause instanceof Error ? cause.message : ''
         setFailure(
-          /expired/i.test(message) ? 'hardware.requestExpired' : 'hardware.requestCancelled'
+          /expired/i.test(message)
+            ? 'hardware.requestExpired'
+            : /cancelled/i.test(message)
+              ? 'hardware.requestCancelled'
+              : 'hardware.loadRequestFailed'
         )
       })
     const onMessage = (message: { type?: string; requestId?: string }) => {
@@ -138,11 +141,7 @@ export function LedgerIncognito() {
       if (signal.aborted || submitted.current) return
       device.current = undefined
       setInteraction(undefined)
-      if (isHardwareDeviceSelectionCancelled(cause)) {
-        setError(t('hardware.ledgerAccountUnavailable'))
-        return
-      }
-      setError(ledgerUserErrorMessage(cause) ?? t('hardware.ledgerAccountUnavailable'))
+      setError(presentHardwareError(cause, t, 'hardware.ledgerAccountUnavailable'))
     }
   }
 

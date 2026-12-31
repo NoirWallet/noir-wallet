@@ -1,3 +1,4 @@
+import { GasStationError } from './errors'
 import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
@@ -35,7 +36,6 @@ import {
 } from './deposit-quote'
 import type { DepositEstimate } from '@/core/zcash/fee-policy'
 import {
-  INSUFFICIENT_NATIVE_DEPOSIT_FEE,
   estimateGasStationNativeDepositMaximum,
   estimateGasStationZcashDepositMaximum,
   type GasStationZcashDepositMaximum
@@ -152,7 +152,7 @@ function validate(input: DepositSendRequest): {
     source.chain.chain.id !== source.asset.asset.chainId ||
     !/^[1-9]\d{0,77}$/.test(input.amountRaw)
   )
-    throw new Error('Gas Station deposit account or source has changed')
+    throw new GasStationError('gasStation.depositAccountChanged')
   // Quote matching already ignores freshness so a stale snapshot can still be reviewed.
   const pair = resolveGasStationDepositPair({
     assetId: input.assetId,
@@ -178,7 +178,7 @@ function validate(input: DepositSendRequest): {
     BigInt(input.amountRaw) > BigInt(source.asset.balance.availableRaw) ||
     !quote
   )
-    throw new Error('Gas Station deposit quote is invalid or expired')
+    throw new GasStationError('gasStation.depositQuoteInvalid')
   return { pair, quote }
 }
 
@@ -219,8 +219,7 @@ function validateZcash(input: DepositSendRequest): {
   source: GasStationZcashDepositSource
 } {
   const { context, source } = input
-  if (source.family !== 'zcash')
-    throw new Error('Gas Station deposit account or source has changed')
+  if (source.family !== 'zcash') throw new GasStationError('gasStation.depositAccountChanged')
   if (
     context.network !== 'mainnet' ||
     !context.walletId ||
@@ -238,7 +237,7 @@ function validateZcash(input: DepositSendRequest): {
     !/^\d+$/.test(source.availableRaw) ||
     BigInt(input.amountRaw) > BigInt(source.availableRaw)
   )
-    throw new Error('Gas Station deposit account or source has changed')
+    throw new GasStationError('gasStation.depositAccountChanged')
   // Zcash sync can mark the portfolio stale after a successful quote; spend the reviewed source.
   const pair = resolveGasStationDepositPair({
     assetId: input.assetId,
@@ -259,7 +258,7 @@ function validateZcash(input: DepositSendRequest): {
     held[0].metadata.decimals !== source.asset.metadata.decimals ||
     !quote
   )
-    throw new Error('Gas Station deposit quote is invalid or expired')
+    throw new GasStationError('gasStation.depositQuoteInvalid')
   return { pair, quote, source }
 }
 
@@ -271,7 +270,7 @@ function validatePrepared(send: PreparedMultichainDepositSend): void {
     current.pair.recipient !== recipient ||
     send.request.source !== prepared.source
   )
-    throw new Error('Gas Station deposit request has changed')
+    throw new GasStationError('gasStation.depositRequestChanged')
   const intent = prepared.review.graph.root.intent
   const binding = intent?.protocol
   const expiresAt = Date.parse(quote.deadline)
@@ -291,7 +290,7 @@ function validatePrepared(send: PreparedMultichainDepositSend): void {
     Math.min(expiresAt, prepared.review.review.expiresAt) <= Date.now() ||
     !!quote.depositMemo
   )
-    throw new Error('Gas Station deposit review no longer matches the quote or account')
+    throw new GasStationError('gasStation.depositReviewMismatch')
 }
 
 function paymentFromEstimate(
@@ -368,7 +367,7 @@ async function prepareZcashDepositSend(
     !/^[1-9]\d*$/.test(maximum.maxAmountZats) ||
     BigInt(input.amountRaw) > BigInt(maximum.maxAmountZats)
   )
-    throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
+    throw new GasStationError('gasStation.insufficientZecDepositFee')
   const estimate = await (dependencies.estimateDeposit ?? zcashWalletRuntimeClient.estimateDeposit)(
     {
       sourceAddress: source.sourceAddress,
@@ -382,7 +381,7 @@ async function prepareZcashDepositSend(
     !/^[1-9]\d*$/.test(estimate.feeZats) ||
     BigInt(input.amountRaw) + BigInt(estimate.feeZats) > BigInt(source.availableRaw)
   )
-    throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
+    throw new GasStationError('gasStation.insufficientZecDepositFee')
   return Object.freeze({
     family: 'zcash',
     source,
@@ -415,7 +414,7 @@ function validatePreparedZcash(send: PreparedZcashDepositSend): void {
       formatBaseUnitDecimalAmount(send.amountRaw, send.source.asset.metadata.decimals) ||
     Date.parse(send.quote.deadline) <= Date.now()
   )
-    throw new Error('Gas Station deposit review no longer matches the quote or account')
+    throw new GasStationError('gasStation.depositReviewMismatch')
 }
 
 /** Caller must supply an owned source and a freshly verified active account. */
@@ -439,7 +438,8 @@ export async function prepareGasStationDepositSend(
       { depositAddress: quote.depositAddress, feeTier },
       client
     )
-    if (BigInt(input.amountRaw) > BigInt(maximum)) throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+    if (BigInt(input.amountRaw) > BigInt(maximum))
+      throw new GasStationError('gasStation.insufficientNativeDepositFee')
     validate(input)
   }
   const binding = createNearIntentsSwapBinding({
@@ -462,7 +462,7 @@ export async function prepareGasStationDepositSend(
       executionMode: 'main'
     })
     if (!isGasStationDepositTransfer(prepared))
-      throw new Error('Gas Station deposit route is unsupported')
+      throw new GasStationError('gasStation.depositRouteUnsupported')
     const send: PreparedMultichainDepositSend = {
       family: prepared.family,
       prepared,

@@ -7,7 +7,7 @@ import {
 import { useWalletStore } from '@/store/wallet-store'
 import type { ReadyAddressListScope } from './use-scope'
 
-type AddressCatalogError = 'noEnabledNetworkAddresses' | 'loadAccountAddressesFailed'
+type AddressCatalogError = 'noEnabledNetworkAddresses' | 'loadAddressesFailed'
 
 export function useCatalog(scope: ReadyAddressListScope, resetActions: () => void) {
   const { walletId, accountId, network } = scope
@@ -33,7 +33,7 @@ export function useCatalog(scope: ReadyAddressListScope, resetActions: () => voi
         )
         setResult(entry?.networks.length ? entry : 'noEnabledNetworkAddresses')
       } catch {
-        if (!cancelled) setResult('loadAccountAddressesFailed')
+        if (!cancelled) setResult('loadAddressesFailed')
       }
     })()
 

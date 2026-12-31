@@ -19,6 +19,7 @@ import { transactionMessages } from './messages/transaction'
 import { votingMessages } from './messages/voting'
 import { gasStationMessages } from './messages/gasStation'
 import { commonMessages } from './messages/common'
+import { errorMessages } from './messages/errors'
 
 export type MessageCatalog = Readonly<Record<string, readonly [string, string, string]>>
 type MessageValues = Readonly<Record<string, string | number>>
@@ -31,6 +32,7 @@ const catalogs = {
   networks: networksMessages,
   swap: swapMessages,
   common: commonMessages,
+  errors: errorMessages,
   ledgerApproval: ledgerApprovalMessages,
   nearAccessKey: nearAccessKeyMessages,
   transport: transportMessages,

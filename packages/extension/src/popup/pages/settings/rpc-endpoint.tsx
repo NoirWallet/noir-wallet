@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { networkErrorKey } from './network-errors'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
@@ -273,12 +274,9 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       if (operation !== settingsOperation.current) return
       setCurrentSettings(current)
       showEditor(current)
-    } catch (error) {
+    } catch {
       if (operation !== settingsOperation.current) return
-      toast.error(
-        t('networks.rpcUnavailable'),
-        error instanceof Error ? error.message : t('networks.loadRpcFailed')
-      )
+      toast.error(t('networks.rpcUnavailable'))
     } finally {
       if (operation === settingsOperation.current) setOpeningChainId(null)
     }
@@ -321,7 +319,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       return true
     } catch (error) {
       if (operation !== settingsOperation.current) return false
-      setActionError(error instanceof Error ? error.message : t('networks.updateRpcFailed'))
+      setActionError(t(networkErrorKey(error, 'networks.updateRpcFailed')))
       return false
     } finally {
       if (operation === settingsOperation.current) {

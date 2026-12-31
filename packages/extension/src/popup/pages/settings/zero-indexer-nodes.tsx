@@ -1,3 +1,4 @@
+import { networkErrorKey } from './network-errors'
 import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation, type MessageKey } from '@/i18n'
@@ -27,10 +28,7 @@ import {
   DialogTitle
 } from '../../components/ui/dialog'
 import { sendZeroIndexerNodeMessage } from '@/services/chains/zcash/zero-indexer-node-client'
-import {
-  validateZeroIndexerNodeUrl,
-  zeroIndexerNodeErrorField
-} from '@/services/chains/zcash/zero-indexer-node-model'
+import { validateZeroIndexerNodeUrl } from '@/services/chains/zcash/zero-indexer-node-model'
 
 export function ZeroIndexerNodes() {
   const { t } = useTranslation()
@@ -60,11 +58,11 @@ export function ZeroIndexerNodes() {
       })
       if (mounted.current && currentRevision === revision.current) {
         setStatus(next.status)
-        setError(next.warning ?? null)
+        setError(next.warning ? { key: 'networks.savedReconnect' } : null)
       }
-    } catch (cause) {
+    } catch {
       if (mounted.current && currentRevision === revision.current) {
-        setError(cause instanceof Error ? cause.message : { key: 'networks.loadNodesFailed' })
+        setError({ key: 'networks.loadNodesFailed' })
       }
     } finally {
       if (mounted.current && currentRevision === revision.current) setRefreshing(false)
@@ -99,7 +97,11 @@ export function ZeroIndexerNodes() {
       | { type: 'SELECT_ZERO_INDEXER_NODE'; endpointId: string | null }
       | { type: 'ADD_CUSTOM_ZERO_INDEXER_NODE'; label: string; url: string }
       | { type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE'; endpointId: string }
-  ): Promise<{ saved: boolean; error?: string }> => {
+  ): Promise<{
+    saved: boolean
+    error?: string
+    field?: 'name' | 'url'
+  }> => {
     if (applyingKey) return { saved: false }
     ++revision.current
     setApplyingKey(key)
@@ -109,13 +111,20 @@ export function ZeroIndexerNodes() {
       if (mounted.current) {
         ++revision.current
         setStatus(next.status)
-        setError(next.warning ?? null)
+        setError(next.warning ? { key: 'networks.savedReconnect' } : null)
       }
       return { saved: true }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : t('networks.updateNodeFailed')
+      const errorKey = networkErrorKey(cause, 'networks.updateNodeFailed')
+      const field =
+        errorKey === 'networks.invalidLabel'
+          ? 'name'
+          : errorKey === 'networks.duplicateNode'
+            ? 'url'
+            : undefined
+      const message = t(errorKey)
       if (mounted.current && key !== 'add') setError(message)
-      return { saved: false, error: message }
+      return { saved: false, error: message, field }
     } finally {
       if (mounted.current) {
         setApplyingKey(null)
@@ -127,7 +136,7 @@ export function ZeroIndexerNodes() {
   const addNode = async () => {
     const validationError = validateZeroIndexerNodeUrl(url)
     if (validationError) {
-      setUrlError(t(url.trim() ? 'networks.invalidNodeUrl' : 'networks.enterUrl'))
+      setUrlError(t(validationError))
       return
     }
     setNameError(null)
@@ -143,7 +152,7 @@ export function ZeroIndexerNodes() {
       setName('')
       setUrl('')
     } else if (result.error) {
-      const field = zeroIndexerNodeErrorField(result.error)
+      const field = result.field
       if (field === 'name') setNameError(result.error)
       else if (field === 'url') setUrlError(result.error)
       else setAddError(result.error)

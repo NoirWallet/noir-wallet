@@ -87,7 +87,7 @@ export const taskFundingClient = Object.freeze({
       result === null ||
       !Array.isArray((result as { tasks?: unknown }).tasks)
     ) {
-      throw new Error(clientError('tasks.invalidAddressesResponse'))
+      throw new Error(clientError('tasks.loadAddressesFailed'))
     }
     return result as TaskWalletsOverview
   }

@@ -1,12 +1,11 @@
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
+import { english, type Translator } from '@/i18n/translator'
 import { TRANSPORT_INCOMPLETE_ERROR, TRANSPORT_UNAVAILABLE_ERROR } from '@/core/transport/protocol'
 
-const REQUEST_FAILED = 'Could not complete the request over the private network.'
-const SUBMISSION_UNKNOWN = 'Submission not confirmed. Check Activity before trying again.'
-export const TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE =
-  'Could not reach the private network. Try again, or turn off private routing in Settings.'
-export const TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE =
-  'Private broadcast did not complete. Check Activity before trying again.'
+const REQUEST_FAILED = english('errors.privateRequest')
+const SUBMISSION_UNKNOWN = english('errors.submissionUnknown')
+export const TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE = english('errors.privateUnavailable')
+export const TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE = english('errors.privateIncomplete')
 
 function* causes(error: unknown) {
   const seen = new Set<Error>()
@@ -77,25 +76,34 @@ export class FetchHttpError extends FetchError {
   }
 }
 
-export function classifyRequestFailure(error: unknown) {
+export function classifyRequestFailure(error: unknown, t: Translator = english) {
+  let message = error instanceof Error ? error.message : error
   for (const cause of causes(error)) {
     if (cause instanceof FetchError && cause.userMessage) {
-      return { userMessage: cause.userMessage, retryable: cause.retryable }
+      message = cause.userMessage
+      break
     }
   }
-  const message = error instanceof Error ? error.message : error
   if (message === REQUEST_FAILED || message === SUBMISSION_UNKNOWN) {
-    return { userMessage: message, retryable: false }
+    return {
+      userMessage: t(
+        message === SUBMISSION_UNKNOWN ? 'errors.submissionUnknown' : 'errors.privateRequest'
+      ),
+      retryable: false
+    }
   }
   if (!PRIVATE_TRANSPORT.available || typeof message !== 'string') return null
-  if (message.includes(TRANSPORT_INCOMPLETE_ERROR)) {
-    return { userMessage: TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE, retryable: false }
+  if (
+    message.includes(TRANSPORT_INCOMPLETE_ERROR) ||
+    message === TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE
+  ) {
+    return { userMessage: t('errors.privateIncomplete'), retryable: false }
   }
   if (
     message.includes(TRANSPORT_UNAVAILABLE_ERROR) ||
     message === TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE
   ) {
-    return { userMessage: TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE, retryable: true }
+    return { userMessage: t('errors.privateUnavailable'), retryable: true }
   }
   return null
 }

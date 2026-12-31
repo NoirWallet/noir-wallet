@@ -16,7 +16,6 @@ import {
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatInsufficientBalance } from '@/lib/format'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-quote-error-message'
 import { getEvmSendBalanceState } from '@/services/send/evm-send-validation'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
@@ -126,7 +125,6 @@ function EvmSendForm({
     : keyNotice && !state.error
       ? keyNotice
       : getEvmSendGlobalNotice(state, t)
-  const review = getEvmSendReview(state, t)
   const reviewedFallbackFeeRaw =
     state.summary?.schema === 'evm.transaction.v1' ? state.summary.fields.maximumFeeWei : null
   const reviewFeeRaw = displayedEvmMaximumFeeWei(
@@ -265,19 +263,7 @@ function EvmSendForm({
       }
     />
   )
-  const reviewWithUsdFee = review
-    ? {
-        ...review,
-        rows: review.rows.map(row =>
-          row.label === t('send.networkFee')
-            ? {
-                ...row,
-                content: reviewFeeControl
-              }
-            : row
-        )
-      }
-    : review
+  const reviewWithUsdFee = getEvmSendReview(state, t, reviewFeeControl)
   return (
     <SendTransferScreen
       form={{
@@ -440,7 +426,11 @@ function getEvmSendActions(
   }
 }
 
-function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendReview | null {
+function getEvmSendReview(
+  state: EvmSendTransferState,
+  t: Translator,
+  feeControl: React.ReactNode
+): SendReview | null {
   const {
     review,
     summary,
@@ -451,7 +441,6 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
     accountDisplayName,
     reviewRecipientRole,
     recipientContactName,
-    fee,
     nativeSymbol,
     updatingFee,
     confirmationTime,
@@ -530,7 +519,7 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
       ...partyRows(summary.fields.from),
       {
         label: t('send.networkFee'),
-        content: <AmountDisplay value={fee} symbol={nativeSymbol} profile="fee" />
+        content: feeControl
       },
       {
         label: t('send.estimatedTime'),
@@ -566,11 +555,10 @@ function getEvmSendGlobalNotice(
   } = state
   if (error) return { message: error }
   if (sendPrivately && !privatePreviewLoading && privatePreviewError) {
-    const quoteNotice = getSwapQuoteNotice(privatePreviewError, t)
     return {
-      message: quoteNotice ?? privatePreviewError,
-      tone: quoteNotice ? 'muted' : 'warning',
-      onRetry: privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+      message: privatePreviewError,
+      tone: state.privatePreviewReason === 'other' ? 'warning' : 'muted',
+      onRetry: state.privatePreviewReason === 'no-route' ? undefined : retryPrivatePreview
     }
   }
   if (route === 'pending' && !support.loading) {

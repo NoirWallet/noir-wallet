@@ -1,6 +1,5 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { useDeposit } from '../hooks/use-deposit'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import { GasStationDepositReview } from './review'
@@ -52,7 +51,7 @@ export function GasStationDepositDialog({
   const amountError = invalidAmount
     ? t('swap.invalidAmount')
     : quoteError?.key === quoteKey
-      ? localizeGasStationMessage(quoteError.message, t)
+      ? (quoteError.message ?? t('gasStation.depositQuoteUnavailable'))
       : null
 
   return (
@@ -178,14 +177,14 @@ export function GasStationDepositDialog({
               quote={reviewActive.quote}
               recipient={reviewActive.recipient}
               busy={busy}
-              error={sendError ? localizeGasStationMessage(sendError, t) : sendError}
+              error={sendError}
               onConfirm={() => void confirm()}
               onCancel={deposit.cancelReview}
             />
           )}
-          {sendError && !reviewActive && (
+          {sendError && !reviewActive && sendError !== amountError && (
             <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-              {localizeGasStationMessage(sendError, t)}
+              {sendError}
             </p>
           )}
         </DialogContent>

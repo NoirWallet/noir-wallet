@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { TaskWalletLeg, TaskWalletTask } from '@/services/task/task-wallets'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatTokenQuantity } from '@/lib/number-format'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -166,7 +167,7 @@ function TaskCard({
       await act()
       onChanged()
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : failure)
+      toast.error(presentError(cause, t, failure))
     } finally {
       setBusy(null)
     }

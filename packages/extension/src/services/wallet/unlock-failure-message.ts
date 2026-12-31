@@ -23,5 +23,5 @@ export function getUnlockFailureFeedback(result: UnlockResult): UnlockFeedback {
       values: { count: result.remainingAttempts }
     }
   }
-  return { kind: 'password', key: 'onboarding.incorrectPassword' }
+  return { kind: 'password', key: 'errors.incorrectPassword' }
 }

@@ -99,7 +99,7 @@ export function formatInsufficientNativeAndGasStationBalance(
   const displaySymbol = formatSymbol(symbol)
   return displaySymbol
     ? t('gasStation.insufficientNativeAndStation', { symbol: displaySymbol })
-    : t('gasStation.insufficientStation')
+    : t('gasStation.insufficientStationBalance')
 }
 
 export const assetChainMap: Readonly<Record<string, string>> = {

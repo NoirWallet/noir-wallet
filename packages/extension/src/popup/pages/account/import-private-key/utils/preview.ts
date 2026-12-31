@@ -16,17 +16,19 @@ export function isSuccessfulRuntimeResponse(
   )
 }
 
+export class PreviewMismatchError extends Error {}
+
 export function readPrivateKeyPreview(
   response: unknown,
   chainFamily: PrivateKeyImportChainFamily,
-  messages: { readonly failed: string; readonly mismatch: string }
+  failed: string
 ): PrivateKeyAddressPreview {
   if (!isSuccessfulRuntimeResponse(response)) {
-    throw new Error(getResponseErrorMessage(response) ?? messages.failed)
+    throw new Error(getResponseErrorMessage(response) ?? failed)
   }
   const nextPreview = parsePrivateKeyPreview(response.result)
   if (nextPreview.chainFamily !== chainFamily) {
-    throw new Error(messages.mismatch)
+    throw new PreviewMismatchError()
   }
   return nextPreview
 }

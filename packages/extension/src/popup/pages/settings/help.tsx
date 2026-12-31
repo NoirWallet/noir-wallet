@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
-import { english } from '@/i18n/translator'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { toast } from '@/store/toast-store'
@@ -27,9 +26,7 @@ export function Help() {
         t('settings.downloadFailed'),
         error instanceof TimeoutError
           ? t('settings.logExportTimeout')
-          : error instanceof Error && error.message !== english('settings.logExportFailed')
-            ? error.message
-            : t('settings.logExportFailed')
+          : t('settings.logExportFailed')
       )
     } finally {
       setIsDownloading(false)

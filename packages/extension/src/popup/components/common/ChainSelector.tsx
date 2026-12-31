@@ -8,6 +8,7 @@ import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chai
 import { ChainIcon } from './ChainIcon'
 import { PageHeader } from './PageHeader'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 
 export interface ChainSelectorOption {
   readonly id: string
@@ -82,7 +83,7 @@ export function ChainSelector({
       await onSelect(id)
       onOpenChange(false)
     } catch (cause) {
-      setSelectionError(cause instanceof Error ? cause.message : String(cause))
+      setSelectionError(presentError(cause, t, t('dapp.switchFailed')))
     } finally {
       setPendingId(null)
     }

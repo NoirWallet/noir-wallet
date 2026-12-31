@@ -6,6 +6,7 @@ import {
 } from '@/config/multichain-feature-flags'
 import { chainFamilyForId } from './registry/chain-ids'
 import { parseChainId } from './registry'
+import { NetworkSettingsError, type NetworkErrorKey } from './network-settings-error'
 
 const CHAIN_ENDPOINT_SETTINGS_SCHEMA_VERSION = 1 as const
 
@@ -93,8 +94,14 @@ function assertKeys(
   }
 }
 
-function parseLabel(value: unknown, label: string, maximum = 64): string {
-  if (typeof value !== 'string') throw new Error(`Invalid ${label}`)
+function parseLabel(
+  value: unknown,
+  label: string,
+  field: NetworkSettingsError['field'] = 'name',
+  key: NetworkErrorKey = 'networks.invalidLabel',
+  maximum = 64
+): string {
+  if (typeof value !== 'string') throw new NetworkSettingsError(key, `Invalid ${label}`, field)
   const normalized = value.normalize('NFC')
   if (
     normalized.length === 0 ||
@@ -102,7 +109,7 @@ function parseLabel(value: unknown, label: string, maximum = 64): string {
     [...normalized].length > maximum ||
     CONTROL_CHARACTERS.test(normalized)
   ) {
-    throw new Error(`Invalid ${label}`)
+    throw new NetworkSettingsError(key, `Invalid ${label}`, field)
   }
   return normalized
 }
@@ -111,13 +118,19 @@ function isLocalDevelopmentHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
 }
 
-export function parseCustomServiceUrl(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length > 2_048) throw new Error(`Invalid ${label}`)
+export function parseCustomServiceUrl(
+  value: unknown,
+  label: string,
+  field: 'rpcUrl' | 'explorerUrl' = 'rpcUrl'
+): string {
+  const invalid = (message = `Invalid ${label}`) =>
+    new NetworkSettingsError('networks.invalidServiceUrl', message, field)
+  if (typeof value !== 'string' || value.length > 2_048) throw invalid()
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error(`Invalid ${label}`)
+    throw invalid()
   }
   if (
     (url.protocol !== 'https:' &&
@@ -127,7 +140,7 @@ export function parseCustomServiceUrl(value: unknown, label: string): string {
     url.search.length > 0 ||
     url.hash.length > 0
   ) {
-    throw new Error(`${label} must be a credential-free HTTPS endpoint`)
+    throw invalid(`${label} must be a credential-free HTTPS endpoint`)
   }
   return url.toString()
 }
@@ -150,19 +163,30 @@ function parseRpcEndpoint(value: unknown, protocol: ChainRpcProtocol) {
 export function parseExplorer(value: unknown): CustomChainExplorer {
   if (!isRecord(value)) throw new Error('Invalid custom block explorer')
   assertKeys(value, ['label', 'baseUrl'], ['transactionPath'], 'Custom block explorer')
-  const baseUrl = new URL(parseCustomServiceUrl(value.baseUrl, 'custom block explorer URL'))
+  const baseUrl = new URL(
+    parseCustomServiceUrl(value.baseUrl, 'custom block explorer URL', 'explorerUrl')
+  )
   baseUrl.pathname = baseUrl.pathname.replace(/\/+$/, '')
   const transactionPath =
     value.transactionPath === undefined
       ? 'tx'
-      : parseLabel(value.transactionPath, 'custom block explorer transaction path', 64)
+      : parseLabel(
+          value.transactionPath,
+          'custom block explorer transaction path',
+          'explorerUrl',
+          'networks.checkExplorer'
+        )
   if (
     !/^[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(transactionPath) ||
     transactionPath.startsWith('/') ||
     transactionPath.endsWith('/') ||
     transactionPath.split('/').some(segment => segment === '.' || segment === '..')
   ) {
-    throw new Error('Invalid custom block explorer transaction path')
+    throw new NetworkSettingsError(
+      'networks.checkExplorer',
+      'Invalid custom block explorer transaction path',
+      'explorerUrl'
+    )
   }
   return Object.freeze({
     label: parseLabel(value.label, 'custom block explorer label'),
@@ -235,8 +259,18 @@ export function parseCustomEvmNetwork(value: unknown): CustomEvmNetwork {
     ...identity,
     displayName: parseLabel(value.displayName, 'custom EVM network name'),
     nativeCurrency: Object.freeze({
-      name: parseLabel(value.nativeCurrency.name, 'custom EVM native currency name'),
-      symbol: parseLabel(value.nativeCurrency.symbol, 'custom EVM native currency symbol', 16),
+      name: parseLabel(
+        value.nativeCurrency.name,
+        'custom EVM native currency name',
+        'currencyName'
+      ),
+      symbol: parseLabel(
+        value.nativeCurrency.symbol,
+        'custom EVM native currency symbol',
+        'currencySymbol',
+        'networks.invalidSymbol',
+        16
+      ),
       decimals: value.nativeCurrency.decimals as number
     }),
     rpc: parseRpcEndpoint(value.rpc, 'evm-json-rpc'),

@@ -12,10 +12,9 @@ import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-r
 import { getWalletsNeedingSecretPhraseBackup } from '@/core/wallet/secret-phrase-backup'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { formatWalletName } from '@/lib/format'
 import { useTranslation, type MessageKey } from '@/i18n'
-import { settingsPasswordError } from '@/i18n/messages/settings'
 
 type BackupStep = 'password' | 'phrase' | 'confirm'
 
@@ -116,7 +115,7 @@ function SeedPhraseContent({
 
   const handleUnlock = async () => {
     if (!password) {
-      setError({ key: 'recovery.passwordRequired' })
+      setError({ key: 'onboarding.emptyPassword' })
       return
     }
     if (!targetWallet || (backupMode && !backupTarget)) return
@@ -138,7 +137,7 @@ function SeedPhraseContent({
       setStep('phrase')
     } catch (cause) {
       if (requestIsCurrent(version)) {
-        setError(settingsPasswordError(classifyError(cause).userMessage))
+        setError(presentError(cause, t))
       }
     } finally {
       if (requestIsCurrent(version)) setIsVerifying(false)

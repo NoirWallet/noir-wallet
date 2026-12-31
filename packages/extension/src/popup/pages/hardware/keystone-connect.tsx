@@ -265,7 +265,7 @@ export function KeystoneConnect() {
     } catch (e) {
       const message = formatHardwareSigningError(e)
       logger.error(`[Hardware connection] Keystone provisioning failed: ${message}`)
-      setCreateError(message)
+      setCreateError(t('hardware.keystoneImportFailed'))
     } finally {
       setIsCreating(false)
     }

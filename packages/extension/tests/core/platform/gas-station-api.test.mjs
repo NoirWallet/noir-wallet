@@ -99,15 +99,19 @@ const nearChain = {
 
 test('Gas Station rejects HTTP 200 business errors and never sends bearer token to HTTP', async () => {
   let sent = 0
+  let message = 'insufficient balance'
   const fetcher = async () => {
     sent++
-    return new Response(JSON.stringify({ code: 600004, message: 'insufficient balance' }), {
+    return new Response(JSON.stringify({ code: 600004, message }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     })
   }
   const client = new GasStationApi({ baseUrl: origin, tokenProvider: () => 'abc', fetch: fetcher })
-  await assert.rejects(client.balance(), error => error.code === 600004)
+  await assert.rejects(
+    client.balance(),
+    error => error.code === 600004 && error.userMessage === message
+  )
   assert.equal(sent, 1)
   const insecure = new GasStationApi({
     baseUrl: 'http://api.zknoir.com',
@@ -116,6 +120,18 @@ test('Gas Station rejects HTTP 200 business errors and never sends bearer token 
   })
   await assert.rejects(insecure.balance(), /requires HTTPS/)
   assert.equal(sent, 1)
+  for (message of [
+    'insufficient balance\nBearer secret',
+    'gasStation.gasRequestReleased',
+    '{"error":"insufficient balance"}',
+    'Visit https://example.invalid to verify'
+  ]) {
+    await assert.rejects(
+      client.balance(),
+      error =>
+        error.code === 600004 && error.userMessage === undefined && !error.message.includes(message)
+    )
+  }
 })
 
 test('Gas Station public chains request has no Authorization header', async () => {

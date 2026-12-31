@@ -273,7 +273,7 @@ describe('dynamic maximum transfer regressions', () => {
     }
     const cache = new MaxTransferEstimateCache(maxContext(), undefined, client)
     assert.equal(await cache.get('recipient-a', 'standard'), null)
-    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'Try again in a moment.')
+    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'Could not reach the network.')
     assert.equal(await cache.get('recipient-a', 'standard'), null)
     assert.equal(calls, 1)
     assert.ok(await cache.get('recipient-a', 'standard', true))

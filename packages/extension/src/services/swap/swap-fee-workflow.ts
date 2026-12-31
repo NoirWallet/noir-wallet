@@ -1,4 +1,6 @@
 import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
+import type { Translator } from '@/i18n/translator'
+import { presentBlockedSwapReview } from './swap-quote-error-message'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
@@ -241,7 +243,8 @@ export function discardSwapFee(result: SwapFeeResult | null) {
 export async function prepareSwapFee(
   input: SwapFeeInput,
   review: RheaSwapReviewView,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  t?: Translator
 ): Promise<SwapFeeResult | null> {
   const {
     walletOwnedSource: source,
@@ -299,7 +302,11 @@ export async function prepareSwapFee(
           ...noFee,
           required: swapFormFeeRequired(review.execution.kind),
           ready: false,
-          error: estimated.notice
+          error: presentBlockedSwapReview(
+            estimated.reason,
+            source.networkFeeAsset.metadata.symbol,
+            t
+          )
         }
       return {
         ...noFee,

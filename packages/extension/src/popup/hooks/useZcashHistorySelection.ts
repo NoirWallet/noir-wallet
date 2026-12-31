@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Dayjs } from 'dayjs'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
@@ -41,6 +42,7 @@ type ConfirmHistory = (
 ) => string | undefined | void | Promise<string | undefined | void>
 
 export function useZcashHistorySelection(source: HistorySource, onConfirm: ConfirmHistory) {
+  const { t } = useTranslation()
   const recoveryFloor = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
   const [initial] = useState(() => {
     if (source.kind === 'add-account') {
@@ -160,7 +162,7 @@ export function useZcashHistorySelection(source: HistorySource, onConfirm: Confi
       if (cause instanceof ZcashHistoryValidationError) {
         setError({ key: cause.key })
       } else {
-        const classified = classifyError(cause)
+        const classified = classifyError(cause, undefined, t)
         setError({ message: classified.userMessage, retryable: classified.retryable })
       }
     } finally {

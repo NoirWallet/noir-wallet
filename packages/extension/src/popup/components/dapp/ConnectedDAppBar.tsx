@@ -249,7 +249,7 @@ function DAppNetworkSelector({
             setOpen(false)
             await refresh()
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : { key: 'dapp.switchFailed' })
+            setError({ key: 'dapp.switchFailed' })
             throw cause
           } finally {
             setSwitching(null)

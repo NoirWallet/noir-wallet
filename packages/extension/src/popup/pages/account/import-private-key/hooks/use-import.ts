@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { getResponseErrorMessage } from '@/lib/errors'
+import { getResponseErrorMessage, presentError } from '@/lib/errors'
 import { ONBOARDING_CONGRATULATIONS_PATH } from '@/core/chains/near/mnemonic-create'
 import {
   detectPrivateKeyImport,
@@ -18,7 +18,11 @@ import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-pre
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { AVAILABLE_FAMILIES, AVAILABLE_FAMILY_SET, familyPresentation } from '../utils/families'
-import { isSuccessfulRuntimeResponse, readPrivateKeyPreview } from '../utils/preview'
+import {
+  isSuccessfulRuntimeResponse,
+  PreviewMismatchError,
+  readPrivateKeyPreview
+} from '../utils/preview'
 import { keepSelectableAccounts } from '../utils/near'
 
 export function useImport() {
@@ -82,10 +86,15 @@ export function useImport() {
       privateKey: privateKey.trim(),
       chainFamily
     })
-    return readPrivateKeyPreview(response, chainFamily, {
-      failed: t('account.previewFailed'),
-      mismatch: t('account.previewMismatch')
-    })
+    return readPrivateKeyPreview(response, chainFamily, t('account.previewFailed'))
+  }
+
+  const showPreviewError = (reason: unknown) => {
+    setError(
+      reason instanceof PreviewMismatchError
+        ? t('account.previewMismatch')
+        : presentError(reason, t, t('account.previewFailed'))
+    )
   }
 
   const previewKey = async () => {
@@ -98,7 +107,7 @@ export function useImport() {
         defaultNearDiscoverySelection(nextPreview.nearDiscovery?.accounts ?? [])
       )
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('account.previewFailed'))
+      showPreviewError(reason)
     } finally {
       setPreviewing(false)
     }
@@ -111,7 +120,7 @@ export function useImport() {
         setSelectedAccountIds(current => keepSelectableAccounts(nextPreview, current))
       })
       .catch(reason => {
-        setError(reason instanceof Error ? reason.message : t('account.previewFailed'))
+        showPreviewError(reason)
       })
   }
 
@@ -129,7 +138,7 @@ export function useImport() {
       for (const message of messages) {
         const response: unknown = await chrome.runtime.sendMessage(message)
         if (!isSuccessfulRuntimeResponse(response)) {
-          failure = getResponseErrorMessage(response) ?? t('account.importFailed')
+          failure = presentError(getResponseErrorMessage(response), t, t('account.importFailed'))
           break
         }
         imported += 1
@@ -146,7 +155,7 @@ export function useImport() {
         setSelectedAccountIds(current => keepSelectableAccounts(nextPreview, current))
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('account.importFailed'))
+      setError(presentError(reason, t, t('account.importFailed')))
     } finally {
       setSubmitting(false)
     }
@@ -167,14 +176,14 @@ export function useImport() {
           setPrivateKey('')
           replace(ONBOARDING_CONGRATULATIONS_PATH)
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : t('account.switchFailed'))
+          setError(presentError(reason, t, t('account.switchFailed')))
         } finally {
           setSubmitting(false)
         }
         return
       }
       if (resolution.type === 'empty') {
-        setError('This account is already imported')
+        setError(t('account.alreadyImported'))
         return
       }
       await importNearAccounts(resolution.accountIds)
@@ -195,7 +204,7 @@ export function useImport() {
       setPrivateKey('')
       replace('/')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('account.importFailed'))
+      setError(presentError(reason, t, t('account.importFailed')))
     } finally {
       setSubmitting(false)
     }
@@ -215,7 +224,7 @@ export function useImport() {
       setPrivateKey('')
       replace('/')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('account.switchFailed'))
+      setError(presentError(reason, t, t('account.switchFailed')))
     } finally {
       setSubmitting(false)
     }

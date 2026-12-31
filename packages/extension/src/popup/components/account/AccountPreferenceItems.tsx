@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { useSettingsStore } from '@/store/settings-store'
@@ -36,7 +37,7 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
         await zcashWalletRuntimeClient.setAccountHidden(walletId, target.account.id, enabled)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('account.updateFailed'))
+      toast.error(presentError(error, t, t('account.updateFailed')))
     }
   }
 

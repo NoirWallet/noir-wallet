@@ -12,7 +12,7 @@ export function SecureWallet() {
   const { mnemonicWordCount, isLoading, error } = useOnboardingStore()
 
   const handleNext = async () => {
-    await generateSeedPhrase()
+    await generateSeedPhrase(t)
     // Only navigate if no error
     if (!useOnboardingStore.getState().error) {
       navigate('/onboarding/view-phrase')

@@ -57,18 +57,19 @@ export function useExport(input: {
       })
       const parsed = readExportPrivateKeyResult(response, input.selected.chain.family)
       if (!parsed.ok) {
-        throw new Error(
+        setErrorMessage(
           parsed.kind === 'invalid'
             ? t('account.invalidExport')
-            : (parsed.message ?? t('account.exportFailed'))
+            : getPrivateKeyExportErrorMessage(parsed.message, t)
         )
+        return
       }
       setPrivateKey(parsed.privateKey)
       setFormat(parsed.format)
       setPassword('')
       setVisible(false)
     } catch (reason) {
-      setErrorMessage(getPrivateKeyExportErrorMessage(reason))
+      setErrorMessage(getPrivateKeyExportErrorMessage(reason, t))
     } finally {
       setExporting(false)
     }
@@ -91,7 +92,7 @@ export function useExport(input: {
         password
       })
       if (!verified.ok) {
-        setErrorMessage(privateKeyManageErrorMessage(verified.messageKey))
+        setErrorMessage(privateKeyManageErrorMessage(verified.messageKey, t))
         return
       }
       setPassword('')

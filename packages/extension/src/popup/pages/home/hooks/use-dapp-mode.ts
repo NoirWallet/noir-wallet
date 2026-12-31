@@ -12,6 +12,7 @@ import {
   getNetworkExecutionCapabilities
 } from '@/services/account/account-networks-client'
 import { DAppExecutionModeClientError } from '@/services/dapp/dapp-execution-mode-client'
+import { presentError } from '@/lib/errors'
 import type { useScope } from './use-scope'
 
 export function useDappMode({
@@ -180,7 +181,7 @@ export function useDappMode({
     })()
       .catch(error => {
         if (runId === modeChangeRunId.current && latestModeScopeKey.current === modeScopeKey) {
-          toast.error(error instanceof Error ? error.message : t('portfolio.modeFailed'))
+          toast.error(presentError(error, t, t('portfolio.modeFailed')))
         }
       })
       .finally(() => {

@@ -15,7 +15,7 @@ import type { EvmFeeDefaults, NetworkFeePreviews } from '@/services/send/network
 import { useSettingsStore } from '@/store/settings-store'
 import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
+import { gasStationFeedback } from '@/services/gas-station/errors'
 import { resolveContinueGasPayer, resolveGasPayerBalanceNotice } from './balance-notice'
 import { confirmWithGasStation } from '@/services/gas-station/confirm'
 import { defaultGasPayer, supportsGasStationAccount } from '@/services/gas-station/dispatch'
@@ -425,7 +425,10 @@ const ManagedNetworkFee = forwardRef<
       setNetworkFeeReview(sessionKey, opened.review)
       return opened
     }
-    return { ok: false, error: localizeGasStationMessage(opened.error, t) }
+    return {
+      ok: false,
+      error: t('gasStation.unavailableOnChain')
+    }
   }
 
   const fund = async (request: {
@@ -504,8 +507,7 @@ const ManagedNetworkFee = forwardRef<
       }
       const describeError =
         input.station.describeError ??
-        ((cause: unknown) =>
-          cause instanceof Error ? cause.message : t('gasStation.gasRequestIncomplete'))
+        ((cause: unknown) => gasStationFeedback(cause, t, t('gasStation.gasRequestIncomplete')))
       // Show the submission view before preparing funding, which can wait on the network.
       // A kept task already has its amount; otherwise drop one left by an earlier attempt.
       setNetworkFeeFunding(sessionKey, {

@@ -13,7 +13,7 @@ import {
   formatSendFiatValue,
   isAmountDraft
 } from '@/lib/number-format'
-import { classifyError } from '@/lib/errors'
+import { isNoSwapRouteError, presentError } from '@/lib/errors'
 import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
@@ -71,8 +71,8 @@ import {
 import { buildShieldActionPath } from '@/services/shield/action-selection'
 import {
   getSwapQuoteNotice,
-  getSwapQuoteFailureMessage,
-  NO_SWAP_ROUTE_NOTICE
+  getSwapQuoteIssue,
+  type SwapQuoteIssue
 } from '@/services/swap/swap-quote-error-message'
 import {
   NearAccessKeyUnavailableNotice,
@@ -251,7 +251,10 @@ export function ConfidentialSendForm({
   const [refreshingReview, setRefreshingReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setError] = useState<string | SwapQuoteIssue | null>(null)
+  const error = typeof failure === 'string' ? failure : (failure?.message ?? null)
+  const noRoute =
+    typeof failure === 'string' ? isNoSwapRouteError(failure) : failure?.reason === 'no-route'
   const confidentialSendDraftKey = (feeSelection: EvmFeeSelection) =>
     JSON.stringify([
       scopeKey,
@@ -643,18 +646,20 @@ export function ConfidentialSendForm({
     preview,
     loading: previewLoading,
     error: previewError,
+    reason: previewReason,
     retry: retryPreview
   } = useConfidentialFundingPreview(
     active ? previewRequest : null,
     `${scopeKey}:${previewGeneration}`
   )
-  const needsBalanceRefresh = previewError === CONFIDENTIAL_SESSION_REQUIRED_ERROR
+  const needsBalanceRefresh = previewReason === 'authorization'
   const connectShieldRequired =
     hardware &&
     (needsHardwareAuthorization ||
       error === CONFIDENTIAL_SESSION_REQUIRED_ERROR ||
       needsBalanceRefresh)
-  const previewNotice = getSwapQuoteNotice(previewError, t)
+  const previewNotice =
+    previewReason === 'authorization' ? null : getSwapQuoteNotice(previewError, t, previewReason)
   const errorNotice = getSwapQuoteNotice(error, t)
   const actionKeyNotice = useNearAccessKeyUnavailableNotice(error)
   const previewKeyNotice = useNearAccessKeyUnavailableNotice(previewError)
@@ -846,7 +851,7 @@ export function ConfidentialSendForm({
     } catch (cause) {
       if (scopeStillCurrent() && latestDraftKey.current === submittedDraftKey) {
         quoteReview.reset()
-        setError(getSwapQuoteFailureMessage(cause))
+        setError(getSwapQuoteIssue(cause, t))
         setPreviewGeneration(value => value + 1)
         await loadBalances(false).catch(() => false)
       }
@@ -965,7 +970,7 @@ export function ConfidentialSendForm({
           quoteReview.reset()
           retryPreview()
         }
-        setError(getSwapQuoteFailureMessage(cause))
+        setError(getSwapQuoteIssue(cause, t))
       }
     } finally {
       if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey) {
@@ -1004,7 +1009,7 @@ export function ConfidentialSendForm({
       quoteReview.reset()
       setUncertain(false)
     } catch (cause) {
-      if (scopeStillCurrent()) setError(classifyError(cause).userMessage)
+      if (scopeStillCurrent()) setError(presentError(cause, t))
     } finally {
       if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey)
         setBusy(false)
@@ -1059,7 +1064,7 @@ export function ConfidentialSendForm({
           result.kind === 'checked'
             ? t('send.reviewAgain')
             : presentSigningTimeout(
-                signingFailureMessage(result.cause) ?? classifyError(result.cause).userMessage,
+                signingFailureMessage(result.cause) ?? presentError(result.cause, t),
                 t
               )
         )
@@ -1086,7 +1091,7 @@ export function ConfidentialSendForm({
                   setPrepared(current =>
                     current?.review.planId === prepared.review.planId ? null : current
                   ),
-                describeError: cause => getSwapQuoteFailureMessage(cause),
+                describeError: cause => getSwapQuoteIssue(cause, t).message,
                 expiresAt: prepared.review.expiresAt,
                 continuation: {
                   kind: 'confidential',
@@ -1510,8 +1515,8 @@ export function ConfidentialSendForm({
     } else if (error) {
       globalNotice = {
         message: errorNotice ?? error,
-        tone: error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error',
-        onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
+        tone: noRoute ? 'muted' : 'error',
+        onRetry: noRoute ? undefined : () => void refreshBalances(),
         retrying: retryingBalance || busy
       }
     } else if (previewKeyNotice) {
@@ -1522,7 +1527,7 @@ export function ConfidentialSendForm({
         tone: previewNotice ? 'muted' : 'warning',
         onRetry: needsBalanceRefresh
           ? () => void refreshBalances()
-          : previewError === NO_SWAP_ROUTE_NOTICE
+          : previewReason === 'no-route'
             ? undefined
             : retryPreview,
         retrying: retryingBalance,

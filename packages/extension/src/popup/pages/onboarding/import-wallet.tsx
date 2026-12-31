@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useRef, KeyboardEvent } from 'react'
+import { presentError } from '@/lib/errors'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -146,7 +147,7 @@ export function ImportWallet() {
       ? t('onboarding.addressesFailed')
       : validationError
         ? t(`onboarding.${validationError}`, { count: mnemonicWordCount })
-        : error
+        : error && presentError(error, t)
 
   return (
     <div className="page-container">

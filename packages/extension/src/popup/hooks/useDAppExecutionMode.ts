@@ -8,6 +8,8 @@ import {
 import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import type { Network } from '@/types'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
+import { presentError } from '@/lib/errors'
+import { useTranslation } from '@/i18n'
 
 const confirmedModes = new Map<string, DAppExecutionModeState>()
 
@@ -17,6 +19,7 @@ export function useDAppExecutionMode(
   accountId: string | null | undefined,
   network: Network
 ) {
+  const { t } = useTranslation()
   const scopeKey =
     enabled && walletId && accountId ? JSON.stringify([network, walletId, accountId]) : null
   const [scopedState, setScopedState] = useState(() => ({
@@ -62,14 +65,14 @@ export function useDAppExecutionMode(
     } catch (caught) {
       if (version === requestVersion.current && latestScopeKey.current === scopeKey) {
         setConfirmedScopeKey(null)
-        setError(caught instanceof Error ? caught.message : 'Unable to read dApp account mode')
+        setError(presentError(caught, t, t('dapp.readModeFailed')))
       }
       throw caught
     } finally {
       if (version === requestVersion.current && latestScopeKey.current === scopeKey)
         setLoading(false)
     }
-  }, [scopeKey])
+  }, [scopeKey, t])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -136,7 +139,7 @@ export function useDAppExecutionMode(
         if (version === requestVersion.current && latestScopeKey.current === scopeKey) {
           // A queued write may supersede the previous write's storage-triggered read.
           void refresh().catch(() => {})
-          setError(caught instanceof Error ? caught.message : 'Unable to change dApp account mode')
+          setError(presentError(caught, t, t('portfolio.modeFailed')))
         }
         throw caught
       } finally {
@@ -146,7 +149,7 @@ export function useDAppExecutionMode(
         }
       }
     },
-    [refresh, scopeKey]
+    [refresh, scopeKey, t]
   )
 
   return Object.freeze({ state, loading, ready, updating, error, refresh, setMode })

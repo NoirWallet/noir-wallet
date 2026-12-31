@@ -8,10 +8,10 @@ import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import {
   getSwapQuoteNotice,
-  NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
   readNearBalanceShortage
 } from '@/services/swap/swap-quote-error-message'
+import type { SwapQuoteReason } from '@/services/swap/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
@@ -43,6 +43,7 @@ interface CrossChainSendFormViewProps {
   readonly sourceNetworkNameFallback?: string
   readonly isQuoting: boolean
   readonly quoteError?: string | null
+  readonly quoteReason?: SwapQuoteReason
   readonly recipientError?: string | null
   readonly catalogError: boolean
   readonly sourceAssetsLoading: boolean
@@ -93,6 +94,7 @@ export function CrossChainSendFormView({
   sourceNetworkNameFallback,
   isQuoting,
   quoteError,
+  quoteReason,
   recipientError,
   catalogError,
   sourceAssetsLoading,
@@ -117,9 +119,10 @@ export function CrossChainSendFormView({
   const { t } = useTranslation()
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || t('portfolio.token')
-  const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const quoteNotice = getSwapQuoteNotice(quoteError, t, quoteReason)
   const keyNotice = useNearAccessKeyUnavailableNotice(quoteError)
-  const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
+  const nearBalanceShortage =
+    quoteReason === 'near-shortage' || (quoteError && readNearBalanceShortage(quoteError))
   const destinationId = selectedDestinationChainId ?? tokenOut?.rheaChainId ?? null
   const destination = destinationOptions.find(option => option.id === destinationId)
   const destinationName =
@@ -195,9 +198,7 @@ export function CrossChainSendFormView({
                           ? 'warning'
                           : 'error',
                     onRetry:
-                      nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE
-                        ? undefined
-                        : onRetryQuote
+                      nearBalanceShortage || quoteReason === 'no-route' ? undefined : onRetryQuote
                   }
                 : null
         }

@@ -64,14 +64,13 @@ export interface RheaEvmFeeEstimate {
   readonly afterApproval: PendingRheaEvmAfterApproval | null
 }
 
-type ReviewStop =
-  | {
-      kind: 'blocked'
-      notice: string
-      reason?: 'insufficient-funds' | 'approval-fee-unavailable'
-    }
-  | { kind: 'signature-required' }
-  | { kind: 'cancelled' }
+export interface BlockedSwapReview {
+  kind: 'blocked'
+  notice: string
+  reason: 'insufficient-funds' | 'approval-fee-unavailable' | 'cannot-sign' | 'approval-unavailable'
+}
+
+type ReviewStop = BlockedSwapReview | { kind: 'signature-required' } | { kind: 'cancelled' }
 
 type RheaEvmReviewResult =
   | ReviewStop
@@ -141,7 +140,11 @@ async function reviewEvm(
   const chainId = source.chain.chain.id
   const { capabilities } = input
   if (execution === 'evm-signature' ? !capabilities.typedData : !capabilities.transaction) {
-    return { kind: 'blocked', notice: 'This account cannot sign this route. Choose another route.' }
+    return {
+      kind: 'blocked',
+      reason: 'cannot-sign',
+      notice: 'This account cannot sign this route. Choose another route.'
+    }
   }
 
   const plan =
@@ -176,6 +179,7 @@ async function reviewEvm(
     if (!capabilities.approval) {
       return {
         kind: 'blocked',
+        reason: 'approval-unavailable',
         notice: 'This route requires a token approval that is unavailable.'
       }
     }
@@ -271,7 +275,7 @@ async function reviewEvm(
       if (result.kind === 'prepared') await reject(result.transfer).catch(() => {})
       return {
         kind: 'blocked',
-        reason: fee?.reason,
+        reason: fee?.reason ?? 'approval-fee-unavailable',
         notice:
           fee?.reason === 'insufficient-funds'
             ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`

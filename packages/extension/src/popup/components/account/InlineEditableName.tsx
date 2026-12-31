@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
@@ -75,12 +76,11 @@ export function InlineEditableName({
       setDisplayName(name)
       finishEditing()
     } catch (reason) {
-      const message =
-        reason instanceof Error
-          ? reason.message
-          : kind === 'wallet'
-            ? t('account.renameWalletFailed')
-            : t('account.renameAccountFailed')
+      const message = presentError(
+        reason,
+        t,
+        t(kind === 'wallet' ? 'account.renameWalletFailed' : 'account.renameAccountFailed')
+      )
       if (mountedRef.current) setError(message)
       else toast.error(message)
     } finally {

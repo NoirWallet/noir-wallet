@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { FeeTier } from '@/config/fee'
 import { safeBig } from '@/lib/big'
 import { buildZcashPublicPrivateSendPreviewRequest } from '@/services/workflows/send-privately'
-import { rheaSwapClient, getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { rheaSwapClient, getRheaSwapIssue } from '@/services/swap/rhea/rhea-swap-client'
+import { useTranslation } from '@/i18n'
+import {
+  SwapQuoteError,
+  swapQuoteIssue,
+  type SwapQuoteIssue
+} from '@/services/swap/swap-quote-error-message'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
 import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
 import type { FeeCoverageSwapType } from '@/services/send/fee-coverage'
@@ -39,7 +45,8 @@ export function useZcashPrivateSendPreview({
     quote: RheaSwapQuoteView
     amountRaw: string
   } | null>(null)
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
+  const { t } = useTranslation()
+  const [failure, setFailure] = useState<{ key: string; issue: SwapQuoteIssue } | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const key =
     enabled &&
@@ -105,13 +112,13 @@ export function useZcashPrivateSendPreview({
             quote.recipient !== recipient ||
             (swapType === 'EXACT_OUTPUT' && !quote.amountIn)
           )
-            throw new Error('Quote expired. Try again.')
+            throw new SwapQuoteError('expired')
           setPreview({ key, quote, amountRaw: request.amount })
           expiryTimer = window.setTimeout(
             () => {
               if (cancelled || currentKey.current !== key) return
               setPreview(null)
-              setFailure({ key, message: 'Quote expired. Try again.' })
+              setFailure({ key, issue: swapQuoteIssue('expired', t) })
               if (quoteHandle) void rheaSwapClient.discard(quoteHandle).catch(() => {})
               quoteHandle = null
             },
@@ -123,7 +130,7 @@ export function useZcashPrivateSendPreview({
             quoteHandle = null
           }
           if (!cancelled && currentKey.current === key)
-            setFailure({ key, message: getRheaSwapErrorMessage(cause) })
+            setFailure({ key, issue: getRheaSwapIssue(cause, t) })
         }
       })()
     }, 800)
@@ -135,10 +142,11 @@ export function useZcashPrivateSendPreview({
     }
   }, [key, retryCount])
 
-  const error = failure?.key === key ? failure.message : null
+  const issue = failure?.key === key ? failure.issue : null
   return {
     preview: ready ? preview : null,
-    error,
+    error: issue?.message ?? null,
+    reason: issue?.reason,
     ready,
     key,
     retry: () => setRetryCount(value => value + 1)

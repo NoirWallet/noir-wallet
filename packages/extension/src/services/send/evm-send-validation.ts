@@ -1,10 +1,7 @@
 import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { USER_REJECTED_SIGNATURE_MESSAGE } from '@/lib/signing-rejection'
 import { english, type Translator } from '@/i18n/translator'
-import {
-  formatInsufficientBalance,
-  formatInsufficientNativeAndGasStationBalance
-} from '@/lib/format'
+import { formatSymbol, formatInsufficientNativeAndGasStationBalance } from '@/lib/format'
 import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { InsufficientBalanceError } from '@/lib/errors'
@@ -38,7 +35,8 @@ export function getEvmSendBalanceState(input: {
 export function getEvmSendReviewError(
   review: EvmTransferReview,
   sourceAddress: string,
-  balance?: Omit<Parameters<typeof getEvmTransferBalanceError>[0], 'maximumFeeRaw'>
+  balance?: Omit<Parameters<typeof getEvmTransferBalanceError>[0], 'maximumFeeRaw'>,
+  t: Translator = english
 ): { kind: 'review' | 'balance'; message: string } | null {
   const summary = review.review.summary
   const fee = evmAdapter.transaction.reviewFee(review)
@@ -47,10 +45,10 @@ export function getEvmSendReviewError(
     summary.schema !== 'evm.transaction.v1' ||
     summary.fields.from.toLowerCase() !== sourceAddress.toLowerCase()
   ) {
-    return { kind: 'review', message: 'Check the sending account and review the transfer again.' }
+    return { kind: 'review', message: t('send.reviewSender') }
   }
   if (!balance) return null
-  const message = getEvmTransferBalanceError({ ...balance, maximumFeeRaw: fee.amountRaw })
+  const message = getEvmTransferBalanceError({ ...balance, maximumFeeRaw: fee.amountRaw }, t)
   return message ? { kind: 'balance', message } : null
 }
 
@@ -93,10 +91,16 @@ export async function estimateRepricedEvmMaximum(input: {
   return resolveEvmNativeMaximumAmount(input.availableRaw, fee.amountRaw, input.nativeSymbol)
 }
 
+function insufficientBalance(nativeSymbol: string | undefined, t: Translator) {
+  const symbol = formatSymbol(nativeSymbol)
+  return symbol ? t('errors.asset', { symbol }) : t('swap.insufficient')
+}
+
 export function getEvmTokenFeeBalanceError(
   assetKind: 'native' | 'token',
   nativeAvailableRaw: string | undefined,
-  nativeSymbol?: string
+  nativeSymbol?: string,
+  t: Translator = english
 ): string | null {
   if (
     assetKind !== 'token' ||
@@ -104,28 +108,31 @@ export function getEvmTokenFeeBalanceError(
   ) {
     return null
   }
-  return formatInsufficientBalance(nativeSymbol)
+  return insufficientBalance(nativeSymbol, t)
 }
 
-export function getEvmTransferBalanceError(input: {
-  readonly assetKind: 'native' | 'token'
-  readonly transferAmountRaw: string
-  readonly maximumFeeRaw: string
-  readonly assetAvailableRaw: string
-  readonly nativeAvailableRaw: string
-  readonly nativeSymbol?: string
-}): string | null {
+export function getEvmTransferBalanceError(
+  input: {
+    readonly assetKind: 'native' | 'token'
+    readonly transferAmountRaw: string
+    readonly maximumFeeRaw: string
+    readonly assetAvailableRaw: string
+    readonly nativeAvailableRaw: string
+    readonly nativeSymbol?: string
+  },
+  t: Translator = english
+): string | null {
   if (
     input.assetKind === 'native' &&
     BigInt(input.transferAmountRaw) + BigInt(input.maximumFeeRaw) > BigInt(input.assetAvailableRaw)
   ) {
-    return formatInsufficientBalance(input.nativeSymbol)
+    return insufficientBalance(input.nativeSymbol, t)
   }
   if (
     input.assetKind === 'token' &&
     BigInt(input.nativeAvailableRaw) < BigInt(input.maximumFeeRaw)
   ) {
-    return formatInsufficientBalance(input.nativeSymbol)
+    return insufficientBalance(input.nativeSymbol, t)
   }
   return null
 }
@@ -175,28 +182,32 @@ export function resolveEvmSendNetworkFeeNotice(
   return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
 }
 
-export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): string {
+export function getEvmSendPrepareError(
+  error: unknown,
+  nativeSymbol?: string,
+  t: Translator = english
+): string {
   if (signingFailureMessage(error) === USER_REJECTED_SIGNATURE_MESSAGE) {
-    return USER_REJECTED_SIGNATURE_MESSAGE
+    return t('signing.rejected')
   }
   if (!(error instanceof EvmWalletClientError)) {
-    return 'The transfer could not be prepared. Please try again.'
+    return t('send.preparationFailed')
   }
   if (error.code === 'network-unavailable') {
-    return 'The network is unavailable. Check your connection and try again.'
+    return t('send.networkUnavailable')
   }
   if (error.code === 'nonce-queue-unavailable') {
-    return 'Check your pending transactions in Activity before sending.'
+    return t('send.pendingQueue')
   }
-  if (error.code === 'account-unavailable') return 'This wallet does not have an EVM account.'
-  if (error.code === 'expired') return 'The review expired. Prepare the transfer again.'
+  if (error.code === 'account-unavailable') return t('send.accountMissing', { network: 'EVM' })
+  if (error.code === 'expired') return t('send.reviewExpired')
   if (error.code === 'review-unavailable') {
-    return 'This review is no longer available. Check Activity before preparing another transfer.'
+    return t('send.reviewUnavailable')
   }
-  if (error.code === 'asset-unavailable') return 'This asset is unavailable for sending.'
-  if (error.code === 'invalid-request') return 'Check the amount and recipient address.'
+  if (error.code === 'asset-unavailable') return t('send.assetUnavailable')
+  if (error.code === 'invalid-request') return t('send.checkRecipient')
   if (error.code === 'insufficient-funds') {
-    return formatInsufficientBalance(nativeSymbol)
+    return insufficientBalance(nativeSymbol, t)
   }
-  return 'The transfer could not be prepared. Please try again.'
+  return t('send.preparationFailed')
 }

@@ -153,7 +153,7 @@ export function ImportAccounts() {
         navigate(NEAR_NAMED_ACCOUNT_PATH)
         return
       }
-      const path = await importOnboardingWallet('addWallet')
+      const path = await importOnboardingWallet('addWallet', t)
       if (path) replace(path)
       return
     }

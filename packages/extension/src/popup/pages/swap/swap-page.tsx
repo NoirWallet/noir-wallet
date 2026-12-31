@@ -9,7 +9,8 @@ import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 import { nearShieldKeyUnsupported } from '@/services/shield/login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import { getRheaSwapIssue, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import { useTranslation } from '@/i18n'
 import { getIncognito } from '@/services/account/account-networks-client'
 import { resolveSwapPrivateNetworks } from '@/services/swap/swap-page-model'
 import { useSwapMode } from '@/popup/pages/swap/hooks/use-swap-mode'
@@ -42,6 +43,7 @@ export function SwapPage() {
 }
 
 function SwapWorkflow() {
+  const { t } = useTranslation()
   const { getState } = useSwapStore()
   const {
     currentNetwork,
@@ -170,8 +172,8 @@ function SwapWorkflow() {
       if (!getState().canSwitchTokens) return
       patch({ reverseError: null })
       const reportFailure = (error: unknown) => {
-        const message = getRheaSwapErrorMessage(error)
-        patch({ reverseError: message, quoteError: message })
+        const issue = getRheaSwapIssue(error, t)
+        patch({ reverseError: issue, quoteError: issue.message, quoteReason: issue.reason })
       }
       if (publicActive) {
         void publicSwap.switchTokens().catch(reportFailure)

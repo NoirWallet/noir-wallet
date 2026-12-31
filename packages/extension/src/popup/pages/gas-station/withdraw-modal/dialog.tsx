@@ -5,7 +5,6 @@ import {
   isGasStationWithdrawRecipient,
   normalizeGasStationWithdrawRecipient
 } from '@/core/gas-station/withdrawal-recipient'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { Dialog, DialogContent, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   canWithdrawGasStationAmount,
@@ -220,7 +219,7 @@ export function GasStationWithdrawDialog({
   })
   const amountError = !isGasStationWithdrawalAmountDraft(amount)
     ? t('swap.invalidAmount')
-    : quote.quoteError && localizeGasStationMessage(quote.quoteError, t)
+    : quote.quoteError && (quote.quoteError.message ?? t('gasStation.withdrawalQuoteUnavailable'))
   const canContinue =
     !!scope &&
     !!selectedAsset &&
@@ -330,13 +329,9 @@ export function GasStationWithdrawDialog({
                   {amountError}
                 </p>
               )}
-              {accountBindings.error && (
-                <p role="alert">
-                  {localizeGasStationMessage('Unable to verify bound addresses', t)}
-                </p>
-              )}
-              {withdrawal.error && (
-                <p role="alert">{localizeGasStationMessage(withdrawal.error, t)}</p>
+              {accountBindings.error && <p role="alert">{t('gasStation.verifyBindingsFailed')}</p>}
+              {withdrawal.error && withdrawal.error !== amountError && (
+                <p role="alert">{withdrawal.error}</p>
               )}
               <button
                 type="button"
@@ -375,9 +370,7 @@ export function GasStationWithdrawDialog({
               }
               busy={withdrawal.busy}
               retryPending={withdrawal.retryPending}
-              error={
-                withdrawal.error ? localizeGasStationMessage(withdrawal.error, t) : withdrawal.error
-              }
+              error={withdrawal.error}
               onBack={withdrawal.cancel}
               onConfirm={confirmWithdrawal}
             />

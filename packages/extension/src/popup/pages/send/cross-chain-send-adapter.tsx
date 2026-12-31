@@ -170,6 +170,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
         onSelectSourceAsset={() => send.returnToSend('asset')}
         isQuoting={send.state.quoting}
         quoteError={send.quoteError}
+        quoteReason={send.quoteReason}
         catalogError={send.flow.swap.catalogError && !send.state.tokenIn}
         sourceAssetsLoading={send.flow.swap.areTokensLoading && !send.state.tokenIn}
         destinationAssetsLoading={send.flow.swap.destinationTokensLoading && !send.state.tokenOut}

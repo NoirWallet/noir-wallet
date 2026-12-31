@@ -225,15 +225,30 @@ export const nearAccessKeyMessages = {
     '請把這些單字存入密碼管理工具，或抄下來放在安全的地方。不要與任何人分享。'
   ],
   requestFailed: ['Could not complete this request', '요청을 완료할 수 없습니다', '無法完成此請求'],
+  renameFailed: [
+    'Could not save the key name',
+    '키 이름을 저장하지 못했습니다',
+    '無法儲存金鑰名稱'
+  ],
+  addedWithoutName: [
+    'Key added, but its name was not saved. Rename it in Access Keys.',
+    '키가 추가되었지만 이름은 저장되지 않았습니다. 액세스 키에서 이름을 변경하세요.',
+    '已新增金鑰，但未儲存名稱。請在存取金鑰中重新命名。'
+  ],
+  openLedgerFailed: [
+    'Could not open the Ledger tab',
+    'Ledger 탭을 열지 못했습니다',
+    '無法開啟 Ledger 分頁'
+  ],
   signingFailed: [
-    'Could not sign this NEAR key change. Try again.',
-    '이 NEAR 키 변경에 서명할 수 없습니다. 다시 시도하세요.',
-    '無法簽署此 NEAR 金鑰變更。請再試一次。'
+    'Could not sign this NEAR key change.',
+    '이 NEAR 키 변경에 서명할 수 없습니다.',
+    '無法簽署此 NEAR 金鑰變更。'
   ],
   rpcFailed: [
-    'NEAR is temporarily unavailable. Try again.',
-    'NEAR를 일시적으로 사용할 수 없습니다. 다시 시도하세요.',
-    'NEAR 暫時無法使用。請再試一次。'
+    'NEAR is temporarily unavailable.',
+    'NEAR를 일시적으로 사용할 수 없습니다.',
+    'NEAR 暫時無法使用。'
   ],
   confirmationMismatch: [
     'Those words do not match',

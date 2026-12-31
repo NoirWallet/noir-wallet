@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { gasStationFeedback, quoteFailureMessage } from '@/services/gas-station/errors'
 import { getZcashChainId } from '@/core/chains/registry'
 import {
   formatBaseUnitDecimalAmount,
@@ -160,7 +161,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     quote: QuoteResult
   } | null>(null)
   const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
-  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
+  const [quoteError, setQuoteError] = useState<{ key: string; message?: string } | null>(null)
   const [failedQuoteInputKey, setFailedQuoteInputKey] = useState<string | null>(null)
   const [zcashViewer, setZcashViewer] = useState<{
     key: string
@@ -277,7 +278,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   ])
   const viewerError =
     (viewerKey && viewerErrorKey === viewerKey && !viewer) || currentZecCredit?.address === null
-      ? { key: quoteKey, message: 'Deposit quote unavailable' }
+      ? { key: quoteKey, message: undefined }
       : null
   const quoteAttemptFailed = failedQuoteInputKey === quoteKey
   const currentQuote =
@@ -526,20 +527,20 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           if (controller.signal.aborted) return
           if (quote.quoteStatus === 'error') {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: quote.message ?? 'Quote unavailable' })
+            setQuoteError({ key: quoteKey, message: quoteFailureMessage(quote.message) })
           } else if (validateGasStationDepositQuoteTerms(quote, request.amount)) {
             setQuoteState({ key: quoteKey, amount: request.amount, quote })
             setFailedQuoteInputKey(null)
             setQuoteError(null)
           } else {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
+            setQuoteError({ key: quoteKey })
           }
         })
         .catch(() => {
           if (!controller.signal.aborted) {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
+            setQuoteError({ key: quoteKey })
           }
         })
         .finally(() => {
@@ -640,7 +641,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       preparedRef.current = send
       setPrepared({ send, key: reviewKey })
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : 'Unable to prepare deposit')
+      setSendError(gasStationFeedback(error, t, t('gasStation.prepareDepositFailed')))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -669,7 +670,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
             onUpdate?.()
           } catch {}
         },
-        { sendTransaction, interact: interactWithZcashQuoteSigner }
+        { sendTransaction, interact: interactWithZcashQuoteSigner },
+        t
       )
       if (warning) {
         clearPrepared()
@@ -756,7 +758,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         ? provisionalGasStationZcashDepositMaximumRaw(sourceAvailableRaw, feeTier)
         : null
       if (!maximumRaw) {
-        setSendError('Insufficient ZEC balance for the deposit amount and network fee')
+        setSendError(t('gasStation.insufficientZecDepositFee'))
         return
       }
       return fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
@@ -773,7 +775,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
     } catch (error) {
       if (current())
-        setSendError(error instanceof Error ? error.message : 'Unable to prepare deposit')
+        setSendError(gasStationFeedback(error, t, t('gasStation.prepareDepositFailed')))
     } finally {
       if (generation === maxEstimateRef.current) setMaxEstimating(false)
     }

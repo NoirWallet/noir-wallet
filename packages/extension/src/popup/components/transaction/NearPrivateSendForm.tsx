@@ -434,7 +434,9 @@ export function NearPrivateSendForm({
   }
 
   const quoteNotice =
-    source === 'main' && !publicPreview.loading ? getSwapQuoteNotice(publicPreview.error) : null
+    source === 'main' && !publicPreview.loading
+      ? getSwapQuoteNotice(publicPreview.error, t, publicPreview.reason)
+      : null
   const publicKeyNotice = useNearAccessKeyUnavailableNotice(
     source === 'main' && !publicPreview.loading ? publicPreview.error : null
   )

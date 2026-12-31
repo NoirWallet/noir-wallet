@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
+import { useTranslation } from '@/i18n'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
@@ -16,6 +17,7 @@ export function useShielded({
   readonly canRotateShielded: boolean
   readonly updateShieldedAddress: (address: string) => void
 }) {
+  const { t } = useTranslation()
   const [isRotatingShielded, setIsRotatingShielded] = useState(false)
   const [waitingForSync, setWaitingForSync] = useState<boolean | null>(null)
   const [rotationError, setRotationError] = useState<string | null>(null)
@@ -71,7 +73,7 @@ export function useShielded({
       )
       updateShieldedAddress(addresses.shielded)
     } catch (error) {
-      setRotationError(classifyError(error).userMessage)
+      setRotationError(presentError(error, t, t('networks.generateFailed')))
     } finally {
       setIsRotatingShielded(false)
     }
@@ -90,7 +92,7 @@ export function useShielded({
       updateShieldedAddress(addresses.shielded)
       setHistoryOpen(false)
     } catch (error) {
-      setHistoryError(classifyError(error).userMessage)
+      setHistoryError(presentError(error, t, t('networks.selectAddressFailed')))
     } finally {
       setSelectingAddress(null)
     }

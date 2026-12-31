@@ -3,7 +3,7 @@ import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { isAmountDraft } from '@/lib/number-format'
 import { useTranslation } from '@/i18n'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransaction, type TransactionResult } from '@/popup/hooks/useTransaction'
 import {
@@ -67,7 +67,7 @@ export function useForm(scope: MigrationContext, unshieldDraft?: MigrationDraft)
     try {
       await action()
     } catch (cause) {
-      if (mounted.current) setError(classifyError(cause).userMessage)
+      if (mounted.current) setError(presentError(cause, t))
     } finally {
       inFlight.current = false
       if (mounted.current) setBusy(null)
@@ -83,7 +83,7 @@ export function useForm(scope: MigrationContext, unshieldDraft?: MigrationDraft)
       : fundingError === 'pending'
         ? t('transaction.pendingFunds')
         : fundingError
-          ? t('swap.insufficientAsset', { symbol: 'ZEC' })
+          ? t('errors.asset', { symbol: 'ZEC' })
           : undefined
   const canReview = Boolean(
     amountZats && !amountError && (unshieldDraft || scope.source !== 'shielded' || acknowledged)

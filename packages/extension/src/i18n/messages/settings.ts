@@ -87,9 +87,9 @@ export const settingsMessages = {
   language: ['Language', '언어', '語言'],
   followBrowser: ['Follow browser', '브라우저 언어 사용', '跟隨瀏覽器'],
   languageSaveFailed: [
-    'Could not change the language. Try again.',
-    '언어를 변경하지 못했습니다. 다시 시도해 주세요.',
-    '無法變更語言。請重試。'
+    'Could not change the language.',
+    '언어를 변경하지 못했습니다.',
+    '無法變更語言。'
   ],
   version: ['Version {version}', '버전 {version}', '版本 {version}'],
   walletDescription: [
@@ -117,9 +117,9 @@ export const settingsMessages = {
   ],
   downloadFailed: ['Download failed', '다운로드 실패', '下載失敗'],
   logExportTimeout: [
-    'Log export timed out. Try again.',
-    '로그 내보내기 시간이 초과되었습니다. 다시 시도해 주세요.',
-    '匯出記錄逾時，請重試。'
+    'Log export timed out.',
+    '로그 내보내기 시간이 초과되었습니다.',
+    '匯出記錄逾時。'
   ],
   logExportFailed: [
     'Could not export diagnostic logs',
@@ -159,6 +159,16 @@ export const settingsMessages = {
     '비공개 전송 설정을 변경하지 못했습니다.',
     '無法更新隱私廣播設定'
   ],
+  clearActivityFailed: [
+    'Could not clear activity',
+    '활동 내역을 삭제하지 못했습니다',
+    '無法清除活動紀錄'
+  ],
+  checkAccountNetwork: [
+    'Check the account and network and try again.',
+    '계정과 네트워크를 확인하고 다시 시도하세요.',
+    '請確認帳戶和網路後再試一次。'
+  ],
   changePassword: ['Change Password', '비밀번호 변경', '變更密碼'],
   currentPassword: ['Current Password', '현재 비밀번호', '目前的密碼'],
   newPassword: ['New Password', '새 비밀번호', '新密碼'],
@@ -167,36 +177,6 @@ export const settingsMessages = {
     'Current password is required',
     '현재 비밀번호를 입력하세요.',
     '請輸入目前的密碼'
-  ],
-  passwordsMismatch: [
-    'New password and confirm password do not match',
-    '입력한 새 비밀번호가 서로 일치하지 않습니다.',
-    '兩次輸入的新密碼不一致'
-  ],
-  passwordTooShort: [
-    'Password must be at least {min} characters',
-    '비밀번호는 {min}자 이상이어야 합니다.',
-    '密碼至少須有 {min} 個字元'
-  ],
-  passwordTooLong: [
-    'Password must be no more than {max} characters',
-    '비밀번호는 {max}자 이하여야 합니다.',
-    '密碼不得超過 {max} 個字元'
-  ],
-  passwordWhitespace: [
-    'Password cannot contain only whitespace',
-    '비밀번호는 공백만으로 구성할 수 없습니다.',
-    '密碼不能只有空白字元'
-  ],
-  incorrectPassword: [
-    'Incorrect password. Please try again.',
-    '비밀번호가 올바르지 않습니다. 다시 시도해 주세요.',
-    '密碼錯誤，請重試。'
-  ],
-  requestFailed: [
-    'This request could not be completed.',
-    '요청을 완료하지 못했습니다.',
-    '無法完成此請求。'
   ],
   askEveryTime: ['Ask every time', '매번 묻기', '每次詢問'],
   useNoirWallet: ['Use Noir Wallet', 'Noir Wallet 사용', '使用 Noir Wallet'],
@@ -318,11 +298,3 @@ export const settingsMessages = {
   contactSaved: ['Contact saved', '연락처 저장 완료', '已儲存聯絡人'],
   saveRecipient: ['Save recipient?', '수신자를 저장할까요?', '儲存收款人？']
 } as const satisfies MessageCatalog
-
-export function settingsPasswordError(message: string) {
-  if (message === settingsMessages.incorrectPassword[0])
-    return { key: 'settings.incorrectPassword' } as const
-  if (message === settingsMessages.requestFailed[0])
-    return { key: 'settings.requestFailed' } as const
-  return message
-}

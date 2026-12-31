@@ -1,6 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { Button } from '@/popup/components/ui/button'
@@ -87,11 +88,11 @@ function ReadyMigration({
               attempt={attempt}
               fee={fee}
               price={price}
-              failureReason={
-                form.result?.error ??
-                status.transaction?.failureReason ??
+              failureReason={presentError(
+                form.result?.error ?? status.transaction?.failureReason,
+                t,
                 t('transaction.transactionFailed')
-              }
+              )}
             />
           ) : (
             <>

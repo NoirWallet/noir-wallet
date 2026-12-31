@@ -6,7 +6,7 @@ import { PasswordInput } from './PasswordInput'
 import { LabeledCheckbox } from '../common/LabeledCheckbox'
 import { PASSWORD_POLICY } from '@/config/wallet'
 import { getNewPasswordIssue } from '@/core/wallet/password-policy'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { openModal } from '../../provider/ModalManager'
 import { TermsOfUse } from '../../pages/settings/terms-of-use'
 import { useTranslation } from '@/i18n'
@@ -19,7 +19,7 @@ interface PasswordFormProps {
   description: string
   submitText: string
   showTerms?: boolean
-  onSubmit: (data: { current?: string; new: string }) => Promise<void>
+  onSubmit: (data: { current?: string; new: string }) => Promise<void | string>
   onBack?: () => void
 }
 
@@ -56,12 +56,13 @@ export function PasswordForm({
     setIsSubmitting(true)
 
     try {
-      await onSubmit({
+      const failure = await onSubmit({
         current: mode === 'change' ? currentPassword : undefined,
         new: password
       })
+      if (failure) setError(failure)
     } catch (err) {
-      setError(classifyError(err).userMessage)
+      setError(presentError(err, t))
     } finally {
       setIsSubmitting(false)
     }

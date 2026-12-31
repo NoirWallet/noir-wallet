@@ -55,7 +55,7 @@ import {
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { getRheaSwapIssue } from '@/services/swap/rhea/rhea-swap-client'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   accountNetworksClient,
@@ -441,7 +441,7 @@ export function useEvmSendTransfer({
       }
       onFundPrivate?.()
     } catch {
-      if (currentIntent.current === intentKey) setError('Unable to verify the current account.')
+      if (currentIntent.current === intentKey) setError(t('send.verifyAccount'))
     }
   }
   useEffect(() => {
@@ -471,6 +471,7 @@ export function useEvmSendTransfer({
     ready: privatePreviewReady,
     loading: privatePreviewLoading,
     error: privatePreviewError,
+    reason: privatePreviewReason,
     retry: retryPrivatePreview,
     confirmPreview
   } = usePublicPrivateSendPreview({
@@ -613,7 +614,7 @@ export function useEvmSendTransfer({
     feeEstimate: reviewedFeeEstimate
   })
   const maximumError =
-    route === 'confidential' && maximum.error ? getRheaSwapErrorMessage(maximum.error) : null
+    route === 'confidential' && maximum.error ? getRheaSwapIssue(maximum.error, t).message : null
 
   const handleContinue = async () => {
     if (
@@ -668,7 +669,7 @@ export function useEvmSendTransfer({
         await discard(value)
         return
       }
-      const balanceError = getEvmSendReviewError(value, sourceAddress)
+      const balanceError = getEvmSendReviewError(value, sourceAddress, undefined, t)
       if (balanceError) {
         await discard(value)
         if (attempt.isCurrent() && currentIntent.current === intentKey)
@@ -688,7 +689,7 @@ export function useEvmSendTransfer({
       })
     } catch (prepareError) {
       if (attempt.isCurrent() && currentIntent.current === intentKey)
-        setError(getEvmSendPrepareError(prepareError, nativeCurrencySymbol))
+        setError(getEvmSendPrepareError(prepareError, nativeCurrencySymbol, t))
     } finally {
       attempt.finish()
     }
@@ -735,7 +736,7 @@ export function useEvmSendTransfer({
         { assetId: asset.asset.id, recipient: current.recipient, amountRaw: nextAmountRaw },
         { feeSelection: nextFeeSelection }
       )
-      const balanceError = getEvmSendReviewError(replacement, current.sourceAddress)
+      const balanceError = getEvmSendReviewError(replacement, current.sourceAddress, undefined, t)
       if (balanceError) {
         throw new Error(balanceError.message)
       }
@@ -791,16 +792,21 @@ export function useEvmSendTransfer({
       return
     if (Date.now() >= review.value.review.expiresAt) {
       forget(review)
-      setError('The review expired. Prepare the transfer again.')
+      setError(t('send.reviewExpired'))
       return
     }
-    const walletError = getEvmSendReviewError(review.value, review.sourceAddress, {
-      assetKind: asset.asset.kind,
-      transferAmountRaw: review.amountRaw,
-      assetAvailableRaw: availableRaw,
-      nativeAvailableRaw,
-      nativeSymbol: nativeCurrencySymbol
-    })
+    const walletError = getEvmSendReviewError(
+      review.value,
+      review.sourceAddress,
+      {
+        assetKind: asset.asset.kind,
+        transferAmountRaw: review.amountRaw,
+        assetAvailableRaw: availableRaw,
+        nativeAvailableRaw,
+        nativeSymbol: nativeCurrencySymbol
+      },
+      t
+    )
     if (walletError) return setError(walletError.message)
     setError(null)
     try {
@@ -816,7 +822,7 @@ export function useEvmSendTransfer({
         (cause.code === 'expired' || cause.code === 'review-unavailable')
       )
         forget(review)
-      setError(getEvmSendPrepareError(cause, nativeCurrencySymbol))
+      setError(getEvmSendPrepareError(cause, nativeCurrencySymbol, t))
     }
   }
 
@@ -874,7 +880,7 @@ export function useEvmSendTransfer({
             const submission = task && getFundedTransfer(task)
             if (submission) onSubmitted(submission)
           },
-          describeError: cause => getEvmSendPrepareError(cause, nativeCurrencySymbol)
+          describeError: cause => getEvmSendPrepareError(cause, nativeCurrencySymbol, t)
         }
       : undefined
   const privateRouteCostFiat =
@@ -984,6 +990,7 @@ export function useEvmSendTransfer({
     privatePreviewReady,
     privatePreviewLoading,
     privatePreviewError,
+    privatePreviewReason,
     privatePreviewKey,
     loadTierPreviews,
     confirmationTime,

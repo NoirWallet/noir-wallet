@@ -28,10 +28,7 @@ export function ExportPrivateKey() {
     loadAttempt: catalog.loadAttempt
   })
 
-  const error =
-    exportState.errorMessage ??
-    catalog.catalogError?.message ??
-    (catalog.catalogError ? t('account.unavailable') : null)
+  const error = exportState.errorMessage ?? (catalog.catalogError ? t('account.unavailable') : null)
 
   if (exportState.privateKey) {
     return (

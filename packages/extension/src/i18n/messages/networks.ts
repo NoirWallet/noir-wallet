@@ -1,6 +1,90 @@
 import type { MessageCatalog } from '../translator'
 
 export const networksMessages = {
+  savedReconnect: [
+    'Saved. The active wallet will use this setting after it reconnects.',
+    '저장했습니다. 현재 지갑이 다시 연결되면 설정이 적용됩니다.',
+    '已儲存。目前的錢包重新連線後將套用此設定。'
+  ],
+  required: ['Required', '필수 입력 항목입니다', '必填'],
+  invalidField: ['Check this value', '입력한 값을 확인하세요', '請檢查輸入的值'],
+  invalidChainId: [
+    'Enter a positive decimal chain ID',
+    '체인 ID를 양의 십진 정수로 입력하세요',
+    '請輸入十進位正整數作為鏈 ID'
+  ],
+  fixedChainId: ['Chain ID cannot be changed', '체인 ID는 변경할 수 없습니다', '無法變更鏈 ID'],
+  builtInChain: ['This chain is built in', '기본 제공 체인입니다', '此鏈已內建'],
+  builtInMainnet: [
+    'This chain is built in on Mainnet',
+    '메인넷에 기본 제공되는 체인입니다',
+    '此鏈已內建於主網'
+  ],
+  builtInTestnet: [
+    'This chain is built in on Testnet',
+    '테스트넷에 기본 제공되는 체인입니다',
+    '此鏈已內建於測試網'
+  ],
+  invalidDecimals: [
+    'Enter a number from 0 to 255',
+    '0에서 255 사이의 숫자를 입력하세요',
+    '請輸入 0 至 255 的數字'
+  ],
+  invalidServiceUrl: [
+    'Enter an HTTPS URL without credentials, query parameters or a fragment.',
+    '인증 정보, 쿼리 매개변수, 프래그먼트가 없는 HTTPS URL을 입력하세요.',
+    '請輸入不含登入資訊、查詢參數或片段的 HTTPS 網址。'
+  ],
+  invalidLabel: [
+    'Enter a valid name of up to 64 characters.',
+    '유효한 이름을 64자 이내로 입력하세요.',
+    '請輸入不超過 64 個字元的有效名稱。'
+  ],
+  invalidSymbol: [
+    'Enter a valid symbol of up to 16 characters.',
+    '유효한 심볼을 16자 이내로 입력하세요.',
+    '請輸入不超過 16 個字元的有效代號。'
+  ],
+  presetRpc: [
+    'Select this RPC from the presets.',
+    '기본 제공 목록에서 이 RPC를 선택하세요.',
+    '請從預設清單中選擇此 RPC。'
+  ],
+  wrongRpcChain: [
+    'This RPC belongs to a different network.',
+    '다른 네트워크의 RPC입니다.',
+    '此 RPC 屬於其他網路。'
+  ],
+  rpcUnreachable: [
+    'Could not verify this RPC. Check the URL and try again.',
+    'RPC를 확인할 수 없습니다. URL을 확인하고 다시 시도하세요.',
+    '無法驗證此 RPC。請檢查網址後再試一次。'
+  ],
+  settingsChanged: [
+    'Network settings changed. Reopen settings and try again.',
+    '네트워크 설정이 변경되었습니다. 설정을 다시 열고 시도하세요.',
+    '網路設定已變更。請重新開啟設定後再試一次。'
+  ],
+  pendingTransactions: [
+    'Complete pending transactions before removing this network.',
+    '대기 중인 트랜잭션을 완료한 후 네트워크를 제거하세요.',
+    '請先完成待處理的交易，再移除此網路。'
+  ],
+  broadcastFirst: [
+    'Broadcast the signed EVM transaction first.',
+    '서명한 EVM 트랜잭션을 먼저 전송하세요.',
+    '請先廣播已簽署的 EVM 交易。'
+  ],
+  recoverFirst: [
+    'Recover the signed EVM transaction before switching networks.',
+    '네트워크를 전환하기 전에 서명한 EVM 트랜잭션을 복구하세요.',
+    '請先復原已簽署的 EVM 交易，再切換網路。'
+  ],
+  duplicateNode: [
+    'This node is already available.',
+    '이미 사용 가능한 노드입니다.',
+    '此節點已在清單中。'
+  ],
   editNetwork: ['Edit Network', '네트워크 편집', '編輯網路'],
   addNetwork: ['Add Network', '네트워크 추가', '新增網路'],
   saveNetwork: ['Save Network', '네트워크 저장', '儲存網路'],
@@ -53,7 +137,6 @@ export const networksMessages = {
     '탐색기 설정을 사용할 수 없습니다',
     '無法使用區塊瀏覽器設定'
   ],
-  pleaseRetry: ['Please try again.', '다시 시도해 주세요.', '請重試。'],
   explorerUpdated: ['Explorer updated', '탐색기를 업데이트했습니다', '已更新區塊瀏覽器'],
   explorerFailed: ['Explorer Update Failed', '탐색기 업데이트 실패', '區塊瀏覽器更新失敗'],
   checkExplorer: [
@@ -77,11 +160,6 @@ export const networksMessages = {
     'RPC Settings Unavailable',
     'RPC 설정을 사용할 수 없습니다',
     '無法使用 RPC 設定'
-  ],
-  loadRpcFailed: [
-    'Could not load RPC settings',
-    'RPC 설정을 불러오지 못했습니다',
-    '無法載入 RPC 設定'
   ],
   updateRpcFailed: [
     'Could not update RPC settings.',
@@ -214,18 +292,12 @@ export const networksMessages = {
     '已從錢包移除 {symbol}。'
   ],
   removeTokenFailed: ['Token Could Not Be Removed', '토큰을 제거하지 못했습니다', '無法移除代幣'],
-  retryRemoveToken: [
-    'Try removing the Token again.',
-    '토큰 제거를 다시 시도하세요.',
-    '請再試一次移除此代幣。'
-  ],
   changeVisibilityFailed: [
     'Token Visibility Could Not Be Changed',
     '토큰 표시 설정을 변경하지 못했습니다',
     '無法變更代幣顯示設定'
   ],
   enableTokenFailed: ['Token Could Not Be Enabled', '토큰을 활성화하지 못했습니다', '無法啟用代幣'],
-  tryAgain: ['Try again.', '다시 시도하세요.', '請重試。'],
 
   zcashAccount: ['Zcash account', 'Zcash 계정', 'Zcash 帳戶'],
   zcashUnavailable: [
@@ -260,9 +332,9 @@ export const networksMessages = {
     '無法載入備份設定。'
   ],
   birthdayBackupSaveFailed: [
-    'Could not change your backup setting. Try again.',
-    '백업 설정을 변경하지 못했습니다. 다시 시도하세요.',
-    '無法變更備份設定。請再試一次。'
+    'Could not change your backup setting.',
+    '백업 설정을 변경하지 못했습니다.',
+    '無法變更備份設定。'
   ],
   copyAddressWithValue: [
     'Copy {type} address: {address}',
@@ -278,6 +350,16 @@ export const networksMessages = {
     '產生新的隱私地址'
   ],
   shieldAddressHistory: ['Shield address history', 'Shield 주소 내역', 'Shield 地址紀錄'],
+  generateFailed: [
+    'Could not generate a Shield address.',
+    'Shield 주소를 생성하지 못했습니다.',
+    '無法產生 Shield 地址。'
+  ],
+  selectAddressFailed: [
+    'Could not select this address.',
+    '이 주소를 선택하지 못했습니다.',
+    '無法選擇此地址。'
+  ],
   derivationPath: ['Derivation path', '파생 경로', '衍生路徑'],
   accountPath: ['Account derivation path', '계정 파생 경로', '帳戶衍生路徑'],
   copyAccountPath: [

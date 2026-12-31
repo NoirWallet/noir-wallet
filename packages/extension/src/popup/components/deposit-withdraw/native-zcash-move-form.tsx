@@ -7,6 +7,7 @@ import {
   ZcashTransferSyncStatus
 } from '@/popup/components/zcash/ZcashTransferDetails'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { presentError } from '@/lib/errors'
 import { Button } from '@/popup/components/ui/button'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
@@ -69,7 +70,7 @@ export function NativeZcashMoveForm({
   const notice = migration
     ? maximumError
       ? {
-          message: maximumError instanceof Error ? maximumError.message : t('swap.maxFailed')
+          message: presentError(maximumError, t, t('swap.maxFailed'))
         }
       : migrationAmountError
         ? { message: migrationAmountError }
@@ -82,7 +83,7 @@ export function NativeZcashMoveForm({
   if (!transfer.available) {
     return (
       <div className="flex flex-1 items-center justify-center px-5">
-        <p className="text-center text-muted">{t('send.noAccount')}</p>
+        <p className="text-center text-muted">{t('portfolio.noAccount')}</p>
       </div>
     )
   }

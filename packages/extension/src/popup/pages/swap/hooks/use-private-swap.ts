@@ -27,7 +27,7 @@ import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { shieldProviders } from '@/services/shield/provider-registry'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
@@ -68,7 +68,6 @@ import {
 } from '@/services/shield/login'
 import { needsShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
-import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
@@ -592,8 +591,7 @@ export function usePrivateSwap(
   const connectRequired = Boolean(
     confidentialActive &&
     hardware &&
-    (shieldBalances.needsHardwareAuthorization ||
-      previewState.error === CONFIDENTIAL_SESSION_REQUIRED_ERROR)
+    (shieldBalances.needsHardwareAuthorization || previewState.reason === 'authorization')
   )
   const balanceLoading = !displayBalances && shieldBalances.loading
   const balanceError = !trustedBalances && !connectRequired ? shieldBalances.error : null
@@ -825,6 +823,7 @@ export function usePrivateSwap(
           : null,
       quoting: swap.isQuoting,
       quoteError: swap.quoteError,
+      quoteReason: swap.quoteReason,
       catalogError: Boolean(swap.catalogError && !swap.tokenIn),
       tokensLoading: swap.areTokensLoading && swap.sourceTokens.length === 0,
       destinationLoading: swap.isZecSource
@@ -923,8 +922,11 @@ export function usePrivateSwap(
           ? (confidentialReverseUnavailableReason ?? t('swap.reverseUnavailable'))
           : null,
       quoting: previewState.loading,
-      quoteError:
-        keyNotice ?? (balanceError ? classifyError(balanceError).userMessage : previewState.error),
+      quoteError: keyNotice ?? (balanceError ? presentError(balanceError, t) : previewState.error),
+      quoteReason:
+        keyNotice || balanceError || previewState.reason === 'authorization'
+          ? undefined
+          : previewState.reason,
       quoteRetryable: !keyNotice && Boolean(balanceError),
       balanceLoading,
       connecting: shieldBalances.connecting,
@@ -992,6 +994,7 @@ export function usePrivateSwap(
     previewOutput,
     previewRequest,
     previewState.error,
+    previewState.reason,
     previewState.loading,
     previewState.preview,
     sharedPair,

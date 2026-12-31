@@ -128,6 +128,8 @@ export async function requirePendingApproval(requestId: string): Promise<DAppApp
   return parsed.request
 }
 
+export class InvalidApprovalReview extends Error {}
+
 export async function updateApprovalReview(
   requestId: string,
   update: ApprovalReviewUpdate,
@@ -141,7 +143,7 @@ export async function updateApprovalReview(
   })
   if (!isRecord(response)) throw new Error(messages.failed)
   if (typeof response.error === 'string') throw new Error(response.error)
-  if (!isRecord(response.data)) throw new Error(messages.invalid)
+  if (!isRecord(response.data)) throw new InvalidApprovalReview(messages.invalid)
   return response.data
 }
 
@@ -269,7 +271,7 @@ export async function requireBonsaiApprovalReview(
     request.data.to !== reviewed.to ||
     request.data.amount !== reviewed.amount
   ) {
-    throw new Error(invalidMessage)
+    throw new InvalidApprovalReview(invalidMessage)
   }
 }
 

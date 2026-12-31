@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { presentHardwareError } from '@/services/hardware/signing-error'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   SigningSummaryReview,
@@ -86,6 +87,9 @@ export function LedgerDappApproval({
     const next = reduceLedgerApproval(stateRef.current, event)
     stateRef.current = next
     setState(next)
+    if (event.type === 'sign' && event.outcome.kind === 'rejected-on-device') {
+      setInlineError(tRef.current('signing.rejected'))
+    }
     if (!(next.phase === 'blocked' && next.block.kind === 'wrong-app')) {
       setOpenAppRejected(false)
     }
@@ -103,7 +107,7 @@ export function LedgerDappApproval({
     void openExpectedApp()
   }
 
-  const presentation = ledgerApprovalView(state, 'Confirm')
+  const presentation = ledgerApprovalView(state, t('common.confirm'))
 
   useEffect(() => {
     onSigningChangeRef.current?.(state.phase === 'signing')
@@ -126,9 +130,7 @@ export function LedgerDappApproval({
       if (type === 'INLINE_SIGNING_FAILED') {
         const text = Reflect.get(message, 'message')
         setInlineError(
-          typeof text === 'string' && text.trim()
-            ? text
-            : tRef.current('ledgerApproval.signingCouldNotStart')
+          presentHardwareError(text, tRef.current, 'ledgerApproval.signingCouldNotStart')
         )
         dispatch({ type: 'approve-cancelled' })
         return
@@ -294,6 +296,7 @@ export function LedgerDappApproval({
 
   async function onPrimary(): Promise<void> {
     if (stateRef.current.phase === 'signing' || stateRef.current.phase === 'rechecking') return
+    setInlineError(null)
     if (stateRef.current.phase === 'ready') {
       await approveAndWait()
       return
@@ -411,9 +414,7 @@ export function LedgerDappApproval({
         if (!accepted) {
           lifetime.current = new AbortController()
           setInlineError(
-            typeof reported === 'string' && reported.trim()
-              ? reported
-              : tRef.current('ledgerApproval.signingCouldNotStart')
+            presentHardwareError(reported, tRef.current, 'ledgerApproval.signingCouldNotStart')
           )
           return
         }
@@ -421,9 +422,7 @@ export function LedgerDappApproval({
       } catch (error) {
         lifetime.current = new AbortController()
         setInlineError(
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : tRef.current('ledgerApproval.signingCouldNotStart')
+          presentHardwareError(error, tRef.current, 'ledgerApproval.signingCouldNotStart')
         )
       }
     } finally {
@@ -446,7 +445,7 @@ export function LedgerDappApproval({
   }
 
   const notice =
-    inlineError && state.sheet === null ? (
+    inlineError && state.sheet === null && state.phase !== 'signing' ? (
       <>
         {review.notice}
         <p className="text-sm text-destructive" role="alert">

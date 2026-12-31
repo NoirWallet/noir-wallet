@@ -1,4 +1,5 @@
 import { request } from '@/lib/fetch'
+import { readBusinessMessage } from './business-message'
 
 export const NOIR_API_URL = __SERVICE_CONFIG__.noirApiUrl
 
@@ -17,7 +18,8 @@ export class NoirApiError extends Error {
   constructor(
     message: string,
     readonly status: number | null,
-    readonly code: string | number | null
+    readonly code: string | number | null,
+    readonly userMessage?: string
   ) {
     super(message)
     this.name = 'NoirApiError'
@@ -64,7 +66,7 @@ function segment(value: string): string {
   return encodeURIComponent(value)
 }
 
-/** No error body, URL, headers or token is included in errors or logs. */
+/** Raw bodies, URLs, headers and tokens are never included in errors or logs. */
 export class NoirApiClient {
   protected readonly origin: URL
   private readonly fetcher: typeof fetch
@@ -165,7 +167,11 @@ export class NoirApiClient {
         (record(envelope?.details) ? envelope.details.code : null)
     )
     if (!response.ok || !envelope || envelope.code !== 0 || !('data' in envelope)) {
-      throw new NoirApiError(messageFor(response.status, code), response.status, code)
+      const userMessage =
+        response.ok && code !== null && code !== 0 && code !== '0'
+          ? readBusinessMessage(envelope?.message)
+          : undefined
+      throw new NoirApiError(messageFor(response.status, code), response.status, code, userMessage)
     }
     const data = envelope.data
     if (!options.validate(data)) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { getSwapQuoteFailureMessage } from '@/services/swap/swap-quote-error-message'
+import { getSwapQuoteIssue, type SwapQuoteIssue } from '@/services/swap/swap-quote-error-message'
+import { useTranslation } from '@/i18n'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
 import { zecToZats } from '@/core/transactions/native-zec-intents-swap'
@@ -36,11 +37,13 @@ export function useZcashBalanceTransferQuote({
   readonly reviewing: boolean
   readonly confirmationInFlight: RefObject<boolean>
 }) {
+  const { t } = useTranslation()
   const [quote, setQuote] = useState<{ key: string; review: NativeZecIntentsSwapReview } | null>(
     null
   )
   const { begin, stage, reset, accept, isAccepted, describe } = useQuoteReview()
-  const [error, setError] = useState<string | null>(null)
+  const [issue, setIssue] = useState<SwapQuoteIssue | null>(null)
+  const error = issue?.message ?? null
   const [retryCount, setRetryCount] = useState(0)
   const submittingQuoteId = useRef<string | null>(null)
   const reviewScope =
@@ -81,7 +84,7 @@ export function useZcashBalanceTransferQuote({
 
   useEffect(() => {
     setQuote(null)
-    setError(null)
+    setIssue(null)
     if (!key || !scope) return
     const { network, walletId, accountId, fundingSource, refundAddress } = scope
     const assetId = `${getZcashChainId(network)}/slip44:133`
@@ -127,13 +130,13 @@ export function useZcashBalanceTransferQuote({
             review.expiresAt <= Date.now() + 5_000
           ) {
             void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
-            setError('Quote changed. Try again.')
+            setIssue({ reason: 'details-changed', message: t('swap.quoteChanged') })
             return
           }
           setQuote({ key, review })
         })
         .catch(cause => {
-          if (!cancelled) setError(getSwapQuoteFailureMessage(cause))
+          if (!cancelled) setIssue(getSwapQuoteIssue(cause, t))
         })
     }, 800)
     return () => {
@@ -155,13 +158,14 @@ export function useZcashBalanceTransferQuote({
       if (reviewedQuote) accept(reviewScope, reviewedQuote.quoteId)
     },
     error,
+    reason: issue?.reason,
     ready,
     reviewReady,
     loading,
     submittingQuoteId,
     invalidate: () => {
       setQuote(null)
-      setError('Quote changed. Try again.')
+      setIssue({ reason: 'details-changed', message: t('swap.quoteChanged') })
     },
     retry
   }

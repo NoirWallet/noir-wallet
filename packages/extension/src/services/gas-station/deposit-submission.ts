@@ -1,3 +1,5 @@
+import { english, type Translator } from '@/i18n/translator'
+import { isUserRejectedSigning } from '@/lib/signing-rejection'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import {
@@ -129,15 +131,16 @@ export async function submitGasStationDeposit(
   send: PreparedDepositSend,
   scope: string | null,
   onBroadcast: () => void,
-  zcash?: ZcashDepositSendDependencies
+  zcash?: ZcashDepositSendDependencies,
+  t: Translator = english
 ): Promise<string | null> {
   try {
     const submission = await approveGasStationDepositSend(send, undefined, zcash)
     if (submission.family === 'zcash' && submission.value.step === 'failed') {
-      return submission.value.error || 'Zcash deposit failed. Check activity before retrying.'
+      return t('gasStation.zcashDepositFailed')
     }
     if (!isBroadcastGasStationDeposit(submission)) {
-      return 'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
+      return t('gasStation.awaitingBroadcast')
     }
 
     onBroadcast()
@@ -150,11 +153,13 @@ export async function submitGasStationDeposit(
         throw new Error('Wallet changed; return to this account before reporting')
       }
       await gasStationApi.reportDeposit({ deposit_address: send.quote.depositAddress })
-    } catch (error) {
-      console.error(error)
+    } catch {
+      console.error('[Gas Station] Deposit reporting failed')
     }
     return null
-  } catch (error) {
-    return `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
+  } catch (cause) {
+    return isUserRejectedSigning(cause)
+      ? t('signing.rejected')
+      : t('gasStation.submissionUncertain')
   }
 }

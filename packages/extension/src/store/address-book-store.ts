@@ -4,6 +4,7 @@ import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   ADDRESS_BOOK_MAX_CONTACTS,
+  ContactValidationError,
   createAddressBookContact,
   migrateLegacyContacts,
   normalizeAddressBookAddress,
@@ -46,7 +47,7 @@ function mergeContact(
   const existingIndex = contacts.findIndex(entry => entry.id === contact.id)
   if (existingIndex < 0) {
     if (contacts.length >= ADDRESS_BOOK_MAX_CONTACTS) {
-      throw new Error(`Address Book supports up to ${ADDRESS_BOOK_MAX_CONTACTS} contacts`)
+      throw new ContactValidationError('limit')
     }
     return [...contacts, contact]
   }

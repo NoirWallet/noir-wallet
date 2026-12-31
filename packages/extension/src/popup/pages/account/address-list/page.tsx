@@ -118,7 +118,7 @@ function ReadyAddressList({ scope }: { readonly scope: ReadyAddressListScope }) 
           <AddressLoadError
             message={t(`portfolio.${error}`)}
             retryLabel={t(receive ? 'portfolio.tryAgain' : 'common.retry')}
-            onRetry={error === 'loadAccountAddressesFailed' ? reload : undefined}
+            onRetry={error === 'loadAddressesFailed' ? reload : undefined}
             className="mt-5"
           />
         ) : groups.filtered.length === 0 && missingFamilies.length === 0 ? (

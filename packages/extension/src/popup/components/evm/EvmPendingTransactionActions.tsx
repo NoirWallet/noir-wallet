@@ -11,7 +11,7 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { cn } from '@/lib/utils'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
@@ -487,7 +487,7 @@ export function EvmPendingTransactionActions({
           markUnavailable()
         } else {
           console.error('[Activity] Update transaction failed', error)
-          toast.error(classifyError(error).userMessage)
+          toast.error(presentError(error, t))
         }
       }
     } finally {

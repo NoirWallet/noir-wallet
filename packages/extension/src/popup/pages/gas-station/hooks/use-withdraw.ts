@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
+import { gasStationFeedback, WithdrawalCommandError } from '@/services/gas-station/errors'
 import type { WithdrawalIntent } from '@/core/gas-station/asset-withdrawal-intent'
 import {
   dismissRecoveredSubmission,
-  sendWithdrawalCommand,
-  WithdrawalCommandError
+  sendWithdrawalCommand
 } from '@/services/gas-station/withdrawal-client'
 
 export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: () => void) {
+  const { t } = useTranslation()
   const [review, setReview] = useState<{ id: string; intent: WithdrawalIntent } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -56,13 +58,13 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
             // Keep the previous submission error if recovery is unavailable.
           }
         }
-        setError(cause instanceof Error ? cause.message : 'Withdrawal unavailable')
+        setError(gasStationFeedback(cause, t, t('gasStation.withdrawalUnavailable')))
       } finally {
         inFlight.current = false
         setBusy(false)
       }
     },
-    [scope, enabled]
+    [scope, enabled, t]
   )
   const cancel = useCallback(() => {
     const id = reviewId.current
@@ -75,7 +77,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     if (inFlight.current) return false
     const id = review?.id
     if (!id || !scope || !enabled) {
-      setError('Withdrawal review is unavailable. Reopen the withdrawal and try again.')
+      setError(t('gasStation.withdrawalReviewUnavailable'))
       return false
     }
     // The review visible to the user is the authority for this click; a stale
@@ -118,14 +120,18 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
           setReview(null)
           setRetryPending(false)
         }
-        setError(cause instanceof Error ? cause.message : 'Withdrawal unavailable')
+        setError(
+          cause instanceof WithdrawalCommandError && cause.retryable
+            ? t('gasStation.withdrawalUnknown')
+            : gasStationFeedback(cause, t, t('gasStation.withdrawalUnavailable'))
+        )
       }
       return false
     } finally {
       inFlight.current = false
       if (activeScope.current === scope) setBusy(false)
     }
-  }, [scope, enabled, review])
+  }, [scope, enabled, review, t])
   useEffect(() => {
     if (!scope || !enabled) return
     let cancelled = false

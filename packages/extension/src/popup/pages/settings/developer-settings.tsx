@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { resolveActiveEvmNetworkConfig } from '@/core/chains/evm-runtime-config'
@@ -75,7 +76,7 @@ export function DeveloperSettings() {
       setSwitching(false)
       await alert({
         title: t('settings.networkSwitchUnavailable'),
-        message: error instanceof Error ? error.message : t('settings.networkSwitchFailed')
+        message: presentError(error, t, t('settings.networkSwitchFailed'))
       })
     }
   }
@@ -102,9 +103,8 @@ export function DeveloperSettings() {
       else toast.info('No activity to clear')
     } catch (error) {
       await alert({
-        title: 'Could not clear activity',
-        message:
-          error instanceof Error ? error.message : 'Check the account and network and try again.'
+        title: t('settings.clearActivityFailed'),
+        message: presentError(error, t, t('settings.checkAccountNetwork'))
       })
     } finally {
       setClearing(false)

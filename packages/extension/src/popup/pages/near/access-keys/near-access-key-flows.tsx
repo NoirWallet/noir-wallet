@@ -3,7 +3,8 @@ import { Icon } from '@iconify/react'
 import { shuffleVerificationWordOptions } from '@/core/wallet/recovery-phrase-confirmation'
 import type { VerificationWordOption } from '@/core/wallet/recovery-phrase-confirmation'
 import { readNearChainPublicKey } from '@/core/chains/near/access-keys'
-import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
+import { nearLedgerErrorKey } from './access-key-screen'
+import { presentError } from '@/lib/errors'
 import {
   clearNearLedgerKeySession,
   openNearLedgerKeyTab,
@@ -642,6 +643,7 @@ function isEd25519PublicKey(value: string): boolean {
 }
 
 function useNearLedgerKeyTab(onDone: () => void, alive: RefObject<boolean>) {
+  const { t } = useTranslation()
   const [tab, setTab] = useState<NearLedgerKeyTab | null>(null)
   const [busy, setBusy] = useState(false)
   const [deviceError, setDeviceError] = useState<string | null>(null)
@@ -664,7 +666,7 @@ function useNearLedgerKeyTab(onDone: () => void, alive: RefObject<boolean>) {
       onError: message => {
         if (!alive.current) return
         setBusy(false)
-        setDeviceError(message)
+        setDeviceError(t(nearLedgerErrorKey(message), { app: 'NEAR' }))
         forgetTab()
       },
       onClosed: () => {
@@ -673,7 +675,7 @@ function useNearLedgerKeyTab(onDone: () => void, alive: RefObject<boolean>) {
         forgetTab()
       }
     })
-  }, [alive, tab])
+  }, [alive, tab, t])
 
   const openLedgerTab = useCallback(
     async (input: NearLedgerKeyRequestInput) => {
@@ -692,12 +694,12 @@ function useNearLedgerKeyTab(onDone: () => void, alive: RefObject<boolean>) {
       } catch (error) {
         if (!alive.current) return
         setBusy(false)
-        setDeviceError(formatHardwareSigningError(error))
+        setDeviceError(presentError(error, t, t('nearAccessKey.openLedgerFailed')))
       } finally {
         opening.current = false
       }
     },
-    [alive]
+    [alive, t]
   )
 
   return {

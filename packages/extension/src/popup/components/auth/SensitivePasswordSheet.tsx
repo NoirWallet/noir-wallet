@@ -19,6 +19,7 @@ export function SensitivePasswordSheet({
   notices,
   password,
   errorMessage,
+  passwordInvalid,
   busy,
   confirmLabel,
   confirmVariant = 'default',
@@ -36,6 +37,7 @@ export function SensitivePasswordSheet({
   readonly notices?: readonly string[]
   readonly password: string
   readonly errorMessage: string | null
+  readonly passwordInvalid: boolean
   readonly busy: boolean
   readonly confirmLabel?: string
   readonly confirmVariant?: 'default' | 'destructive'
@@ -71,7 +73,7 @@ export function SensitivePasswordSheet({
         label={t('nearAccessKey.walletPassword')}
         value={password}
         disabled={busy}
-        invalid={errorMessage === t('nearAccessKey.incorrectPassword')}
+        invalid={passwordInvalid}
         onChange={onPassword}
         onEnter={onConfirm}
       />

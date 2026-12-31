@@ -3,11 +3,14 @@ import { Icon } from '@iconify/react'
 
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import { getAccountNameValidationError, normalizeAccountName } from '@/core/wallet/account-name'
+import {
+  getAccountNameValidationError,
+  MAX_ACCOUNT_NAME_CODE_POINTS,
+  normalizeAccountName
+} from '@/core/wallet/account-name'
 import { MAX_SELECTABLE_ACCOUNT_INDEX } from '@/core/wallet/account-index'
 import {
   parseSoftwareAccountIndex,
-  SOFTWARE_ACCOUNT_INDEX_ERROR,
   softwareAccountPath,
   isSoftwareAccountPathFamily,
   type SoftwareAccountPathNetwork
@@ -24,8 +27,6 @@ import { Input } from '../ui/input'
 
 const SHEET_CLASS =
   'flex max-h-[calc(100%-16px)] flex-col gap-6 rounded-t-[20px] border-0 bg-popover px-4 pb-10 pt-5 [&>[data-slot=dialog-close]]:right-3 [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:opacity-100 [&>[data-slot=dialog-close]>svg]:size-6'
-
-const ADDED_INDEX_MESSAGE = 'This account is already added.'
 
 export type SoftwareAccountFormSelection = {
   readonly accountName: string
@@ -118,7 +119,11 @@ function AddSoftwareAccountForm(props: {
               setName(event.target.value)
             }}
           />
-          {nameError !== null && <span className="block text-xs text-danger">{nameError}</span>}
+          {nameError !== null && (
+            <span className="block text-xs text-danger">
+              {t('onboarding.accountNameInvalid', { max: MAX_ACCOUNT_NAME_CODE_POINTS })}
+            </span>
+          )}
         </label>
         <div className="space-y-1">
           <div className="flex items-center justify-between px-1">
@@ -168,10 +173,13 @@ function AccountPathIndexSheet(props: {
   readonly occupiedIndexes: readonly number[]
   readonly onConfirm: (index: number) => void
 }) {
+  const { t } = useTranslation()
   const occupied = useRef(new Set(props.occupiedIndexes)).current
   const [indexDraft, setIndexDraft] = useState(String(props.derivationIndex))
   const parsed = parseSoftwareAccountIndex(indexDraft)
-  const indexError = parsed.ok ? '' : parsed.message || SOFTWARE_ACCOUNT_INDEX_ERROR
+  const indexError = parsed.ok
+    ? ''
+    : t('account.invalidIndex', { max: MAX_SELECTABLE_ACCOUNT_INDEX })
   const indexTaken = parsed.ok && occupied.has(parsed.index)
   const atMin = parsed.ok && parsed.index === 0
   const atMax = parsed.ok && parsed.index === MAX_SELECTABLE_ACCOUNT_INDEX
@@ -238,7 +246,7 @@ function AccountPathIndexSheet(props: {
           </span>
         </div>
         {indexError !== '' && <p className="text-xs text-danger">{indexError}</p>}
-        {indexTaken && <p className="text-xs text-danger">{ADDED_INDEX_MESSAGE}</p>}
+        {indexTaken && <p className="text-xs text-danger">{t('account.indexTaken')}</p>}
       </div>
       <Button
         type="button"

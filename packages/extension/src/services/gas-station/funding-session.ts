@@ -1,7 +1,6 @@
 import type { GasStationFundingStartInput } from '@/core/gas-station/funding-task'
 import type { GasStationFundingTask } from '@/core/gas-station/funding-task'
 import type { Translator } from '@/i18n/translator'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import {
   GasStationFundingTaskMissingError,
   startGasStationFunding,
@@ -50,18 +49,22 @@ export async function runGasStationFunding(
       taskId = (await client.start(input.start)).id
       setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING', taskId })
     }
-    finished = await client.wait(taskId, task => {
-      setNetworkFeeFunding(sessionKey, {
-        phase:
-          task.status === 'submitting' || task.gasStatus === 'SETTLED' ? 'submitting' : 'funding',
-        status: task.gasStatus,
-        amount: task.amount
-      })
-    })
+    finished = await client.wait(
+      taskId,
+      task => {
+        setNetworkFeeFunding(sessionKey, {
+          phase:
+            task.status === 'submitting' || task.gasStatus === 'SETTLED' ? 'submitting' : 'funding',
+          status: task.gasStatus,
+          amount: task.amount
+        })
+      },
+      t
+    )
     if (finished.status === 'failed') {
       release()
       return {
-        error: localizeGasStationMessage(finished.error ?? t('gasStation.gasRequestIncomplete'), t)
+        error: finished.error || t('gasStation.gasRequestIncomplete')
       }
     }
     await input.continue(finished)
@@ -70,14 +73,12 @@ export async function runGasStationFunding(
   } catch (cause) {
     if (!taskId || cause instanceof GasStationFundingTaskMissingError) {
       release()
-      return { error: localizeGasStationMessage(input.describeError(cause), t) }
+      return { error: input.describeError(cause) }
     }
     // Unfreeze the page but keep the task: it may have funded or submitted the transaction.
     setNetworkFeeFunding(sessionKey, { phase: null, status: null })
     return {
-      error: finished
-        ? t('transaction.checkActivity')
-        : localizeGasStationMessage(input.describeError(cause), t),
+      error: finished ? t('transaction.checkActivity') : input.describeError(cause),
       resumable: true
     }
   }

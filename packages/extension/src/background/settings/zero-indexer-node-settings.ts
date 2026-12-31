@@ -1,4 +1,5 @@
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { NetworkSettingsError } from '@/core/chains/network-settings-error'
 import {
   fetchZeroIndexerRegistry,
   probeZeroIndexerNode,
@@ -197,7 +198,7 @@ export async function addCustomZeroIndexerNode(
     ...existingPreferences.networks[DEFAULT_NETWORK].customEndpoints
   ]
   if (existing.some(item => normalizeZeroIndexerUrl(item.url) === endpoint.url)) {
-    throw new Error('This ZeroIndexer endpoint is already available')
+    throw new NetworkSettingsError('networks.duplicateNode', 'Duplicate ZeroIndexer endpoint')
   }
   const latencyMs = await verifyZcashRpcEndpoint(endpoint, DEFAULT_NETWORK)
   return enqueue(async () => {
@@ -208,7 +209,7 @@ export async function addCustomZeroIndexerNode(
       ...preferences.networks[network].customEndpoints
     ]
     if (configured.some(item => normalizeZeroIndexerUrl(item.url) === endpoint.url)) {
-      throw new Error('This ZeroIndexer endpoint is already available')
+      throw new NetworkSettingsError('networks.duplicateNode', 'Duplicate ZeroIndexer endpoint')
     }
     preferences.networks[network].customEndpoints.push(endpoint)
     await chrome.storage.local.set({ [ZERO_INDEXER_NODES_STORAGE_KEY]: preferences })

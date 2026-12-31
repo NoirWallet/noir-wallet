@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { isSwapQuotePriceMoved } from '@/services/swap/swap-quote-error-message'
+import {
+  isSwapQuotePriceMoved,
+  type SwapQuoteReason
+} from '@/services/swap/swap-quote-error-message'
+import { useTranslation } from '@/i18n'
 import { getSwapFormFailure, prepareSwapFormReview } from '@/services/swap/swap-network-fee'
 import {
   discardSwapFee,
@@ -14,6 +18,7 @@ import {
 } from '@/services/swap/swap-fee-workflow'
 
 export interface SwapFormNetworkFeeState extends SwapFeeResult {
+  readonly reason?: SwapQuoteReason
   readonly review: RheaSwapReviewView | null
   readonly loading: boolean
 }
@@ -34,6 +39,7 @@ export function useSwapFormNetworkFee(
     readonly setDepositAddress: (address: string) => void
   }
 ): SwapFormNetworkFeeState {
+  const { t } = useTranslation()
   const [state, setState] = useState<SwapFormNetworkFeeState & { feeKey?: string }>(idleState)
   const sequence = useRef(0)
   const prepared = useRef<SwapFeeResult | null>(null)
@@ -88,7 +94,12 @@ export function useSwapFormNetworkFee(
       try {
         review ??= await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent })
         if (!review || !isCurrent()) return
-        const result = await prepareSwapFee({ ...current, quote }, review, isCurrent)
+        const result = await prepareSwapFee(
+          { ...current, quote },
+          review,
+          isCurrent,
+          current.purpose === 'wallet-swap' ? t : undefined
+        )
         if (!result || !isCurrent()) {
           discardSwapFee(result)
           return
@@ -107,15 +118,21 @@ export function useSwapFormNetworkFee(
           setState(waitingState)
           return
         }
-        const message = getSwapFormFailure(error, review ? 'fee' : 'review', refreshing)
-        if (!message) return
+        const issue = getSwapFormFailure(
+          error,
+          review ? 'fee' : 'review',
+          refreshing,
+          current.purpose === 'wallet-swap' ? t : undefined
+        )
+        if (!issue) return
         setState({
           ...idleState,
           feeKey,
           review: previous?.review === review ? review : null,
           required: true,
           ready: false,
-          error: message
+          reason: issue.reason,
+          error: issue.message
         })
       }
     })()

@@ -1,3 +1,4 @@
+import { GasStationError, gasStationFailure } from '@/services/gas-station/errors'
 import { sha256 } from '@noble/hashes/sha256'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import {
@@ -195,7 +196,7 @@ function parseIntent(input: unknown): WithdrawalIntent {
   const fields = input as Record<string, unknown>
   const { amount } = fields
   if (typeof amount !== 'string' || gasStationWithdrawalIntentAmountRaw(amount) === null)
-    throw new Error('Invalid withdrawal intent')
+    throw new GasStationError('gasStation.invalidWithdrawalAmount')
   if (typeof fields.asset_id === 'string') {
     if (fields.chain !== undefined || fields.token !== undefined)
       throw new Error('Invalid withdrawal intent')
@@ -225,7 +226,7 @@ function parseIntent(input: unknown): WithdrawalIntent {
     throw new Error('Invalid withdrawal intent')
   const family = fields.chain === 'sol' ? 'solana' : fields.chain === 'near' ? 'near' : 'evm'
   if (!isGasStationWithdrawRecipient(family, fields.recipient))
-    throw new Error('Invalid withdrawal recipient')
+    throw new GasStationError('gasStation.invalidWithdrawalRecipient')
   return {
     chain: fields.chain,
     token: fields.token,
@@ -268,7 +269,7 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
     (await credentialSession.getCredentialBinding(current.keyDomainId)).globalUnlockEpoch !==
       entry.unlockEpoch
   )
-    throw new Error('Active account changed during withdrawal')
+    throw new GasStationError('gasStation.accountChangedWithdrawal')
   const snapshot = await readWithdrawalSnapshot(dependencies)
   assertStablecoinWithdrawalAccount(snapshot, current, entry.intent)
 }
@@ -279,9 +280,9 @@ async function resolveAssetWithdrawal(
   const catalog = await backgroundSwapTokenCatalog.read()
   const token = findGasStationWithdrawCatalogToken(catalog, intent.asset_id, network)
   const family = token ? resolveGasStationWithdrawFamily(token.blockchain, network) : null
-  if (!token || !family) throw new Error('Withdrawal destination or asset unavailable')
+  if (!token || !family) throw new GasStationError('gasStation.withdrawalDestinationUnavailable')
   if (!isGasStationWithdrawRecipient(family, intent.recipient))
-    throw new Error('Invalid withdrawal recipient')
+    throw new GasStationError('gasStation.invalidWithdrawalRecipient')
   const recipient = normalizeGasStationWithdrawRecipient(family, intent.recipient)
   return { family, recipient, chain: token.blockchain, token: token.symbol }
 }
@@ -311,13 +312,13 @@ async function validate(
   ])
   if (isAssetIntent(entry.intent)) {
     if (!isGasStationWithdrawRecipient(family, recipient))
-      throw new Error('Invalid withdrawal recipient')
+      throw new GasStationError('gasStation.invalidWithdrawalRecipient')
   } else {
     const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
     if (
       !local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient)
     )
-      throw new Error('Withdrawal address does not belong to the active account')
+      throw new GasStationError('gasStation.withdrawalAddressMismatch')
     const stablecoin = entry.intent
     const enabled = chains.find(item => item.chain === stablecoin.chain)
     if (
@@ -328,10 +329,10 @@ async function validate(
         item => item.chain_family === family && item.address === recipient && item.bound
       )
     )
-      throw new Error('Withdrawal destination or asset unavailable')
+      throw new GasStationError('gasStation.withdrawalDestinationUnavailable')
   }
   if (!canWithdrawGasStationAmount(gasStationWithdrawalIntentAmountRaw(amount), balance, 'exact'))
-    throw new Error('Insufficient available Gas Station balance')
+    throw new GasStationError('gasStation.insufficientAvailableBalance')
   await assertScope(entry, dependencies)
 }
 
@@ -393,7 +394,7 @@ export function handleGasStationWithdrawal(
     }
     if (message.action === 'prepare' || message.action === 'recover') {
       if (message.action === 'prepare' && pending.size >= 100)
-        throw new Error('Too many pending withdrawals')
+        throw new GasStationError('gasStation.tooManyPendingWithdrawals')
       let intent = message.action === 'prepare' ? parseIntent(message.intent) : null
       if (intent && isAssetIntent(intent)) {
         const resolved = await resolveAssetWithdrawal(intent, dependencies.network)
@@ -401,7 +402,7 @@ export function handleGasStationWithdrawal(
       }
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
-        throw new Error('Active account unavailable')
+        throw new GasStationError('gasStation.activeAccountUnavailable')
       const snapshot = await readWithdrawalSnapshot(dependencies)
       assertStablecoinWithdrawalAccount(snapshot, scope, intent)
       const keyDomain = snapshot.keyDomains.find(item => item.id === scope.keyDomainId)
@@ -422,7 +423,8 @@ export function handleGasStationWithdrawal(
           candidate.unlockEpoch === unlockEpoch
       )
       if (outstanding) {
-        if (message.action === 'prepare') throw new Error('Finish the pending withdrawal first')
+        if (message.action === 'prepare')
+          throw new GasStationError('gasStation.finishPendingWithdrawal')
         outstanding[1].documentId = documentId
         return { id: outstanding[0], intent: outstanding[1].intent }
       }
@@ -435,7 +437,7 @@ export function handleGasStationWithdrawal(
         ) {
           if (recovery.result) {
             if (message.action === 'prepare')
-              throw new Error('Review the previous withdrawal first')
+              throw new GasStationError('gasStation.reviewPreviousWithdrawal')
             return { submission: recovery.result, recoveryId: recovery.id }
           }
           const restored: Pending = {
@@ -448,10 +450,11 @@ export function handleGasStationWithdrawal(
           }
           await assertScope(restored, dependencies)
           pending.set(recovery.id, restored)
-          if (message.action === 'prepare') throw new Error('Finish the pending withdrawal first')
+          if (message.action === 'prepare')
+            throw new GasStationError('gasStation.finishPendingWithdrawal')
           return { id: recovery.id, intent: recovery.intent }
         }
-        throw new Error('Another withdrawal is awaiting confirmation')
+        throw new GasStationError('gasStation.anotherWithdrawalPending')
       }
       if (message.action === 'recover') return null
       if (!entry || !intent) throw new Error('Invalid withdrawal intent')
@@ -472,10 +475,10 @@ export function handleGasStationWithdrawal(
       entry.documentId !== documentId ||
       (entry.expiresAt <= Date.now() && !entry.signed)
     )
-      throw new Error('Withdrawal review expired')
+      throw new GasStationError('gasStation.withdrawalReviewExpired')
     const existing = inFlight.get(id)
     if (existing) return existing
-    if (submittingId) throw new Error('Finish the pending withdrawal first')
+    if (submittingId) throw new GasStationError('gasStation.finishPendingWithdrawal')
     submittingId = id
     const task = (async () => {
       await assertScope(entry, dependencies)
@@ -483,7 +486,7 @@ export function handleGasStationWithdrawal(
       // A signed request is retained across transport failures and retried verbatim.
       if (!entry.signed) {
         const recovery = await readRecovery()
-        if (recovery) throw new Error('Finish the pending withdrawal first')
+        if (recovery) throw new GasStationError('gasStation.finishPendingWithdrawal')
         await validate(entry, api, dependencies)
         const time = Date.now()
         const idempotency_key = crypto.randomUUID()
@@ -565,7 +568,7 @@ export function handleGasStationWithdrawal(
         if (recovery?.id === id) await chrome.storage.session.remove(RECOVERY_KEY).catch(() => {})
       }
       respond({
-        error: error instanceof Error ? error.message : 'Withdrawal unavailable',
+        error: gasStationFailure(error) ?? 'gasStation.withdrawalUnavailable',
         retryable
       })
     })
@@ -989,7 +992,8 @@ export function handleGasStationZecAddress(
   }
   void (async () => {
     const scope = await dependencies.readActiveScope()
-    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    if (!scope || scope.network !== dependencies.network)
+      throw new GasStationError('gasStation.activeAccountChanged')
     // Gas credit belongs to the Gas Station signing wallet, even when a later account is active.
     const identitySource =
       message.primary === true
@@ -1001,7 +1005,7 @@ export function handleGasStationZecAddress(
       network: scope.network
     })
     if (identity.family !== 'zec' || !isZecBindAddress(identity.address)) {
-      throw new Error('ZEC Gas Station address unavailable')
+      throw new GasStationError('gasStation.addressUnavailable')
     }
     return { family: 'zec' as const, address: identity.address }
   })()
@@ -1048,7 +1052,8 @@ export function handleGasStationZecQuoteViewer(
   }
   void (async () => {
     const scope = await dependencies.readActiveScope()
-    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    if (!scope || scope.network !== dependencies.network)
+      throw new GasStationError('gasStation.activeAccountChanged')
     const viewer = await resolveZcashOneClickViewer(
       { network: scope.network, walletId: scope.keyDomainId, accountId: scope.accountId },
       refundTo,

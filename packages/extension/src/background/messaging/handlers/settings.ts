@@ -1,4 +1,5 @@
 import { backgroundServices } from '../../bootstrap/services'
+import { NetworkSettingsError } from '@/core/chains/network-settings-error'
 import {
   applyChainEndpointSettings,
   updateChainEndpointSettings
@@ -64,7 +65,8 @@ function respondWithZeroIndexerNodeUpdate(
     .catch(error =>
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : 'Could not update broadcast nodes'
+        error:
+          error instanceof NetworkSettingsError ? error.key : 'Could not update broadcast nodes'
       })
     )
 }
@@ -78,9 +80,7 @@ function respondWithCustomEvmNetworkUpdate(
     .catch(error =>
       sendResponse({
         error:
-          error instanceof Error && error.message.length <= 256
-            ? error.message
-            : 'Network settings could not be saved'
+          error instanceof NetworkSettingsError ? error.key : 'Network settings could not be saved'
       })
     )
 }
@@ -228,8 +228,8 @@ export const settingsHandlers: RuntimeHandlerMap = {
       .catch(error => {
         sendResponse({
           error:
-            error instanceof Error && error.message.length <= 256
-              ? error.message
+            error instanceof NetworkSettingsError
+              ? error.key
               : 'Chain endpoint settings could not be applied'
         })
       })

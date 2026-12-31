@@ -93,11 +93,6 @@ export const portfolioMessages = {
   checked: ['Checked: {status}', '확인 결과: {status}', '查詢結果：{status}'],
   generating: ['Generating...', '생성 중…', '正在產生…'],
   openWalletTab: ['Open wallet tab', '지갑 탭 열기', '開啟錢包分頁'],
-  openWalletFailed: [
-    'Could not open the wallet tab.',
-    '지갑 탭을 열지 못했습니다.',
-    '無法開啟錢包分頁。'
-  ],
   generateQr: ['Generate QR Code', 'QR 코드 생성', '產生 QR 碼'],
   noReceiveAddress: [
     'Receiving address unavailable',
@@ -293,11 +288,6 @@ export const portfolioMessages = {
     '계정 주소를 불러올 수 없습니다',
     '無法載入帳戶地址'
   ],
-  receiveLoadAddressesFailed: [
-    'Unable to load account addresses.',
-    '계정 주소를 불러올 수 없습니다.',
-    '無法載入帳戶地址。'
-  ],
   addNetworks: ['Add more networks', '네트워크 추가', '新增網路'],
   addNow: ['Add now', '지금 추가', '立即新增'],
   moreNetworks: [
@@ -429,11 +419,6 @@ export const portfolioMessages = {
     'No enabled network addresses are available for this account.',
     '이 계정에 활성화된 네트워크 주소가 없습니다.',
     '此帳戶沒有已啟用的網路地址。'
-  ],
-  loadAccountAddressesFailed: [
-    'Unable to load addresses for this account.',
-    '이 계정의 주소를 불러올 수 없습니다.',
-    '無法載入此帳戶的地址。'
   ],
   otherChains: ['Other networks', '기타 네트워크', '其他網路'],
   otherChainsAddressMode: [

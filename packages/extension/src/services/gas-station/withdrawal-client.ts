@@ -1,13 +1,8 @@
+import { WithdrawalCommandError } from './errors'
+
 // Chrome does not provide MessageSender.documentId for every extension popup.
 const pageId = crypto.randomUUID()
-export class WithdrawalCommandError extends Error {
-  constructor(
-    message: string,
-    readonly retryable: boolean
-  ) {
-    super(message)
-  }
-}
+
 export async function sendWithdrawalCommand(
   action: 'prepare' | 'recover' | 'confirm' | 'cancel' | 'dismiss',
   fields: Record<string, unknown>
@@ -21,7 +16,7 @@ export async function sendWithdrawalCommand(
       ...fields
     })
   } catch {
-    throw new WithdrawalCommandError('Withdrawal result unknown. Retry the same withdrawal.', true)
+    throw new WithdrawalCommandError('gasStation.withdrawalUnknown', true)
   }
   if (!response || typeof response !== 'object' || !('result' in response))
     throw new WithdrawalCommandError(
@@ -30,7 +25,7 @@ export async function sendWithdrawalCommand(
         'error' in response &&
         typeof response.error === 'string'
         ? response.error
-        : 'Withdrawal unavailable',
+        : 'gasStation.withdrawalUnavailable',
       (!!response &&
         typeof response === 'object' &&
         'retryable' in response &&

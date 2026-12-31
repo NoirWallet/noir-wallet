@@ -3,7 +3,7 @@ import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
 import WalletIcon from '@/images/wallet-icon.svg'
 import { PasswordInput } from './PasswordInput'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { useNavigate } from '../../provider/Router'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import { openModal } from '../../provider/ModalManager'
@@ -155,7 +155,7 @@ export function UnlockForm({
       }
     } catch (err) {
       timing?.mark('failed')
-      setFeedback({ kind: 'form', message: classifyError(err).userMessage })
+      setFeedback({ kind: 'form', message: presentError(err, t) })
     } finally {
       setIsLoading(false)
     }

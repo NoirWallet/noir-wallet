@@ -1,6 +1,11 @@
 import type { MessageCatalog } from '../translator'
 
 export const swapMessages = {
+  destinationTokenUnavailable: [
+    '{symbol} is unavailable on {network}. Choose another network.',
+    '{network}에서 {symbol}을 사용할 수 없습니다. 다른 네트워크를 선택하세요.',
+    '{network} 不支援 {symbol}，請選擇其他網路。'
+  ],
   notEnoughNear: [
     'Not enough NEAR. Available {available} NEAR. Required {required} NEAR.',
     'NEAR가 부족합니다. 사용 가능 {available} NEAR. 필요 {required} NEAR.',
@@ -112,26 +117,6 @@ export const swapMessages = {
     '방향을 바꾸면 출금 네트워크를 사용할 수 없습니다',
     '切換方向後無法使用轉出網路'
   ],
-  sendRequestChanged: [
-    'This Send request has changed.',
-    '전송 요청이 변경되었습니다.',
-    '此發送請求已變更。'
-  ],
-  publicUnavailable: [
-    'Public funds are unavailable for this Send.',
-    '이 전송에는 공개 잔액을 사용할 수 없습니다.',
-    '無法使用公開餘額進行這筆發送。'
-  ],
-  mainnetOnly: [
-    'Cross-chain Send is available in Mainnet Mode.',
-    '크로스체인 전송은 메인넷 모드에서 사용할 수 있습니다.',
-    '跨鏈發送僅適用於主網模式。'
-  ],
-  selectSendAsset: [
-    'Select an asset in Send first.',
-    '먼저 전송 화면에서 자산을 선택하세요.',
-    '請先在發送頁面選擇資產。'
-  ],
   mode: ['Swap mode', '스왑 모드', '兌換模式'],
   publicMode: ['Swap(Public)', '스왑(공개)', '兌換（公開）'],
   incognitoMode: ['Swap(Incognito)', '스왑(Incognito)', '兌換（Incognito）'],
@@ -151,8 +136,79 @@ export const swapMessages = {
   fasterQuote: ['Faster quote response', '더 빠르게 견적을 받습니다', '更快取得報價'],
   slippage: ['Slippage', '슬리피지', '滑價'],
   slippageTolerance: ['Slippage tolerance', '허용 슬리피지', '滑價容許度'],
-  unableToSwap: ['Unable to swap.', '지금은 스왑할 수 없습니다.', '暫時無法兌換。'],
-  tryAdjustingSlippage: ['Try adjusting slippage', '슬리피지를 조정해 보세요', '試著調整滑價'],
+  approvalSimulationFailed: [
+    'Token approval failed during simulation.',
+    '모의 실행 중 토큰 승인이 실패했습니다.',
+    '代幣授權模擬失敗。'
+  ],
+  prepareReviewFailed: [
+    'Could not prepare this swap. Get a new quote.',
+    '스왑을 준비하지 못했습니다. 새 견적을 받으세요.',
+    '無法準備此兌換，請取得新報價。'
+  ],
+  quoteChanged: ['Swap quote changed.', '스왑 견적이 변경되었습니다.', '兌換報價已變更。'],
+  quoteMismatch: [
+    'The swap details changed. Get a new quote.',
+    '스왑 세부 정보가 변경되었습니다. 새 견적을 받으세요.',
+    '兌換詳情已變更，請重新取得報價。'
+  ],
+  quoteTimeout: ['Request timed out.', '요청 시간이 초과되었습니다.', '請求逾時。'],
+  cannotSignRoute: [
+    'This account cannot sign this route. Choose another route.',
+    '이 계정으로 이 경로에 서명할 수 없습니다. 다른 경로를 선택하세요.',
+    '此帳戶無法簽署這條路徑，請選擇其他路徑。'
+  ],
+  approvalUnavailable: [
+    'This route requires a token approval that is unavailable.',
+    '이 경로에 필요한 토큰 승인을 사용할 수 없습니다.',
+    '無法完成此路徑所需的代幣授權。'
+  ],
+  approvalFeeUnavailable: [
+    'Could not prepare the token approval fee.',
+    '토큰 승인 수수료를 준비하지 못했습니다.',
+    '無法準備代幣授權費用。'
+  ],
+  insufficientForFees: [
+    'Insufficient {symbol} to cover this swap and its network fees.',
+    '스왑 금액과 네트워크 수수료를 지불할 {symbol}이 부족합니다.',
+    '{symbol} 不足以支付此次兌換及網路費。'
+  ],
+  adjustSlippage: [
+    'The expected amount is below your minimum receive amount.',
+    '예상 수령액이 최소 수령액보다 적습니다.',
+    '預計收到的金額低於最低收款金額。'
+  ],
+  simulationFailed: [
+    'The approval or Swap transaction reverted during simulation.',
+    '모의 실행 중 승인 또는 스왑 거래가 취소되었습니다.',
+    '授權或兌換交易在模擬時失敗。'
+  ],
+  increaseGas: [
+    'Increase the gas limit in network fee settings.',
+    '네트워크 수수료 설정에서 가스 한도를 높이세요.',
+    '請在網路費設定中提高 Gas 上限。'
+  ],
+  unsupportedDestination: [
+    'This destination is unavailable for this swap. Choose another asset.',
+    '이 스왑에서는 해당 목적지를 사용할 수 없습니다. 다른 자산을 선택하세요.',
+    '此兌換不支援這個目的地，請選擇其他資產。'
+  ],
+  unsupportedSource: [
+    'The source wallet does not support this swap route.',
+    '출금 지갑이 이 스왑 경로를 지원하지 않습니다.',
+    '來源錢包不支援此兌換路徑。'
+  ],
+  awaitingBroadcast: [
+    'The swap is signed and still being submitted. Check Activity before starting another swap.',
+    '스왑 서명이 완료되어 제출 중입니다. 다른 스왑을 시작하기 전에 활동 내역을 확인하세요.',
+    '兌換已簽署，正在提交。再次兌換前請先查看活動紀錄。'
+  ],
+  checkActivity: [
+    'Check Activity for the latest transaction status.',
+    '활동 내역에서 최신 거래 상태를 확인하세요.',
+    '請查看活動紀錄以確認最新交易狀態。'
+  ],
+  tryAdjustingSlippage: ['Adjust slippage', '슬리피지 조정', '調整滑價'],
   invalidSlippage: [
     'Enter 0 to {max} with up to 2 decimals.',
     '0~{max} 사이의 값을 소수점 이하 두 자리까지 입력하세요.',
@@ -238,11 +294,6 @@ export const swapMessages = {
     '계속하려면 Shield 잔액을 새로 고치세요.',
     '請重新整理 Shield 餘額以繼續。'
   ],
-  shieldAssetsUnavailable: [
-    'Shield assets are unavailable',
-    'Shield 자산을 불러올 수 없습니다',
-    '無法載入 Shield 資產'
-  ],
   zcashAddressUnavailable: [
     'Zcash receive address unavailable',
     'Zcash 받는 주소를 사용할 수 없습니다',
@@ -263,11 +314,7 @@ export const swapMessages = {
     '스왑 세부 정보가 변경되었습니다. 돌아가서 다시 확인하세요.',
     '兌換詳情已變更，請返回並重新確認。'
   ],
-  notStarted: [
-    'Swap was not started. Try again.',
-    '스왑이 시작되지 않았습니다. 다시 시도하세요.',
-    '兌換尚未開始，請再試一次。'
-  ],
+  notStarted: ['Swap was not started.', '스왑이 시작되지 않았습니다.', '兌換尚未開始。'],
   reviewAndRetry: [
     'Swap was not started. Review and try again.',
     '스왑이 시작되지 않았습니다. 내용을 확인한 후 다시 시도하세요.',
@@ -284,7 +331,6 @@ export const swapMessages = {
     '目前無法取得兌換狀態，請先查看狀態再重試。'
   ],
   insufficient: ['Insufficient balance', '잔액 부족', '餘額不足'],
-  insufficientAsset: ['Insufficient {symbol} balance', '{symbol} 잔액 부족', '{symbol} 餘額不足'],
   signOrder: ['Sign Swap Order', '스왑 주문 서명', '簽署兌換訂單'],
   signSubmit: ['Sign & Submit Swap', '스왑 서명 및 제출', '簽署並提交兌換'],
   signSendOrder: ['Sign Send Order', '전송 주문 서명', '簽署發送訂單'],
@@ -372,20 +418,15 @@ export const swapMessages = {
   estimatedReceive: ['Estimated receive', '예상 수령 수량', '預估收到'],
   minimumTransfer: ['Minimum receive', '최소 수령 수량', '最低接收數量'],
   splitTransfers: ['Split transfers', '분할 이체 횟수', '分批轉帳筆數'],
-  confidentialUnavailable: [
-    'Confidential account is unavailable. Try again.',
-    'Confidential 계정을 사용할 수 없습니다. 다시 시도하세요.',
-    '無法使用 Confidential 帳戶，請重試。'
-  ],
   shieldReviewExpired: [
-    'Shield review expired. Try again.',
-    'Shield 검토 시간이 만료되었습니다. 다시 시도하세요.',
-    'Shield 檢閱已過期，請重試。'
+    'Shield review expired.',
+    'Shield 검토 시간이 만료되었습니다.',
+    'Shield 檢閱已過期。'
   ],
   transferNotStarted: [
-    'Transfer was not started. Try again.',
-    '이체가 시작되지 않았습니다. 다시 시도하세요.',
-    '轉帳尚未開始，請重試。'
+    'Transfer was not started.',
+    '이체가 시작되지 않았습니다.',
+    '轉帳尚未開始。'
   ],
   approvalIncomplete: [
     'Approval did not complete. Check status before trying again.',
@@ -432,11 +473,6 @@ export const swapMessages = {
     '이 네트워크의 토큰을 불러오지 못했습니다.',
     '無法載入此網路的代幣。'
   ],
-  confidentialSource: [
-    'Confidential source is unavailable for this asset.',
-    '이 자산은 Confidential에서 보낼 수 없습니다.',
-    '無法從 Confidential 轉出此資產。'
-  ],
   invalidAddress: [
     'Enter a valid address on the destination network.',
     '받는 네트워크의 유효한 주소를 입력하세요.',
@@ -467,32 +503,12 @@ export const swapMessages = {
     '이 지갑에서는 해당 수신 네트워크를 사용할 수 없습니다.',
     '此錢包無法使用該目的網路。'
   ],
-  confidentialFunding: [
-    'This asset is not available for Confidential funding.',
-    '이 자산으로는 Confidential에 입금할 수 없습니다.',
-    '無法將此資產存入 Confidential。'
-  ],
-  increaseAmount: [
-    'Increase the amount to receive enough {symbol}',
-    '충분한 {symbol} 수량을 받으려면 입력 수량을 늘리세요',
-    '請增加數量以收到足夠的 {symbol}'
-  ],
   lowFee: ['Try Low fee', '낮은 수수료로 시도', '嘗試低手續費'],
   addGas: ['Add Gas', '가스 추가', '補充 Gas'],
   toIncognito: ['Transfer to Incognito', 'Incognito로 이체', '轉入 Incognito'],
   sendPrivately: ['Send Privately', '비공개 전송', '私密發送'],
   backToSend: ['Back to Send', '전송으로 돌아가기', '返回發送'],
   sendTo: ['Send To', '받는 사람', '收款人'],
-  loadTransfersFailed: [
-    'Could not load transfer assets.',
-    '이체할 자산을 불러오지 못했습니다.',
-    '無法載入轉帳資產。'
-  ],
-  transferUnavailable: [
-    'The selected asset is not available for Confidential transfers.',
-    '선택한 자산은 Confidential 이체에 사용할 수 없습니다.',
-    '所選資產無法用於 Confidential 轉帳。'
-  ],
   withdrawUnavailable: [
     'This Withdraw route is unavailable.',
     '이 출금 경로를 사용할 수 없습니다.',

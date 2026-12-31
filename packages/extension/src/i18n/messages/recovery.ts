@@ -27,7 +27,6 @@ export const recoveryMessages = {
     '切勿分享助記詞。任何取得助記詞的人都能轉走您的資產。'
   ],
   passwordLabel: ['Password', '비밀번호', '密碼'],
-  passwordRequired: ['Please enter your password', '비밀번호를 입력해 주세요.', '請輸入密碼。'],
   revealFailed: [
     'Could not load the recovery phrase.',
     '비밀 복구 구문을 불러오지 못했습니다.',

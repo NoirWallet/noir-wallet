@@ -1,3 +1,4 @@
+import { GasStationError } from './errors'
 import { getChainAdapter } from '@/services/chains'
 import {
   isGasStationBindFamily,
@@ -545,7 +546,7 @@ export async function fetchGasStationDepositQuote(input: {
     !refundMatchesViewer ||
     input.signal?.aborted
   ) {
-    throw new Error('Gas Station deposit quote is unavailable for this asset or amount')
+    throw new GasStationError('gasStation.depositQuoteAssetUnavailable')
   }
   return fetchQuote(
     {

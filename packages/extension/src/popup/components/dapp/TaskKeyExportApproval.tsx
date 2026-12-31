@@ -169,7 +169,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
       saveFile(file)
       setExported(file)
     } catch (reason) {
-      setError(getPrivateKeyExportErrorMessage(reason))
+      setError(getPrivateKeyExportErrorMessage(reason, t))
       setBusy(false)
     }
   }

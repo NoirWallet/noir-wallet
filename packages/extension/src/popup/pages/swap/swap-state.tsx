@@ -53,7 +53,16 @@ export type SwapPickerSide = 'in' | 'out' | null
 export type PrivateSwapPath = 'confidential' | 'native-zec'
 export type SwapPickerKind = 'catalog' | 'shield'
 
+export type SwapReviewReason =
+  | 'statusPending'
+  | 'statusUnavailable'
+  | 'reviewAndRetry'
+  | 'awaitingBroadcast'
+  | 'near-shortage'
+
 export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'> {
+  quoteReason?: import('@/services/swap/swap-quote-error-message').SwapQuoteReason
+  reviewReason?: SwapReviewReason
   scopeKey: string | null
   submittingSwap: boolean
   approvalRecoveryKey: string | null
@@ -119,7 +128,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   providerIsBestPrice: boolean
   maxDisabledReason: string | null
   retryQuoteLabel: string | null
-  reverseError: string | null
+  reverseError: import('@/services/swap/swap-quote-error-message').SwapQuoteIssue | null
   swapFeeError: { readonly quoteHandle: string; readonly message: string } | null
   stationEvmEstimate: RheaEvmFeeEstimate | null
   confidentialRequest: PrepareConfidentialFundingRequest | null
@@ -145,6 +154,8 @@ const EMPTY_SWAP_SESSION: SwapSession = {
 }
 
 const initialState: SwapPageState = {
+  quoteReason: undefined,
+  reviewReason: undefined,
   ...initialQuoteState,
   scopeKey: null,
   submittingSwap: false,
@@ -235,7 +246,12 @@ interface SwapPageStore extends SwapPageState {
 const createSwapStore = () =>
   createStore<SwapPageStore>(set => ({
     ...initialState,
-    patch: partial => set(partial),
+    patch: partial =>
+      set({
+        ...('quoteError' in partial && { quoteReason: undefined }),
+        ...('preparationError' in partial && { reviewReason: undefined }),
+        ...partial
+      }),
     dispatchSession: action =>
       set(state => ({
         session: swapSessionReducer(state.session, action)

@@ -30,7 +30,7 @@ export function ViewPhrase() {
   useEffect(() => {
     if (seedPhrase.length === 0) {
       // generateSeedPhrase is now async
-      generateSeedPhrase()
+      generateSeedPhrase(t)
     }
   }, []) // Remove generateSeedPhrase from deps to avoid re-triggering
 
@@ -74,7 +74,7 @@ export function ViewPhrase() {
           <InlineError
             className="w-full"
             message={error}
-            onRetry={() => generateSeedPhrase()}
+            onRetry={() => generateSeedPhrase(t)}
             retryLabel={t('common.retry')}
           />
         </div>

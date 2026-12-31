@@ -92,6 +92,7 @@ export function OrdinarySwapInput({
       }
       isQuoting={state.quoting || state.preparing}
       quoteError={state.quoteError}
+      quoteReason={state.quoteReason}
       catalogError={state.catalogError}
       sourceAssetsLoading={state.tokensLoading}
       destinationAssetsLoading={state.destinationLoading}
@@ -141,7 +142,7 @@ export function OrdinarySwapInput({
               ? actions.refreshQuote
               : undefined
       }
-      retryQuoteLabel={state.retryQuoteLabel ?? getSwapQuoteRetryLabel(state.quoteError, t)}
+      retryQuoteLabel={state.retryQuoteLabel ?? getSwapQuoteRetryLabel(state.quoteReason, t)}
       onRefreshQuote={actions.refreshQuote}
       routesOpen={actions.routesOpen}
       setRoutesOpen={actions.setRoutesOpen}
@@ -263,6 +264,7 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
       feeLoading={state.isZecSource && state.feeLoading}
       fundingSource={state.fundingSource ?? undefined}
       preparationError={state.preparationError}
+      reviewReason={state.reviewReason}
       quoteExpired={state.quoteExpired}
       quoteAcceptanceLabel={state.quoteAcceptanceLabel}
       quoteRefreshing={state.quoting || state.preparing}

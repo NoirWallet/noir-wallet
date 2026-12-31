@@ -1,3 +1,4 @@
+import { GasStationError } from './errors'
 import type { GasStationApi, GasQuote } from './api/endpoints'
 import { inflateGasStationGasAmount } from './requirement'
 
@@ -20,7 +21,7 @@ export async function previewGasFunding(
   )
   const latest = current()
   if (signal?.aborted || latest?.chain !== request.chain || latest.amount !== request.amount) {
-    throw new Error('The transaction changed. Refresh the Gas Station quote.')
+    throw new GasStationError('gasStation.quoteRefresh')
   }
   return quote
 }

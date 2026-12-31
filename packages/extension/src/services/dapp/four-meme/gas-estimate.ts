@@ -233,7 +233,6 @@ async function fundFourMemeNativeShortfall(input: {
   } catch (error) {
     if (isGasStationBalanceError(error)) {
       await input.onStatus('awaiting-gas')
-      throw new Error(FOUR_MEME_GAS_STATION_BALANCE_HINT)
     }
     throw error
   }

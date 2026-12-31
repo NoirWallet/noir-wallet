@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { QuoteOutput } from './useRheaSwapQuote'
+import { useTranslation } from '@/i18n'
 import {
   cancelNativeZecIntentsSwap,
   getNativeZecSwapQuoteRefreshAt,
@@ -36,6 +37,7 @@ export function useNativeZecSwapQuote({
   readonly isSending: boolean
   readonly onExpire: () => void
 }) {
+  const { t } = useTranslation()
   const [nativeIntentsQuote, setNativeIntentsQuote] = useState<{
     readonly key: string
     readonly review: NativeZecIntentsSwapReview
@@ -75,7 +77,7 @@ export function useNativeZecSwapQuote({
           const output = resolveNativeZecSwapQuoteOutput(review, request.input, outputDecimals)
           if (!output) {
             void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
-            update({ quoteError: 'Swap quote changed. Try again.', quoteRetryable: true })
+            update({ quoteError: t('swap.quoteChanged'), quoteRetryable: true })
             return
           }
           setNativeIntentsQuote({ key: request.key, review })
@@ -83,8 +85,12 @@ export function useNativeZecSwapQuote({
         })
         .catch(error => {
           if (!isCurrent()) return
-          const failure = getRheaSwapQuoteFailure(error)
-          update({ quoteError: failure.message, quoteRetryable: failure.retryable })
+          const failure = getRheaSwapQuoteFailure(error, undefined, t)
+          update({
+            quoteError: failure.message,
+            quoteReason: failure.reason,
+            quoteRetryable: failure.retryable
+          })
         })
         .finally(() => {
           if (isCurrent()) update({ quoting: false })

@@ -49,7 +49,7 @@ import {
   loadLedgerIncognitoView,
   submitLedgerIncognitoResponse
 } from '@/services/hardware/ledger-incognito-client'
-import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import { isLedgerRequestCancelled, presentHardwareError } from '@/services/hardware/signing-error'
 import { loadLedgerSigningView } from '@/services/hardware/ledger-signing-view'
 import { resolveLedgerSigningNetworkPresentation } from '@/services/hardware/ledger-signing-network'
 import { useSettingsStore } from '@/store/settings-store'
@@ -593,13 +593,16 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       }
       if (approvalRef.current.sheet) return
       const message =
-        work.kind === 'incognito'
-          ? (ledgerUserErrorMessage(cause) ??
-            (cause instanceof Error ? cause.message : 'Ledger Incognito confirmation failed'))
-          : cause instanceof Error
-            ? cause.message
-            : 'Ledger signing failed'
-      setError(message)
+        work.kind === 'incognito' ? 'Ledger Incognito confirmation failed' : 'Ledger signing failed'
+      setError(
+        presentHardwareError(
+          cause,
+          t,
+          work.kind === 'incognito'
+            ? 'hardware.ledgerAccountUnavailable'
+            : 'hardware.ledgerSignFailed'
+        )
+      )
       try {
         applyLedgerWalletSession({ type: 'failed', id: work.id })
       } catch {}
@@ -655,9 +658,9 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         network: near ? 'NEAR' : 'Ethereum'
       })
     } catch (cause) {
-      if (cause instanceof Error && /cancelled|interrupted/i.test(cause.message)) return
+      if (isLedgerRequestCancelled(cause)) return
       await cancelLedgerIncognito(requestId)
-      setError(cause instanceof Error ? cause.message : t('hardware.confirmAddress'))
+      setError(presentHardwareError(cause, t, 'hardware.ledgerVerificationFailed'))
     }
   }
 
@@ -701,8 +704,8 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       }
       await pending
     } catch (cause) {
-      if (cause instanceof Error && cause.message === 'Ledger signing was cancelled') return
-      setError(cause instanceof Error ? cause.message : t('ledgerApproval.signingCouldNotStart'))
+      if (isLedgerRequestCancelled(cause)) return
+      setError(presentHardwareError(cause, t, 'ledgerApproval.signingCouldNotStart'))
     }
   }
 
@@ -733,9 +736,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       }
       if (type === 'INLINE_SIGNING_FAILED') {
         const text = Reflect.get(message, 'message')
-        setError(
-          typeof text === 'string' && text.trim() ? text : t('ledgerApproval.signingCouldNotStart')
-        )
+        setError(presentHardwareError(text, t, 'ledgerApproval.signingCouldNotStart'))
         return
       }
       if (type === 'LEDGER_SIGNING_COMPLETED') {
@@ -947,7 +948,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     } catch (cause) {
       if (handoffRef.current?.workId !== work.id) return
       clearHandoff()
-      setError(cause instanceof Error ? cause.message : 'Ledger signing could not start')
+      setError(presentHardwareError(cause, t, 'ledgerApproval.signingCouldNotStart'))
       void processWork(work)
     }
   }

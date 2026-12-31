@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
@@ -54,7 +55,7 @@ export function useRemoval() {
       await scope.refresh().catch(() => undefined)
       await alert({
         title: t('account.removeWalletFailed'),
-        message: error instanceof Error ? error.message : t('account.inventoryUnavailable')
+        message: presentError(error, t, t('account.inventoryUnavailable'))
       })
     }
   }
@@ -86,8 +87,12 @@ export function useRemoval() {
       await scope.refresh().catch(() => undefined)
       if (pending.kind !== 'verify') {
         await alert({
-          title: t('account.removeAccountFailed'),
-          message: error instanceof Error ? error.message : t('account.accountNotRemoved')
+          title: t(
+            pending.kind === 'account'
+              ? 'account.removeAccountFailed'
+              : 'account.removeWalletFailed'
+          ),
+          message: presentError(error, t, '')
         })
       }
       if (scope.wallet && !useWalletStore.getState().getAccount(walletId, accountId)) {

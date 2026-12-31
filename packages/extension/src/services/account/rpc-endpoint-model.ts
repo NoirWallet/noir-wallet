@@ -6,6 +6,7 @@ import {
   type CustomChainRpcEndpoint
 } from '@/core/chains/chain-endpoint-settings'
 import type { RpcChainOption } from '@/services/account/chain-settings-options'
+import { NetworkSettingsError } from '@/core/chains/network-settings-error'
 
 export function isSameRpcUrl(left: string, right: string): boolean {
   try {
@@ -53,7 +54,7 @@ export function buildRpcSelectionSettings(
   const normalized = url.trim()
   const preset = option.presets?.find(candidate => isSameRpcUrl(candidate.url, normalized))
   if (preset && saveCustom) {
-    throw new Error('This RPC is already available as a preset. Select it from the RPC list.')
+    throw new NetworkSettingsError('networks.presetRpc', 'RPC already available as a preset')
   }
   const saved = getSavedRpcEndpoints(settings, option).find(endpoint =>
     isSameRpcUrl(endpoint.url, normalized)

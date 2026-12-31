@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isIncognitoSetupHandoff } from '@/popup/lib/incognito-setup'
@@ -102,7 +103,7 @@ export function IncognitoSetupDialog({
         return
       }
       if (mounted.current) {
-        setError(caught instanceof Error ? caught.message : t('account.enableFailed'))
+        setError(presentError(caught, t, t('account.enableFailed')))
       }
     } finally {
       pending.current = false

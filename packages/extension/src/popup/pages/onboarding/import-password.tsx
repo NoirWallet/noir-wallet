@@ -27,12 +27,11 @@ export function ImportPassword() {
       navigate(NEAR_NAMED_ACCOUNT_PATH)
       return
     }
-    const path = await importOnboardingWallet('onboarding')
+    const path = await importOnboardingWallet('onboarding', t)
     if (path) {
       navigate(path)
     } else {
-      const error = useOnboardingStore.getState().error
-      throw new Error(error || 'Failed to import wallet')
+      return useOnboardingStore.getState().error ?? t('errors.unknown')
     }
   }
 

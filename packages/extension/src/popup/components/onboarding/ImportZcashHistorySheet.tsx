@@ -48,7 +48,7 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
           navigate(NEAR_NAMED_ACCOUNT_PATH)
           return
         }
-        const path = await importOnboardingWallet('addWallet')
+        const path = await importOnboardingWallet('addWallet', t)
         if (!isCurrent()) return
         if (path) replace(path)
         else return useOnboardingStore.getState().error ?? undefined

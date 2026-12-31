@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
+import { gasStationFeedback } from '@/services/gas-station/errors'
 import { useSettingsStore } from '@/store/settings-store'
 import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
@@ -170,7 +170,10 @@ export function useGasStationPayment(input: {
       setReview(opened.review)
       return opened
     }
-    return { ok: false as const, error: localizeGasStationMessage(opened.error, t) }
+    return {
+      ok: false as const,
+      error: t('gasStation.unavailableOnChain')
+    }
   }
   const fund = async (request: {
     readonly review: GasStationReview
@@ -182,21 +185,22 @@ export function useGasStationPayment(input: {
     readonly describeError: (cause: unknown) => string
   }) => {
     if (fundingTask.current) {
-      const finished = await waitForGasStationFundingTask(fundingTask.current, task => {
-        setFundingStatus(task.gasStatus)
-        if (task.status === 'submitting' || task.gasStatus === 'SETTLED') {
-          setFundingPhase('submitting')
-        }
-      })
+      const finished = await waitForGasStationFundingTask(
+        fundingTask.current,
+        task => {
+          setFundingStatus(task.gasStatus)
+          if (task.status === 'submitting' || task.gasStatus === 'SETTLED') {
+            setFundingPhase('submitting')
+          }
+        },
+        t
+      )
       if (finished.status === 'failed') {
         fundingTask.current = null
         setFundingPhase(null)
         setFundingStatus(null)
         return {
-          error: localizeGasStationMessage(
-            finished.error ?? t('gasStation.gasRequestIncomplete'),
-            t
-          )
+          error: finished.error ?? t('gasStation.gasRequestIncomplete')
         }
       }
       await request.continue(finished)
@@ -222,19 +226,20 @@ export function useGasStationPayment(input: {
         activity: request.activity
       })
       fundingTask.current = started.id
-      const finished = await waitForGasStationFundingTask(started.id, task => {
-        setFundingStatus(task.gasStatus)
-        if (task.status === 'submitting' || task.gasStatus === 'SETTLED') {
-          setFundingPhase('submitting')
-        }
-      })
+      const finished = await waitForGasStationFundingTask(
+        started.id,
+        task => {
+          setFundingStatus(task.gasStatus)
+          if (task.status === 'submitting' || task.gasStatus === 'SETTLED') {
+            setFundingPhase('submitting')
+          }
+        },
+        t
+      )
       if (finished.status === 'failed') {
         fundingTask.current = null
         return {
-          error: localizeGasStationMessage(
-            finished.error ?? t('gasStation.gasRequestIncomplete'),
-            t
-          )
+          error: finished.error ?? t('gasStation.gasRequestIncomplete')
         }
       }
       await request.continue(finished)
@@ -244,7 +249,7 @@ export function useGasStationPayment(input: {
     } catch (cause) {
       fundingTask.current = null
       return {
-        error: localizeGasStationMessage(request.describeError(cause), t)
+        error: gasStationFeedback(cause, t, request.describeError(cause))
       }
     } finally {
       // Success keeps the waiting shell until the parent hands off to the result page.

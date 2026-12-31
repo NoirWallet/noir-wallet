@@ -273,6 +273,7 @@ export function LockedQuoteShell({
         quoteFee={quoteFee}
         sourceBadge={inputSourceBadge}
         isQuoting={state.quoting || state.preparing}
+        quoteReason={state.quoteReason}
         quoteError={
           (quoteError === undefined ? state.quoteError : quoteError) ?? state.preparationError
         }

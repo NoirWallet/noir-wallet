@@ -1,3 +1,4 @@
+import { GasStationError, gasStationFailure } from '@/services/gas-station/errors'
 import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 import { parseChainId } from '@/core/chains/registry'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -7,11 +8,7 @@ import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
-import {
-  waitForGasSettlement,
-  gasStationErrorMessage,
-  GasRequestStopped
-} from '@/services/gas-station/request-gas'
+import { waitForGasSettlement, gasRequestFailure } from '@/services/gas-station/request-gas'
 import { NoirApiError } from '@/services/api/noir-api-client'
 import type {
   CreateGasRequest,
@@ -23,7 +20,10 @@ import {
   failGasStationFundingActivity,
   retireGasStationFundingActivity
 } from './gas-station-funding-activity'
-import { GasStationFundingLockedError } from './gas-station-funding-continuation'
+import {
+  GasStationFundingLockedError,
+  GasStationReviewExpiredError
+} from './gas-station-funding-continuation'
 import {
   GAS_STATION_FUNDING_ALARM,
   readGasStationFundingTasks,
@@ -67,20 +67,6 @@ export interface GasStationFundingCoordinatorOptions {
   readonly scheduleAlarm?: () => Promise<void>
 }
 
-/** Distinguish submission errors without exposing request data. */
-class GasStationFundingStageError extends Error {
-  constructor(cause: unknown) {
-    const detail =
-      cause instanceof NoirApiError && cause.message === 'Noir API authentication unavailable'
-        ? 'Gas Station sign-in is unavailable. Unlock the main wallet and try again.'
-        : cause instanceof NoirApiError
-          ? gasStationErrorMessage(cause)
-          : null
-    super(detail ?? 'The gas request could not be submitted. Try again.')
-    this.name = 'GasStationFundingStageError'
-  }
-}
-
 export class GasStationFundingCoordinator {
   private readonly now: () => number
   private readonly createId: () => string
@@ -99,7 +85,7 @@ export class GasStationFundingCoordinator {
     if (this.options.isUnavailable()) throw new Error('Noir Wallet is unavailable')
     const scope = await this.options.readActiveScope()
     if (!scope || scope.network !== this.options.network) {
-      throw new Error('Active account unavailable')
+      throw new GasStationError('gasStation.activeAccountUnavailable')
     }
     if (!(await this.options.isUnlocked())) throw new Error('Wallet is locked')
     return this.taskWrites.run(() => this.startExclusive(input, scope))
@@ -305,7 +291,8 @@ export class GasStationFundingCoordinator {
           const signed = await this.options.signGasRequest(request)
           receipt = await api.createGasRequest({ ...request, ...signed })
         } catch (cause) {
-          throw new GasStationFundingStageError(cause)
+          if (cause instanceof NoirApiError) throw cause
+          throw new GasStationError('gasStation.gasRequestFailed')
         }
         this.pendingGasReceipts.set(task.id, receipt)
       }
@@ -375,19 +362,18 @@ export class GasStationFundingCoordinator {
   }
 
   private async failTask(task: GasStationFundingTask, cause: unknown): Promise<void> {
-    const error =
-      cause instanceof GasStationFundingStageError
-        ? cause.message
-        : cause instanceof GasRequestStopped || cause instanceof NoirApiError
-          ? gasStationErrorMessage(cause)
-          : cause instanceof Error
-            ? cause.message
-            : 'The gas request could not be submitted. Try again.'
-    const code = cause instanceof Error && /expired/i.test(cause.message) ? 'expired' : 'unknown'
-    await failGasStationFundingActivity(this.options.repository, task, this.now(), code)
+    const expired =
+      cause instanceof GasStationReviewExpiredError ||
+      (cause instanceof NoirApiError && cause.code === 600006)
+    await failGasStationFundingActivity(
+      this.options.repository,
+      task,
+      this.now(),
+      expired ? 'expired' : 'unknown'
+    )
     await this.updateTask(task.id, {
       status: 'failed',
-      error,
+      error: gasRequestFailure(cause),
       updatedAt: this.now()
     })
   }
@@ -418,7 +404,7 @@ export class GasStationFundingCoordinator {
     return this.taskWrites.run(async () => {
       const tasks = await this.readTasks()
       const index = tasks.findIndex(task => task.id === id)
-      if (index < 0) throw new Error('Gas Station funding task is unavailable')
+      if (index < 0) throw new GasStationError('gasStation.fundingTaskUnavailable')
       const updated = { ...tasks[index], ...patch }
       tasks[index] = updated
       await this.writeTasks(tasks)
@@ -462,7 +448,7 @@ export function handleGasStationFundingMessage(
   coordinator: GasStationFundingCoordinator
 ): void {
   if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
-    sendResponse({ error: 'Gas Station funding is unavailable' })
+    sendResponse({ error: 'gasStation.fundingUnavailable' })
     return
   }
   void (async () => {
@@ -472,14 +458,14 @@ export function handleGasStationFundingMessage(
     if (message.type === 'GAS_STATION_FUNDING_GET') {
       if (typeof message.taskId === 'string') return coordinator.get(message.taskId)
       if (typeof message.intentKey === 'string') return coordinator.getByIntent(message.intentKey)
-      throw new Error('Gas Station funding task is unavailable')
+      throw new GasStationError('gasStation.fundingTaskUnavailable')
     }
-    throw new Error('Gas Station funding is unavailable')
+    throw new GasStationError('gasStation.fundingUnavailable')
   })()
     .then(result => sendResponse({ result }))
     .catch(cause =>
       sendResponse({
-        error: cause instanceof Error ? cause.message : 'Gas Station funding is unavailable'
+        error: gasStationFailure(cause) ?? 'gasStation.fundingUnavailable'
       })
     )
 }

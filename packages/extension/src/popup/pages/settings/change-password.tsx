@@ -1,15 +1,13 @@
 import { useState } from 'react'
 import { PASSWORD_POLICY } from '@/config/wallet'
 import { useTranslation, type MessageKey } from '@/i18n'
-import { settingsPasswordError } from '@/i18n/messages/settings'
-import { english } from '@/i18n/translator'
 import { Button } from '../../components/ui/button'
 import { PasswordInput } from '../../components/auth/PasswordInput'
 import { PageHeader } from '../../components/common/PageHeader'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useNavigate } from '../../provider/Router'
-import { getNewPasswordValidationError } from '@/core/wallet/password-policy'
-import { classifyError } from '@/lib/errors'
+import { getNewPasswordIssue } from '@/core/wallet/password-policy'
+import { presentError } from '@/lib/errors'
 
 export function ChangePassword() {
   const { t } = useTranslation()
@@ -19,29 +17,22 @@ export function ChangePassword() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [currentPasswordError, setCurrentPasswordError] = useState<string | { key: MessageKey }>('')
-  const [newPasswordError, setNewPasswordError] = useState('')
+  const [newPasswordError, setNewPasswordError] =
+    useState<ReturnType<typeof getNewPasswordIssue>>(null)
   const [confirmPasswordError, setConfirmPasswordError] = useState(false)
 
   const passwordLimits = { min: PASSWORD_POLICY.MIN_LENGTH, max: PASSWORD_POLICY.MAX_LENGTH }
-  const validationKeys = [
-    'settings.passwordTooShort',
-    'settings.passwordTooLong',
-    'settings.passwordWhitespace'
-  ] as const
-  const newPasswordErrorKey = validationKeys.find(
-    key => english(key, passwordLimits) === newPasswordError
-  )
 
   const handleSubmit = async () => {
     setCurrentPasswordError('')
-    setNewPasswordError('')
+    setNewPasswordError(null)
     setConfirmPasswordError(false)
 
     if (!currentPassword) {
       setCurrentPasswordError({ key: 'settings.currentPasswordRequired' })
       return
     }
-    const passwordError = getNewPasswordValidationError(newPassword)
+    const passwordError = getNewPasswordIssue(newPassword)
     if (passwordError) {
       setNewPasswordError(passwordError)
       return
@@ -56,7 +47,7 @@ export function ChangePassword() {
       await zcashWalletRuntimeClient.changePassword(currentPassword, newPassword)
       goBack()
     } catch (error: unknown) {
-      setCurrentPasswordError(settingsPasswordError(classifyError(error).userMessage))
+      setCurrentPasswordError(presentError(error, t))
     } finally {
       setIsLoading(false)
     }
@@ -82,16 +73,16 @@ export function ChangePassword() {
             value={newPassword}
             onChange={value => {
               setNewPassword(value)
-              setNewPasswordError(value ? (getNewPasswordValidationError(value) ?? '') : '')
+              setNewPasswordError(value ? getNewPasswordIssue(value) : null)
             }}
             placeholder={t('settings.newPassword')}
-            error={newPasswordErrorKey ? t(newPasswordErrorKey, passwordLimits) : newPasswordError}
+            error={newPasswordError ? t(`onboarding.${newPasswordError}`, passwordLimits) : ''}
           />
           <PasswordInput
             value={confirmPassword}
             onChange={setConfirmPassword}
             placeholder={t('settings.confirmNewPassword')}
-            error={confirmPasswordError ? t('settings.passwordsMismatch') : ''}
+            error={confirmPasswordError ? t('onboarding.passwordsMismatch') : ''}
           />
         </div>
       </div>
@@ -103,7 +94,7 @@ export function ChangePassword() {
             !currentPassword ||
             !newPassword ||
             !confirmPassword ||
-            getNewPasswordValidationError(newPassword) !== null
+            getNewPasswordIssue(newPassword) !== null
           }
           isLoading={isLoading}
           className="w-full h-[45px]"

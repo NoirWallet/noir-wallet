@@ -60,9 +60,9 @@ export const ledgerApprovalMessages = {
   ],
   unlockTitle: ['Unlock your Ledger', 'Ledger 잠금 해제', '解鎖您的 Ledger'],
   unlockBody: [
-    'Unlock your Ledger with its PIN, then try again.',
-    'PIN으로 Ledger 잠금을 해제한 다음 다시 시도하세요.',
-    '請輸入 PIN 解鎖 Ledger，然後再試一次。'
+    'Enter your PIN on the device.',
+    '기기에서 PIN을 입력하세요.',
+    '請在裝置上輸入 PIN。'
   ],
   blindTitle: ['Turn on blind signing', '블라인드 서명 사용', '開啟盲簽'],
   blindBody: [
@@ -70,7 +70,7 @@ export const ledgerApprovalMessages = {
     '{app} 앱이 열려 있습니다. 해당 앱 설정에서 블라인드 서명을 켜세요.',
     '{app} 應用程式已開啟。請在該應用程式的設定中開啟盲簽。'
   ],
-  openAppTitle: ['Open the {app} app', '{app} 앱 열기', '開啟 {app} 應用程式'],
+  openAppTitle: ['Wrong Ledger app', 'Ledger 앱이 일치하지 않습니다', 'Ledger 應用程式不符'],
   openAppBody: [
     'Open the {app} app on your Ledger.',
     'Ledger에서 {app} 앱을 여세요.',
@@ -78,27 +78,27 @@ export const ledgerApprovalMessages = {
   ],
   installTitle: ['Install the {app} app', '{app} 앱 설치', '安裝 {app} 應用程式'],
   installBody: [
-    'The {app} app is not installed. Install it in Ledger Wallet.',
-    '{app} 앱이 설치되어 있지 않습니다. Ledger Wallet에서 설치하세요.',
-    '尚未安裝 {app} 應用程式。請在 Ledger Wallet 中安裝。'
+    'Use Ledger Wallet to install the app.',
+    'Ledger Wallet에서 앱을 설치하세요.',
+    '請透過 Ledger Wallet 安裝應用程式。'
   ],
   busyTitle: ['Ledger is busy', 'Ledger가 사용 중입니다', 'Ledger 忙碌中'],
   busyBody: [
-    'Your Ledger is busy with another screen. Close it on the device, then try again.',
-    'Ledger에서 다른 화면을 닫은 후 다시 시도하세요.',
-    '請先關閉 Ledger 上的其他畫面，再試一次。'
+    'Close the other screen on your device.',
+    '기기에서 다른 화면을 닫으세요.',
+    '請關閉裝置上的其他畫面。'
   ],
   multipleTitle: ['One Ledger at a time', '한 번에 Ledger 하나만', '一次連接一台 Ledger'],
   multipleBody: [
-    'Leave one Ledger connected, then try again.',
-    'Ledger를 하나만 연결한 상태로 다시 시도하세요.',
-    '請只留下一台已連接的 Ledger，然後再試一次。'
+    'Disconnect the other devices.',
+    '다른 기기의 연결을 해제하세요.',
+    '請中斷其他裝置的連線。'
   ],
   mismatchTitle: ['Wrong Ledger account', '잘못된 Ledger 계정', 'Ledger 帳戶不符'],
   mismatchBody: [
-    'This Ledger is not the account being approved.',
-    '이 Ledger는 승인하려는 계정이 아닙니다.',
-    '這台 Ledger 不是正在核准的帳戶。'
+    'Connect the Ledger for the selected account.',
+    '선택한 계정의 Ledger를 연결하세요.',
+    '請連接所選帳戶對應的 Ledger。'
   ],
   invalidDataTitle: [
     'Ledger rejected the data',
@@ -111,10 +111,5 @@ export const ledgerApprovalMessages = {
     '資料遭到拒絕，或需要更新 Ethereum 應用程式。'
   ],
   failedTitle: ['Ledger signing failed', 'Ledger 서명에 실패했습니다', 'Ledger 簽署失敗'],
-  attentionTitle: ['Ledger needs attention', 'Ledger 확인이 필요합니다', 'Ledger 需要處理'],
-  attentionBody: [
-    'Open the {app} app on your Ledger.',
-    'Ledger에서 {app} 앱을 여세요.',
-    '請在 Ledger 上開啟 {app} 應用程式。'
-  ]
+  attentionTitle: ['Ledger needs attention', 'Ledger 확인이 필요합니다', 'Ledger 需要處理']
 } as const satisfies MessageCatalog

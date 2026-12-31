@@ -209,11 +209,8 @@ export function ManageTokens() {
         t('networks.tokenRemoved'),
         t('networks.removedFromWallet', { symbol: asset.metadata.symbol })
       )
-    } catch (error) {
-      toast.error(
-        t('networks.removeTokenFailed'),
-        error instanceof Error ? error.message : t('networks.retryRemoveToken')
-      )
+    } catch {
+      toast.error(t('networks.removeTokenFailed'))
     } finally {
       setRemoveInProgress(false)
     }
@@ -230,11 +227,8 @@ export function ManageTokens() {
         else next.delete(assetId)
         return next
       })
-    } catch (error) {
-      toast.error(
-        t('networks.changeVisibilityFailed'),
-        error instanceof Error ? error.message : t('networks.tryAgain')
-      )
+    } catch {
+      toast.error(t('networks.changeVisibilityFailed'))
     } finally {
       setVisibilityInProgress(null)
     }
@@ -266,11 +260,8 @@ export function ManageTokens() {
           else next.add(asset.assetId)
           return next
         })
-      } catch (error) {
-        toast.error(
-          t('networks.enableTokenFailed'),
-          error instanceof Error ? error.message : t('networks.tryAgain')
-        )
+      } catch {
+        toast.error(t('networks.enableTokenFailed'))
       } finally {
         setVisibilityInProgress(null)
       }

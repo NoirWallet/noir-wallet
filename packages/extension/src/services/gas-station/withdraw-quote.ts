@@ -1,3 +1,4 @@
+import { GasStationError } from './errors'
 import { gasStationWithdrawAmountRaw } from '@/core/gas-station/withdrawal-amount'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import type {
@@ -90,7 +91,7 @@ export async function fetchGasStationWithdrawQuote(input: {
   const pair = resolveGasStationWithdrawPair(input)
   const amount = gasStationWithdrawAmountRaw(input.amount)
   if (!pair || !amount || input.signal?.aborted) {
-    throw new Error('Gas Station withdrawal quote is unavailable for this asset or amount')
+    throw new GasStationError('gasStation.withdrawalQuoteAssetUnavailable')
   }
   const viewer: QuoteParams['viewer'] = {
     chainFamily: 'near',

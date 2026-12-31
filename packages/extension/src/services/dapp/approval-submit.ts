@@ -10,7 +10,12 @@ import { readShieldDepositFee } from './dapp-approval-request'
 type ApprovalFields = Omit<DAppApprovalResultMessage, 'type' | 'requestId' | 'success'>
 
 export async function rejectPendingApproval(requestId: string | null): Promise<void> {
-  await chrome.runtime.sendMessage({ type: 'DAPP_APPROVAL_RESULT', requestId, success: false })
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'DAPP_APPROVAL_RESULT',
+    requestId,
+    success: false
+  })
+  if (!isRecord(response) || response.success !== true) throw new Error('Rejection not confirmed')
 }
 
 export async function approvePendingRequest(

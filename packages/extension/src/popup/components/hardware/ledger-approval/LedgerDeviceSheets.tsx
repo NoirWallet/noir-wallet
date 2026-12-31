@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation, type Translator } from '@/i18n'
+import { presentHardwareError } from '@/services/hardware/signing-error'
 import { Button } from '@/popup/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
@@ -150,13 +151,13 @@ function blockedCopy(
   switch (block?.kind) {
     case 'wrong-app':
       return {
-        title: t('ledgerApproval.openAppTitle', { app: block.expectedApp }),
-        body: t('ledgerApproval.openAppBody', { app: block.expectedApp })
+        title: t('ledgerApproval.openAppTitle'),
+        body: t('ledgerApproval.openAppBody', { app: block.expectedApp || expectedApp })
       }
     case 'app-missing':
       return {
         title: t('ledgerApproval.installTitle', { app: block.expectedApp }),
-        body: t('ledgerApproval.installBody', { app: block.expectedApp })
+        body: t('ledgerApproval.installBody')
       }
     case 'busy':
       return {
@@ -179,11 +180,14 @@ function blockedCopy(
         body: t('ledgerApproval.invalidDataBody')
       }
     case 'failed':
-      return { title: t('ledgerApproval.failedTitle'), body: block.message }
+      return {
+        title: t('ledgerApproval.failedTitle'),
+        body: presentHardwareError(block.message, t)
+      }
     default:
       return {
         title: t('ledgerApproval.attentionTitle'),
-        body: t('ledgerApproval.attentionBody', { app: expectedApp })
+        body: t('ledgerApproval.openAppBody', { app: expectedApp })
       }
   }
 }

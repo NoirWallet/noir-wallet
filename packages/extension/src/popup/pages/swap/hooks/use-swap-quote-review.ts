@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
@@ -110,7 +110,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         publicSwap.swap.tokenOut
       ) {
         if (!publicSwap.refundAddress || publicSwap.walletOwnedSource?.family !== 'near') {
-          patch({ quoteError: 'The source wallet does not support this swap route.' })
+          patch({ quoteError: t('swap.unsupportedSource') })
           return
         }
         preparing.current = true
@@ -152,9 +152,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           })
         } catch (error) {
           if (sequence !== publicSwap.sequence.current) return
-          const failure = getRheaSwapQuoteFailure(error)
+          const failure = getRheaSwapQuoteFailure(error, undefined, t)
           patch({
             quoteError: failure.message,
+            quoteReason: failure.reason,
             quoteRetryable: failure.retryable,
             viewStep: 'input'
           })
@@ -199,6 +200,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           live: liveQuoteRequest,
           policy: {
             kind: 'swap',
+            t,
             finalized,
             formFee: publicSwap.formFee,
             selectedProvider: () => publicSwap.selectedProvider.current,
@@ -273,20 +275,24 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       } catch (error) {
         if (!isCurrent()) return
         if (recovery) {
-          const failure = getRheaSwapQuoteFailure(error)
+          const failure = getRheaSwapQuoteFailure(error, undefined, t)
           if (resultToReview && resultToReview === state.quote)
             void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
           patch({ approvalError: failure.message, quote: null, quoteKey: null, review: null })
           return
         }
         const newlyQuoted = resultToReview !== state.quote
-        const failure = getRheaSwapQuoteFailure(error, {
-          stage: failedStage,
-          ordinarySwap: true,
-          quote: resultToReview,
-          quoteKey: newlyQuoted ? liveQuoteRequest.key : state.quoteKey,
-          requestKey: liveQuoteRequest.key
-        })
+        const failure = getRheaSwapQuoteFailure(
+          error,
+          {
+            stage: failedStage,
+            ordinarySwap: true,
+            quote: resultToReview,
+            quoteKey: newlyQuoted ? liveQuoteRequest.key : state.quoteKey,
+            requestKey: liveQuoteRequest.key
+          },
+          t
+        )
         if (failure.requote && !publicSwap.omniSelected && !finalized) {
           const retry = publicSwap.prepareRequoteKey.current !== liveQuoteRequest.key
           publicSwap.prepareRequoteKey.current = liveQuoteRequest.key
@@ -315,15 +321,19 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           return
         }
         if (state.viewStep === 'review') {
-          patch({ preparationError: failure.message })
+          patch({
+            preparationError: failure.message,
+            reviewReason: failure.reason === 'near-shortage' ? 'near-shortage' : undefined
+          })
         } else {
-          publicSwap.swap.setQuoteError(failure.message)
+          publicSwap.swap.setQuoteError(failure.message, failure.reason)
           publicSwap.swap.setAmountOut('')
           patch({
             quote: null,
             quoteKey: null,
             amountOut: '',
             quoteError: failure.message,
+            quoteReason: failure.reason,
             quoteRetryable: failure.retryable,
             viewStep: 'input'
           })
@@ -376,8 +386,13 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       patch({ nativeReview: current, viewStep: 'review' })
     } catch (error) {
       if (sequence !== privateSwap.sequence.current) return
-      const failure = getRheaSwapQuoteFailure(error)
-      patch({ quoteError: failure.message, quoteRetryable: failure.retryable, viewStep: 'input' })
+      const failure = getRheaSwapQuoteFailure(error, undefined, t)
+      patch({
+        quoteError: failure.message,
+        quoteReason: failure.reason,
+        quoteRetryable: failure.retryable,
+        viewStep: 'input'
+      })
     } finally {
       if (sequence === privateSwap.sequence.current) {
         preparing.current = false
@@ -421,15 +436,18 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         } else if (plan.phase === 'prepared') {
           uncertainPlan.current = null
           patch({
-            preparationError: failure
-              ? classifyError(failure.cause).userMessage
-              : t('swap.reviewAndRetry')
+            reviewReason: failure ? undefined : 'reviewAndRetry',
+            preparationError: failure ? presentError(failure.cause, t) : t('swap.reviewAndRetry')
           })
         } else {
-          patch({ preparationError: t('swap.statusPending') })
+          patch({ preparationError: t('swap.statusPending'), reviewReason: 'statusPending' })
         }
       } catch {
-        if (isCurrent()) patch({ preparationError: t('swap.statusUnavailable') })
+        if (isCurrent())
+          patch({
+            preparationError: t('swap.statusUnavailable'),
+            reviewReason: 'statusUnavailable'
+          })
       }
     },
     [accountId, currentNetwork, getState, patch, quoteReview, t, walletId, walletSourcesScope]
@@ -505,7 +523,8 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     } catch (error) {
       if (!isCurrent()) return
       patch({
-        quoteError: error instanceof Error ? error.message : 'Swap review failed',
+        quoteError: presentError(error, t, t('swap.prepareReviewFailed')),
+        quoteReason: 'other',
         viewStep: 'input'
       })
     } finally {

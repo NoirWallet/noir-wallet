@@ -6,10 +6,8 @@ import {
   isRheaSwapQuoteFresh
 } from '@/core/transactions/rhea-swap-quote-validity'
 import { requiresOmniAccount } from '@/services/clients/crosschain-dex/protocol'
-import {
-  SWAP_PROVIDER_UNAVAILABLE,
-  SWAP_QUOTE_EXPIRED
-} from '@/services/swap/swap-quote-error-message'
+import { SwapQuoteError, type SwapQuoteReason } from '@/services/swap/swap-quote-error-message'
+import type { Translator } from '@/i18n/translator'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { isCurrentRheaSwapQuote } from '@/services/swap/quote-review'
 import {
@@ -28,6 +26,7 @@ const QUOTE_DEBOUNCE_MS = 800
 const QUOTE_REFRESH_MS = 10_000
 
 interface RheaSwapQuoteOptions {
+  t?: Translator
   viewStep: 'input' | 'review' | 'approval-pending'
   recoveringApproval: boolean
   autoRefresh: boolean
@@ -59,6 +58,7 @@ export interface QuoteOutput {
   amountOut: string
   depositAddress: string
   quoteError: string | null
+  quoteReason?: SwapQuoteReason
   quoting: boolean
 }
 
@@ -79,13 +79,15 @@ export function useQuoteOutput<State extends QuoteOutput>(
     const { swap, patch } = setters.current
     if (changes.amountOut !== undefined) swap.setAmountOut(changes.amountOut)
     if (changes.depositAddress !== undefined) swap.setDepositAddress(changes.depositAddress)
-    if (changes.quoteError !== undefined) swap.setQuoteError(changes.quoteError)
+    if (changes.quoteError !== undefined)
+      swap.setQuoteError(changes.quoteError, changes.quoteReason)
     if (changes.quoting !== undefined) swap.setIsQuoting(changes.quoting)
     patch(changes)
   }, [])
 }
 
 export function useRheaSwapQuote({
+  t,
   viewStep,
   recoveringApproval,
   autoRefresh,
@@ -184,17 +186,22 @@ export function useRheaSwapQuote({
     }
     const fail = (error: unknown) => {
       if (!isCurrent()) return
-      if (previous && error !== SWAP_PROVIDER_UNAVAILABLE && isRheaSwapQuoteFresh(previous)) {
+      const providerUnavailable =
+        error instanceof SwapQuoteError && error.reason === 'provider-unavailable'
+      if (previous && !providerUnavailable && isRheaSwapQuoteFresh(previous)) {
         return schedule(Date.now())
       }
       if (previous) discard(previous)
       const failure = getRheaSwapQuoteFailure(
-        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? SWAP_QUOTE_EXPIRED : error
+        previous && !providerUnavailable ? new SwapQuoteError('expired') : error,
+        undefined,
+        t
       )
       reviewRefreshTarget.current = null
       update({
         ...emptyOutput,
         quoteError: failure.message,
+        quoteReason: failure.reason,
         ...(refreshingReview ? { preparationError: failure.message } : { quote: null })
       })
       retryable.current(failure.retryable)
@@ -211,7 +218,7 @@ export function useRheaSwapQuote({
         let quote = await (previous ? read() : retrySwapRead(read, isCurrent))
         if (isCurrent() && selectedProvider.current) {
           const selected = await resolveSwapProviderQuote(quote, selectedProvider.current)
-          if (!selected) return fail(SWAP_PROVIDER_UNAVAILABLE)
+          if (!selected) return fail(new SwapQuoteError('provider-unavailable'))
           quote = selected
         }
         if (!isCurrent()) return discard(quote)
@@ -222,7 +229,7 @@ export function useRheaSwapQuote({
         ) {
           if (!isRheaSwapQuoteFresh(quote)) {
             discard(quote)
-            fail(SWAP_QUOTE_EXPIRED)
+            fail(new SwapQuoteError('expired'))
             return
           }
           update({ quote, amountOut: amount })

@@ -1,6 +1,5 @@
 import { useRef } from 'react'
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { GasStationPanelRates } from './components/rates'
 import { GasStationPanelEmpty } from './components/empty'
 import { gasStationApi } from '@/services/gas-station/api/popup-client'
@@ -222,9 +221,7 @@ export function GasStationPanel({
               speeds={nearChain ? visibleTiers : noStationBalance ? tiers : undefined}
             />
           )}
-          {error && (
-            <p className="px-2 text-xs text-[#BCBCC8]">{localizeGasStationMessage(error, t)}</p>
-          )}
+          {error && <p className="px-2 text-xs text-[#BCBCC8]">{error}</p>}
           {!resolvedOperation.supported && (
             <p className="px-2 text-xs text-[#BCBCC8]">{t('gasStation.unavailableOnChain')}</p>
           )}

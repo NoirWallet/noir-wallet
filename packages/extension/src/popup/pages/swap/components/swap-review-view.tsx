@@ -17,6 +17,7 @@ import {
 
 import type { FeeTier } from '@/config/fee'
 import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
+import type { SwapReviewReason } from '../swap-state'
 import { insufficientBalanceLabel, localizedQuoteAction } from '@/popup/components/swap/swap-copy'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
@@ -109,6 +110,7 @@ interface SwapReviewViewProps {
   submissionAmount?: GasStationSubmissionAmount
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
+  reviewReason?: SwapReviewReason
   onRetryPreparation?: () => void
   feeTier?: FeeTier
   onFeeTierChange?: (tier: FeeTier) => void
@@ -185,6 +187,7 @@ export function SwapReviewView({
   submissionAmount,
   appFee,
   preparationError,
+  reviewReason,
   onRetryPreparation,
   feeTier,
   onFeeTierChange,
@@ -212,11 +215,13 @@ export function SwapReviewView({
 }: SwapReviewViewProps) {
   const { t } = useTranslation()
   const [showMore, setShowMore] = useState(false)
-  const nearBalanceShortage = preparationError ? readNearBalanceShortage(preparationError) : null
+  const nearBalanceShortage =
+    reviewReason === 'near-shortage' ||
+    (preparationError && readNearBalanceShortage(preparationError))
   const keyUnavailable = isNearAccessKeyUnavailableMessage(preparationError)
-  const awaitingBroadcast = Boolean(
-    preparationError && isSwapAwaitingBroadcastMessage(preparationError)
-  )
+  const awaitingBroadcast =
+    reviewReason === 'awaitingBroadcast' ||
+    (!reviewReason && preparationError && isSwapAwaitingBroadcastMessage(preparationError))
   const [showApprovalDetails, setShowApprovalDetails] = useState(false)
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
@@ -232,9 +237,8 @@ export function SwapReviewView({
       : approvalDetails
         ? t('swap.approveToken')
         : (confirmLabel ?? t('portfolio.swap'))
-  const checkingStatus =
-    preparationError === t('swap.statusPending') || preparationError === t('swap.statusUnavailable')
-  const retryConfirmation = preparationError === t('swap.reviewAndRetry')
+  const checkingStatus = reviewReason === 'statusPending' || reviewReason === 'statusUnavailable'
+  const retryConfirmation = reviewReason === 'reviewAndRetry'
   const primaryAction = checkingStatus
     ? {
         confirmLabel: t('send.checkStatus'),
@@ -579,10 +583,14 @@ export function SwapReviewView({
           <NearAccessKeyUnavailableNotice message={preparationError} className="mt-3" />
         ) : preparationError ? (
           <TransactionNotice
-            message={presentSigningTimeout(
-              presentNearBalanceShortage(preparationError, t) ?? preparationError,
-              t
-            )}
+            message={
+              reviewReason && reviewReason !== 'near-shortage'
+                ? t(`swap.${reviewReason}`)
+                : presentSigningTimeout(
+                    presentNearBalanceShortage(preparationError, t) ?? preparationError,
+                    t
+                  )
+            }
             tone={nearBalanceShortage ? 'warning' : 'error'}
             className="mt-3"
           />

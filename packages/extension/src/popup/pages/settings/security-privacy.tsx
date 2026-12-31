@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
-import { getResponseErrorMessage } from '@/lib/errors'
+import { getResponseErrorMessage, presentError } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
@@ -108,9 +108,9 @@ export function SecurityPrivacy() {
         throw new Error(getResponseErrorMessage(response) || t('settings.broadcastUpdateFailed'))
       }
       if (enabledRevision.current === revision) setZeroIndexerEnabled(response.enabled)
-      if (response.warning) toast.error(response.warning)
+      if (response.warning) toast.info(t('networks.savedReconnect'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('settings.broadcastUpdateFailed'))
+      toast.error(presentError(error, t, t('settings.broadcastUpdateFailed')))
     } finally {
       setZeroIndexerSaving(false)
     }

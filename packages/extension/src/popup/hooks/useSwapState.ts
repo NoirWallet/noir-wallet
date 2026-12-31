@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'react'
+import type { SwapQuoteReason } from '@/services/swap/swap-quote-error-message'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { type RheaSwapToken } from '@/services/swap/rhea'
 import { findAssetPrice } from '@/core/prices/asset-price'
@@ -173,7 +174,13 @@ export function useSwapState(
   const [recipientAddress, setRecipientAddressState] = useState('')
   const [depositAddress, setDepositAddress] = useState('')
   const [isQuoting, setIsQuoting] = useState(false)
-  const [quoteError, setQuoteError] = useState<string | null>(null)
+  const [quoteFailure, setQuoteFailure] = useState<{
+    message: string
+    reason?: SwapQuoteReason
+  } | null>(null)
+  const setQuoteError = useCallback((message: string | null, reason?: SwapQuoteReason) => {
+    setQuoteFailure(message ? { message, reason } : null)
+  }, [])
   const [catalogError, setCatalogError] = useState(false)
   const [catalogRequestId, setCatalogRequestId] = useState(0)
   const [isSwitchingTokens, setIsSwitchingTokens] = useState(false)
@@ -812,7 +819,8 @@ export function useSwapState(
     addressType,
     slippage,
     isQuoting,
-    quoteError,
+    quoteError: quoteFailure?.message ?? null,
+    quoteReason: quoteFailure?.reason,
     catalogError,
     areTokensLoading,
     destinationTokensLoading,

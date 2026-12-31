@@ -6,6 +6,7 @@ import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
+  type BlockedSwapReview,
   prepareRheaBitcoinDeposit,
   type PendingRheaEvmAfterApproval,
   type RheaEvmFeeEstimate
@@ -18,16 +19,12 @@ import {
 } from '@/services/swap/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
 import {
-  getRheaSwapErrorMessage,
+  getRheaSwapIssue,
   retrySwapRead,
   rheaSwapClient
 } from '@/services/swap/rhea/rhea-swap-client'
-import {
-  NO_SWAP_ROUTE_NOTICE,
-  SWAP_FEE_UNAVAILABLE,
-  SWAP_QUOTE_UNAVAILABLE,
-  isSwapQuoteTimeout
-} from './swap-quote-error-message'
+import { swapQuoteIssue, type SwapQuoteIssue, isSwapQuoteTimeout } from './swap-quote-error-message'
+import type { Translator } from '@/i18n/translator'
 import { readNearGasStationFunding } from '@/services/gas-station/near-funding-client'
 import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
@@ -50,14 +47,15 @@ export function swapFormFeeRequired(
 export function getSwapFormFailure(
   error: unknown,
   stage: 'review' | 'fee',
-  refreshing: boolean
-): string | null {
-  const message = getRheaSwapErrorMessage(error)
-  if (message === SWAP_QUOTE_UNAVAILABLE || message === NO_SWAP_ROUTE_NOTICE) {
+  refreshing: boolean,
+  t?: Translator
+): SwapQuoteIssue | null {
+  const issue = getRheaSwapIssue(error, t)
+  if (issue.reason === 'unavailable' || issue.reason === 'no-route') {
     if (refreshing) return null
-    return stage === 'fee' ? SWAP_FEE_UNAVAILABLE : SWAP_QUOTE_UNAVAILABLE
+    return swapQuoteIssue(stage === 'fee' ? 'fee-unavailable' : 'unavailable', t)
   }
-  return refreshing && isSwapQuoteTimeout(error) ? null : message
+  return refreshing && isSwapQuoteTimeout(error) ? null : issue
 }
 
 export interface SwapFormEvmFeePreview {
@@ -132,7 +130,7 @@ export async function estimateSwapFormEvmFee(input: {
   readonly isCurrent: () => boolean
 }): Promise<
   | { kind: 'estimated'; preview: SwapFormEvmFeePreview }
-  | { kind: 'blocked'; notice: string }
+  | BlockedSwapReview
   | { kind: 'signature-required' }
   | { kind: 'cancelled' }
 > {

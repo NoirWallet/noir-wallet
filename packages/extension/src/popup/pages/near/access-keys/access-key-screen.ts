@@ -7,6 +7,7 @@ import { sameNearChainPublicKey } from '@/core/chains/near/access-keys'
 import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
+import type { MessageKey } from '@/i18n/translator'
 import {
   SETTINGS_STORAGE_KEY,
   resolvePersistedNetworkMode
@@ -23,6 +24,42 @@ import type {
 export type { NearAccessKeyScope }
 
 export const NEAR_ACCESS_KEY_SECRET_CLEAR_MS = 60_000
+
+const ledgerErrors: readonly MessageKey[] = [
+  'nearAccessKey.incorrectPassword',
+  'nearAccessKey.keyNotForAccount',
+  'nearAccessKey.keyAlreadyAdded',
+  'nearAccessKey.invalidKeyFormat',
+  'nearAccessKey.hardwareReadOnly',
+  'nearAccessKey.peaReadOnly',
+  'nearAccessKey.primaryUnavailable',
+  'nearAccessKey.noFullAccessSigningKey',
+  'nearAccessKey.insufficientNearAdd',
+  'nearAccessKey.signingFailed',
+  'nearAccessKey.rpcFailed',
+  'hardware.nanoSUnsupported',
+  'hardware.ledgerSameDeviceMissing',
+  'hardware.ledgerAccountChanged',
+  'hardware.ledgerBusy',
+  'hardware.ledgerAppMissing',
+  'hardware.ledgerAppMissingGeneric',
+  'hardware.ledgerLostStatusApp',
+  'hardware.ledgerLostStatus',
+  'hardware.unlockLedgerRetry',
+  'hardware.ledgerDisconnected',
+  'hardware.ledgerNoResponse',
+  'hardware.openLedgerAppRetry',
+  'hardware.requestCancelled',
+  'hardware.requestExpired',
+  'ledgerApproval.signingCouldNotStart',
+  'signing.ledgerConfirmationTimedOut',
+  'signing.reviewExpired',
+  'signing.rejected'
+]
+
+export function nearLedgerErrorKey(message: string): MessageKey {
+  return ledgerErrors.find(key => key === message) ?? 'nearAccessKey.requestFailed'
+}
 
 const IMPLICIT_NEAR_ACCOUNT_ID = /^[0-9a-f]{64}$/
 

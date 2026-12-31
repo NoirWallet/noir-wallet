@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { swapQuoteIssue, type SwapQuoteIssue } from '@/services/swap/swap-quote-error-message'
+import { getRheaSwapIssue } from '@/services/swap/rhea/rhea-swap-client'
+import { useTranslation } from '@/i18n'
 import { getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
 import { useSwapPreferences } from '@/store/swap-store'
 import {
@@ -24,7 +26,8 @@ export function usePublicPrivateSendPreview({
     : null
   const [preview, setPreview] = useState<PublicPrivateSendPreview | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { t } = useTranslation()
+  const [issue, setIssue] = useState<SwapQuoteIssue | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const retry = useCallback(() => setRetryCount(count => count + 1), [])
   const latestInputs = useRef(inputs)
@@ -34,7 +37,7 @@ export function usePublicPrivateSendPreview({
   useEffect(() => {
     setPreview(null)
     setLoading(Boolean(previewKey))
-    setError(null)
+    setIssue(null)
     if (!previewKey) return
 
     let cancelled = false
@@ -61,7 +64,7 @@ export function usePublicPrivateSendPreview({
           () => {
             if (!isCurrent()) return
             setPreview(null)
-            setError('Quote expired. Try again.')
+            setIssue(swapQuoteIssue('expired', t))
             release()
           },
           Math.max(0, getRheaSwapQuoteDeadline(preview.quote) - Date.now())
@@ -70,7 +73,7 @@ export function usePublicPrivateSendPreview({
         if (!isCurrent()) return
         setPreview(null)
         setLoading(false)
-        setError(getRheaSwapErrorMessage(cause))
+        setIssue(getRheaSwapIssue(cause, t))
       }
     }, 800)
     return () => {
@@ -79,7 +82,7 @@ export function usePublicPrivateSendPreview({
       if (expiryTimer !== undefined) window.clearTimeout(expiryTimer)
       release()
     }
-  }, [previewKey, retryCount])
+  }, [previewKey, retryCount, t])
 
   const isReady = () =>
     preview !== null &&
@@ -87,8 +90,17 @@ export function usePublicPrivateSendPreview({
     isPublicPrivateSendPreviewCurrent(preview, inputs)
   const confirmPreview = () => {
     if (previewKey === currentPreviewKey.current && isReady()) return true
-    setError('Quote unavailable. Try again.')
+    setIssue(swapQuoteIssue('unavailable', t))
     return false
   }
-  return { key: previewKey, preview, loading, error, retry, ready: isReady(), confirmPreview }
+  return {
+    key: previewKey,
+    preview,
+    loading,
+    error: issue?.message ?? null,
+    reason: issue?.reason,
+    retry,
+    ready: isReady(),
+    confirmPreview
+  }
 }

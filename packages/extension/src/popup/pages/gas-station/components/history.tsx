@@ -7,6 +7,7 @@ import { useWalletStore } from '@/store/wallet-store'
 
 import type { HistoryPage } from '@/services/gas-station/api/endpoints'
 import { gasStationApi } from '@/services/gas-station/api/popup-client'
+import { readBusinessMessage } from '@/services/api/business-message'
 import { useChains } from '../hooks/use-chains'
 import { gasStationHistoryExplorerUrl } from '../history-explorer'
 import {
@@ -139,7 +140,7 @@ export function GasStationHistory({
                   date={formatTimestamp(item.created_at)}
                   loading={pending}
                   failed={failed}
-                  failureReason={failed ? (item.error ?? '') : ''}
+                  failureReason={failed ? readBusinessMessage(item.error) : undefined}
                   explorerUrl={gasStationHistoryExplorerUrl(
                     item.chain,
                     item.tx_hash,
