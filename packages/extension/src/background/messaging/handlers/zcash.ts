@@ -256,11 +256,7 @@ function submitHardwarePczt(
       }
       const resolveSignedPczt = binding.prepareSignature(account.derivationIndex)
       return withTxSyncPause(request.walletId, async () => {
-        const pending = await requirePendingHardwareTransaction(
-          request.walletId,
-          request.accountId,
-          message.transactionId
-        )
+        const pending = await requirePendingHardwareTransaction(request, message.transactionId)
         const walletCore = await prepareWalletCoreForTx(
           request.walletId,
           request.accountId,
@@ -296,7 +292,9 @@ function submitHardwarePczt(
                   quoteBinding,
                   request.to,
                   request.amount,
-                  request.fundingSource
+                  request.fundingSource,
+                  undefined,
+                  pending
                 )
           if (quoteBinding?.provider === 'near-intents' && !deadline) {
             throw new Error('Native ZEC Intents quote is unavailable')

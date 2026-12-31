@@ -179,15 +179,39 @@ export async function assertCurrentZcashNetworkEnabled(): Promise<void> {
 }
 
 export async function requirePendingHardwareTransaction(
-  walletId: string,
-  accountId: string,
+  request: HardwareSignRequest,
   transactionId: unknown
 ) {
+  const { walletId, accountId, quoteBinding } = request
   if (typeof transactionId !== 'string' || !transactionId.trim()) {
     throw new Error('Missing transaction record')
   }
-  const accountKey = buildAccountKey(useWalletStore.getState().currentNetwork, walletId, accountId)
+  const network = useWalletStore.getState().currentNetwork
+  const accountKey = buildAccountKey(network, walletId, accountId)
   const transaction = await transactionRecorder.requirePendingTransaction(accountKey, transactionId)
+  const binding = transaction.quoteBinding
+  if (
+    binding?.provider === 'rhea-cross-chain-dex' ||
+    quoteBinding?.provider === 'rhea-cross-chain-dex'
+  ) {
+    if (
+      network !== 'mainnet' ||
+      transaction.type !== 'swap' ||
+      request.kind !== 'swap' ||
+      binding?.provider !== 'rhea-cross-chain-dex' ||
+      quoteBinding?.provider !== binding.provider ||
+      binding.quoteHandle !== quoteBinding.quoteHandle ||
+      binding.executionId !== quoteBinding.executionId ||
+      binding.depositAddress !== quoteBinding.depositAddress ||
+      binding.userAction !== quoteBinding.userAction ||
+      typeof binding.isCrossChain !== 'boolean' ||
+      binding.isCrossChain !== quoteBinding.isCrossChain ||
+      binding.destinationAsset !== quoteBinding.destinationAsset ||
+      binding.destinationChain !== quoteBinding.destinationChain ||
+      !safeBig(transaction.amount).eq(request.amount)
+    )
+      throw new Error('Hardware transaction does not match the RHEA Swap review')
+  }
   return { accountKey, walletId, accountId, transactionId, amount: transaction.amount }
 }
 
@@ -209,6 +233,15 @@ export async function recordHardwareBroadcast(
 ): Promise<void> {
   const { amount, ...scope } = pending
   const { monitorParams, kind } = request
+  const binding = request.quoteBinding
+  if (binding?.provider === 'rhea-cross-chain-dex' && binding.quoteHandle && binding.executionId) {
+    await backgroundServices.rheaSwapSessions
+      ?.recordTransactionSubmission(binding.quoteHandle, txHash, {
+        ...scope,
+        executionId: binding.executionId
+      })
+      .catch(() => logger.warn('Hardware RHEA submission recording deferred'))
+  }
   await transactionRecorder
     .updateTransaction(scope.accountKey, scope.transactionId, {
       txHash,

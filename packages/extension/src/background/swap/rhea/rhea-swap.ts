@@ -502,7 +502,8 @@ export async function readRheaZcashTransferDeadline(
   to: string | undefined,
   amount: string | undefined,
   fundingSource: FundingSource | undefined,
-  from?: string
+  from?: string,
+  hardwareAccount?: { walletId: string; accountId: string }
 ): Promise<number | undefined> {
   if (binding?.provider !== 'rhea-cross-chain-dex') return undefined
   const service = getRheaSwapSessionCoordinator()
@@ -515,6 +516,7 @@ export async function readRheaZcashTransferDeadline(
   }
   return service.readZcashTransferDeadline(binding.quoteHandle, {
     executionId: binding.executionId,
+    hardwareAccount,
     from,
     to,
     amountZats: amountZats.toFixed(0),
@@ -729,7 +731,11 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
     const recordId = readRheaSwapReportRecordId(value.submission.recordId)
     if (
       keys.some(
-        key => !expected.includes(key) && key !== 'disposeAfterReport' && key !== 'recordId'
+        key =>
+          !expected.includes(key) &&
+          key !== 'disposeAfterReport' &&
+          key !== 'recordId' &&
+          key !== 'zcashActivityKey'
       ) ||
       expected.some(key => !keys.includes(key)) ||
       (value.submission.recordId !== undefined && recordId !== value.submission.recordId) ||
@@ -745,6 +751,15 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
       throw new Error('Stored RHEA Swap submission metadata is invalid')
     }
     submission = Object.freeze({
+      ...(value.submission.zcashActivityKey === undefined
+        ? {}
+        : {
+            zcashActivityKey: readStoredString(
+              value.submission.zcashActivityKey,
+              'Stored Zcash activity key',
+              2048
+            )
+          }),
       sourceHash: readStoredString(
         value.submission.sourceHash,
         'Stored RHEA Swap source hash',

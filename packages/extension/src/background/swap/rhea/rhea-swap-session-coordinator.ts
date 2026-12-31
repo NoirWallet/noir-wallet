@@ -90,6 +90,7 @@ export interface RheaSwapQuoteSessionRecord {
   }>
   readonly submission?: Readonly<{
     sourceHash: string
+    zcashActivityKey?: string
     orderId: string | null
     router: string
     statusChainId: string | null
@@ -98,6 +99,22 @@ export interface RheaSwapQuoteSessionRecord {
     recordId?: string
     disposeAfterReport?: boolean
   }>
+}
+
+interface ZcashActivity {
+  walletId: string
+  accountId: string
+  transactionId: string
+  executionId: string
+}
+
+function zcashActivityKey(activity: ZcashActivity): string {
+  return JSON.stringify([
+    activity.walletId,
+    activity.accountId,
+    activity.transactionId,
+    activity.executionId
+  ])
 }
 
 export interface RheaSwapQuoteSessionStore {
@@ -415,10 +432,20 @@ export class RheaSwapSessionCoordinator {
       readonly amountZats: string
       readonly fundingSource?: FundingSource
       readonly from?: string
+      readonly hardwareAccount?: { walletId: string; accountId: string }
     }
   ): Promise<number> {
     const record = await this.requireSession(quoteHandle)
     const scope = record.privateSwapScope
+    if (
+      transfer.hardwareAccount &&
+      (record.submission ||
+        (scope &&
+          (scope.walletId !== transfer.hardwareAccount.walletId ||
+            scope.accountId !== transfer.hardwareAccount.accountId)))
+    ) {
+      throw new Error('RHEA Swap quote is already submitted or belongs to another account')
+    }
     const purpose = scope?.purpose
     const scopedFundingSource = resolveNewRheaQuoteFundingSource(
       record.request.fromChain,
@@ -506,26 +533,35 @@ export class RheaSwapSessionCoordinator {
 
   async recordTransactionSubmission(
     quoteHandle: string,
-    sourceHashValue: string
+    sourceHashValue: string,
+    activity?: ZcashActivity
   ): Promise<RheaSwapSubmissionView> {
     const sourceHash = this.parseSourceHash(sourceHashValue)
     const handle = this.parseQuoteHandle(quoteHandle)
     return this.runSessionOperation(handle, () =>
-      this.recordTransactionSubmissionOnce(handle, sourceHash)
+      this.recordTransactionSubmissionOnce(handle, sourceHash, activity)
     )
   }
 
   private async recordTransactionSubmissionOnce(
     quoteHandle: string,
-    sourceHash: string
+    sourceHash: string,
+    activity?: ZcashActivity
   ): Promise<RheaSwapSubmissionView> {
     const record = await this.requireSession(quoteHandle)
     const build = this.readBuild(record, true)
     if (build.execution.kind === 'evm-signature') {
       throw new Error('RHEA Swap signature execution requires order submission')
     }
+    if (
+      activity &&
+      (build.execution.kind !== 'zcash-transfer' || build.executionId !== activity.executionId)
+    ) {
+      throw new Error('RHEA Swap submission does not match its Zcash execution')
+    }
     return this.saveSubmission(record, build, {
       sourceHash,
+      ...(activity ? { zcashActivityKey: zcashActivityKey(activity) } : {}),
       orderId:
         build.order?.orderId ?? build.deposit?.orderId ?? build.deposit?.depositAddress ?? null,
       router: build.order?.router ?? build.router,
@@ -610,9 +646,37 @@ export class RheaSwapSessionCoordinator {
     }
   }
 
-  async canRecoverTransactionSubmission(quoteHandle: string): Promise<boolean> {
+  async readZcashSubmissionHash(
+    quoteHandle: string,
+    activity: ZcashActivity
+  ): Promise<string | undefined> {
     const record = await this.sessions.get(this.parseQuoteHandle(quoteHandle))
-    if (!record?.build) return false
+    if (
+      record?.quoteHandle !== quoteHandle ||
+      record.build?.executionId !== activity.executionId ||
+      record.submission?.zcashActivityKey !== zcashActivityKey(activity) ||
+      !/^[a-f0-9]{64}$/i.test(record.submission.sourceHash)
+    )
+      return undefined
+    if (this.readBuild(record, true).execution.kind !== 'zcash-transfer') return undefined
+    return record.submission.sourceHash
+  }
+
+  async canRecoverTransactionSubmission(
+    quoteHandle: string,
+    activity?: ZcashActivity,
+    txHash?: string
+  ): Promise<boolean> {
+    const record = await this.sessions.get(this.parseQuoteHandle(quoteHandle))
+    if (!record?.build || record.quoteHandle !== quoteHandle) return false
+    if (
+      record.submission?.zcashActivityKey &&
+      (!activity ||
+        record.build.executionId !== activity.executionId ||
+        record.submission.sourceHash !== txHash ||
+        record.submission.zcashActivityKey !== zcashActivityKey(activity))
+    )
+      return false
     try {
       this.readBuild(record, true)
       return true
@@ -771,6 +835,7 @@ export class RheaSwapSessionCoordinator {
     build: SwapBuild,
     reference: {
       readonly sourceHash: string
+      readonly zcashActivityKey?: string
       readonly orderId: string | null
       readonly router: string
       readonly statusChainId: string | null
@@ -781,6 +846,8 @@ export class RheaSwapSessionCoordinator {
         record.submission.orderId === null && reference.orderId !== null
       if (
         record.submission.sourceHash !== reference.sourceHash ||
+        (reference.zcashActivityKey &&
+          reference.zcashActivityKey !== record.submission.zcashActivityKey) ||
         (!canRestoreMissingOrderId && record.submission.orderId !== reference.orderId) ||
         record.submission.router !== reference.router ||
         record.submission.statusChainId !== reference.statusChainId

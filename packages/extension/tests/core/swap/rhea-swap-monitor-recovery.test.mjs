@@ -616,6 +616,100 @@ it('settles an external Zcash private send when catch-up marker storage is unava
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
 })
 
+it('recovers only the bound hardware Zcash broadcast after activity writes fail', async test => {
+  const values = storage()
+  for (const [key, value] of Object.entries({
+    __ENABLED_CHAIN_FEATURE_FLAGS__: ['chain.zcash'],
+    __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: false,
+    location: { href: 'chrome-extension://test/index.html', pathname: '/index.html' }
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    globalThis[key] = value
+    test.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original)
+      else delete globalThis[key]
+    })
+  }
+  chrome.runtime = {
+    id: 'test',
+    getURL: path => `chrome-extension://test${path}`,
+    async sendMessage() {}
+  }
+  chrome.storage.onChanged = { addListener() {} }
+  const { recordHardwareBroadcast } =
+    await import('../../../src/background/chains/zcash/background-zcash-tx.ts')
+  const { backgroundServices } = await import('../../../src/background/bootstrap/services.ts')
+  const { transactionRecorder } =
+    await import('../../../src/background/transactions/transaction-recorder.ts')
+  const { zcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const tx = transaction()
+  const sourceHash = tx.txHash
+  tx.txHash = ''
+  const executionId = 'execution:hardware'
+  tx.quoteBinding.executionId = executionId
+  const { quoteHandle } = tx.quoteBinding
+  const sessions = new MemoryRheaSwapQuoteSessionStore()
+  await sessions.put({
+    schemaVersion: 1,
+    quoteHandle,
+    build: { executionId },
+    request: { fromChain: 'zcash' },
+    privateSwapScope: scope
+  })
+  const restart = () => {
+    const service = new RheaSwapSessionCoordinator({}, sessions)
+    test.mock.method(service, 'readBuild', () => ({
+      executionId,
+      execution: { kind: 'zcash-transfer', depositAddress: 'deposit' },
+      request: {},
+      router: 'nearintents'
+    }))
+    return service
+  }
+  const service = restart()
+  const previous = { ...backgroundServices }
+  test.after(() => Object.assign(backgroundServices, previous))
+  backgroundServices.rheaSwapSessions = service
+  backgroundServices.rheaSwapTransactionMonitor = new RheaSwapTransactionMonitor(service, {
+    loadZcashTransactions: async () => [tx]
+  })
+  test.mock.method(zcashTxMonitor, 'addTransaction', async () => {})
+  test.mock.method(transactionRecorder, 'updateTransaction', async () => {
+    throw new Error('offline')
+  })
+  await recordHardwareBroadcast(
+    { ...scope, kind: 'swap', quoteBinding: tx.quoteBinding },
+    { ...scope, transactionId: tx.id, amount: '1' },
+    sourceHash
+  )
+  assert.equal((await sessions.get(quoteHandle)).submission.sourceHash, sourceHash)
+  assert.equal(tx.txHash, '')
+  await assert.rejects(
+    restart().readZcashTransferDeadline(quoteHandle, { hardwareAccount: scope }),
+    /already submitted/
+  )
+  const writes = []
+  const monitor = new RheaSwapTransactionMonitor(restart(), {
+    loadZcashTransactions: async () => [tx],
+    updateZcashTransaction: async (...args) => writes.push(args)
+  })
+  const other = { ...scope, accountId: 'other', accountKey: 'mainnet_wallet:monitor_other' }
+  assert.equal(await monitor.restorePendingZcashSwaps([other]), 0)
+  tx.quoteBinding.executionId = 'another'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.quoteBinding.executionId = executionId
+  tx.txHash = 'b'.repeat(64)
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.txHash = ''
+  tx.status = 'failed'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.status = 'pending'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 1)
+  assert.deepEqual(writes, [[scope.accountKey, tx.id, { txHash: sourceHash }]])
+  assert.equal(values.get('rhea_swap_pending_transactions')[0].transactionId, tx.id)
+})
+
 it('recovers Zcash registration after restart and retries reporting without polling a terminal order', async () => {
   const values = storage()
   const tx = transaction()

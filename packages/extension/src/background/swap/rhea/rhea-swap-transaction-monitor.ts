@@ -152,6 +152,7 @@ export class RheaSwapTransactionMonitor {
   private readonly checkDedup = new Map<string, DedupPromise<void>>()
   private readonly graphPoll = new DedupPromise<boolean>()
   private loaded = false
+  private zcashRecoveryDeferred = false
   private readonly repository = new IndexedDbTransactionRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
 
@@ -262,6 +263,7 @@ export class RheaSwapTransactionMonitor {
         throw error
       }
       this.loaded = true
+      this.zcashRecoveryDeferred = false
       await this.schedule(false)
     })
   }
@@ -275,18 +277,18 @@ export class RheaSwapTransactionMonitor {
     })
   }
 
-  private async restorePendingZcashSwapsLoaded(
-    scopes = this.options.loadZcashAccountScopes?.() ?? []
-  ): Promise<number> {
+  private async restorePendingZcashSwapsLoaded(scopes?: readonly AccountScope[]): Promise<number> {
     let restored = 0
+    let deferred = false
     const restoredHandles: string[] = []
-    for (const scope of scopes) {
+    for (const scope of scopes ?? this.options.loadZcashAccountScopes?.() ?? []) {
       if (!isAccountScopeForNetwork(scope, 'mainnet')) continue
       let transactions: readonly Transaction[]
       try {
         transactions = await this.readZcashTransactions(scope.accountKey)
       } catch (error) {
         console.error(error)
+        deferred = true
         continue
       }
       for (const transaction of transactions) {
@@ -294,7 +296,7 @@ export class RheaSwapTransactionMonitor {
         if (
           transaction.type !== 'swap' ||
           (transaction.status !== 'pending' && transaction.status !== 'confirming') ||
-          !transaction.txHash ||
+          (!transaction.txHash && !binding?.executionId) ||
           binding?.provider !== 'rhea-cross-chain-dex' ||
           !binding.quoteHandle ||
           typeof binding.isCrossChain !== 'boolean' ||
@@ -302,7 +304,12 @@ export class RheaSwapTransactionMonitor {
         ) {
           continue
         }
-        if (!(await this.service.canRecoverTransactionSubmission(binding.quoteHandle))) continue
+        try {
+          if (!(await this.recoverZcashHash(scope, transaction, binding.quoteHandle))) continue
+        } catch {
+          deferred = true
+          continue
+        }
         try {
           const destinationAsset = binding.destinationAsset
             ? resolveMonitorDestinationAsset(binding.destinationAsset)
@@ -325,6 +332,7 @@ export class RheaSwapTransactionMonitor {
         }
       }
     }
+    this.zcashRecoveryDeferred = deferred || (scopes !== undefined && this.zcashRecoveryDeferred)
     if (restored > 0) {
       try {
         await this.save()
@@ -332,13 +340,39 @@ export class RheaSwapTransactionMonitor {
         for (const handle of restoredHandles) this.pending.delete(handle)
         throw error
       }
-      await this.schedule(false)
     }
+    if (restored || deferred) await this.schedule(false)
     return restored
   }
 
   private readZcashTransactions(accountKey: string): Promise<readonly Transaction[]> {
     return this.options.loadZcashTransactions?.(accountKey) ?? loadTransactions(accountKey)
+  }
+
+  private async recoverZcashHash(scope: AccountScope, transaction: Transaction, handle: string) {
+    const executionId = transaction.quoteBinding?.executionId
+    const activity = executionId
+      ? {
+          walletId: scope.walletId,
+          accountId: scope.accountId,
+          transactionId: transaction.id,
+          executionId
+        }
+      : undefined
+    if (transaction.txHash) {
+      return (await this.service.canRecoverTransactionSubmission(
+        handle,
+        activity,
+        transaction.txHash
+      ))
+        ? transaction.txHash
+        : undefined
+    }
+    if (!activity || (transaction.status !== 'pending' && transaction.status !== 'confirming'))
+      return undefined
+    const txHash = await this.service.readZcashSubmissionHash(handle, activity)
+    if (txHash) await this.updateZcashTransaction(scope.accountKey, transaction.id, { txHash })
+    return txHash
   }
 
   private async check(value: PendingRheaSwapTransaction): Promise<void> {
@@ -358,16 +392,16 @@ export class RheaSwapTransactionMonitor {
     const transactions = await this.readZcashTransactions(value.accountKey)
     const transaction = transactions.find(candidate => candidate.id === value.transactionId)
     if (
-      !transaction?.txHash ||
-      transaction.type !== 'swap' ||
+      transaction?.type !== 'swap' ||
       transaction.quoteBinding?.provider !== 'rhea-cross-chain-dex' ||
       transaction.quoteBinding.quoteHandle !== value.quoteHandle
     ) {
-      await this.finish(value)
+      await this.finish(value, false)
       return
     }
-    if (!(await this.service.canRecoverTransactionSubmission(value.quoteHandle))) {
-      await this.finish(value)
+    const sourceHash = await this.recoverZcashHash(value, transaction, value.quoteHandle)
+    if (!sourceHash) {
+      await this.finish(value, false)
       return
     }
     let isTransfer = transaction.quoteBinding.userAction === 'transfer'
@@ -391,7 +425,7 @@ export class RheaSwapTransactionMonitor {
         // Display classification must not interrupt submission recovery.
       }
     }
-    await this.service.recordTransactionSubmission(value.quoteHandle, transaction.txHash)
+    await this.service.recordTransactionSubmission(value.quoteHandle, sourceHash)
     let reported = false
     try {
       await this.service.reportSubmission(value.quoteHandle)
@@ -478,7 +512,7 @@ export class RheaSwapTransactionMonitor {
     }
   }
 
-  private async finish(value: PendingRheaSwapTransaction): Promise<void> {
+  private async finish(value: PendingRheaSwapTransaction, discard = true): Promise<void> {
     const removed = await this.pendingQueue.run(async () => {
       if (!this.pending.has(value.quoteHandle)) return false
       const previous = this.pending.get(value.quoteHandle)!
@@ -491,7 +525,7 @@ export class RheaSwapTransactionMonitor {
       }
       return true
     })
-    if (removed) await this.service.discard(value.quoteHandle).catch(console.error)
+    if (removed && discard) await this.service.discard(value.quoteHandle).catch(console.error)
   }
 
   private updateZcashTransaction(
@@ -865,7 +899,7 @@ export class RheaSwapTransactionMonitor {
   }
 
   private async schedule(graphPending: boolean): Promise<void> {
-    if (this.pending.size === 0 && !graphPending) {
+    if (this.pending.size === 0 && !graphPending && !this.zcashRecoveryDeferred) {
       await chrome.alarms.clear(RHEA_SWAP_TRANSACTION_MONITOR_ALARM)
       return
     }
