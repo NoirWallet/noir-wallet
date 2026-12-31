@@ -1,6 +1,7 @@
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import { extensionBoundaries } from './scripts/lib/extension-boundaries.mjs'
+import { errorFeedback } from './scripts/lib/extension-error-feedback.mjs'
 
 const extension = 'packages/extension/src'
 const networkExceptions = [`${extension}/lib/fetch/index.ts`, `${extension}/wasm/**`]
@@ -263,6 +264,7 @@ export default tseslint.config(
   },
   {
     files: ['packages/extension/src/popup/**/*.{ts,tsx}'],
+    plugins: { feedback: { rules: { 'safe-error': errorFeedback } } },
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
@@ -276,6 +278,7 @@ export default tseslint.config(
       }
     },
     rules: {
+      'feedback/safe-error': 'error',
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'no-undef': 'off'
     }
