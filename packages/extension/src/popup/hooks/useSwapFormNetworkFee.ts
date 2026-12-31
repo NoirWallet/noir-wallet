@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
@@ -16,6 +16,7 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
 import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { SWAP_QUOTE_EXPIRED } from '@/popup/services/swap-quote-error-message'
 import {
   estimateSwapFormEvmFee,
   prepareSwapFormBitcoinFee,
@@ -66,10 +67,24 @@ export function useSwapFormNetworkFee(input: {
   readonly isLedgerWallet: boolean
   readonly confidentiality?: 'basic'
   readonly setDepositAddress: (address: string) => void
+  readonly onQuoteExpired?: (retry: boolean) => void
 }): SwapFormNetworkFeeState {
   const purpose = input.purpose
   const [state, setState] = useState<SwapFormNetworkFeeState>(idleState)
   const sequence = useRef(0)
+  const retriedQuoteKey = useRef<string | null>(null)
+  const handleQuoteExpired = useEffectEvent(() => {
+    if (!input.onQuoteExpired || !input.quoteKey) return false
+    const retry = retriedQuoteKey.current !== input.quoteKey
+    retriedQuoteKey.current = input.quoteKey
+    input.onQuoteExpired(retry)
+    return true
+  })
+  useEffect(() => {
+    if (retriedQuoteKey.current !== input.quoteKey || (state.ready && state.review)) {
+      retriedQuoteKey.current = null
+    }
+  }, [input.quoteKey, state.ready, state.review])
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
   const setDepositAddress = input.setDepositAddress
@@ -276,6 +291,8 @@ export function useSwapFormNetworkFee(input: {
       } catch (error) {
         if (!isCurrent()) return
         discardBitcoin()
+        const message = getRheaSwapErrorMessage(error)
+        if (message === SWAP_QUOTE_EXPIRED && handleQuoteExpired()) return
         setState({
           review: reviewCache.current?.review ?? null,
           evm: null,
@@ -283,7 +300,7 @@ export function useSwapFormNetworkFee(input: {
           loading: false,
           required: true,
           ready: false,
-          error: getRheaSwapErrorMessage(error)
+          error: message
         })
       }
     })()

@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../ui/button'
 import type { SwapToken } from '@/core/services/intents-api'
+import type { RheaSwapProviderView } from '@/core/services/rhea-swap'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -52,8 +53,7 @@ interface SwapReviewViewProps {
   onRefreshQuote: () => void
   quoteExpired?: boolean
   quoteRefreshing?: boolean
-  provider?: string
-  routerName?: string
+  provider?: RheaSwapProviderView
   sendMethod?: string
   sourceAccount?: SwapReviewAccount
   destinationAccount?: SwapReviewAccount
@@ -128,7 +128,6 @@ export function SwapReviewView({
   quoteExpired,
   quoteRefreshing,
   provider,
-  routerName,
   sendMethod,
   sourceAccount,
   destinationAccount,
@@ -338,7 +337,7 @@ export function SwapReviewView({
           )}
           {provider && (
             <DetailItem label={t('send.provider')}>
-              <RouteProviderLabel router={provider} routerName={routerName} />
+              <RouteProviderLabel provider={provider} compact />
             </DetailItem>
           )}
           <div className="flex items-center justify-between gap-3 py-2">
