@@ -130,7 +130,7 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   },
   {
     pattern: /1click upstream|swap provider.*unavailable|quote endpoint.*unavailable/i,
-    message: NO_SWAP_ROUTE_NOTICE,
+    message: 'Try again in a moment.',
     retryable: true
   },
 

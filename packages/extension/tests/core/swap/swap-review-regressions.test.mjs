@@ -1481,12 +1481,11 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
     ['fetch failed', true],
     ['gRPC transport error: UNAVAILABLE', true]
   ]) {
-    const notice = 'No route found. Try a different amount or token.'
-    const expected = /quote_timeout|request timed? out|transport timeout|deadline exceeded/i.test(
-      message
-    )
-      ? 'Request timed out.'
-      : notice
+    const expected = !retryable
+      ? 'No route found. Try a different amount or token.'
+      : message.includes('quote_timeout')
+        ? 'Request timed out.'
+        : 'Quote unavailable. Please try again.'
     assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
       message: expected,
       retryable
@@ -1614,7 +1613,7 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     ],
     [
       [...noRoute, 'contract: all Rhea bridge quotes failed'],
-      { message: 'No route found. Try a different amount or token.', retryable: true }
+      { message: 'Quote unavailable. Please try again.', retryable: true }
     ]
   ]) {
     const api = new RheaSwapApi({

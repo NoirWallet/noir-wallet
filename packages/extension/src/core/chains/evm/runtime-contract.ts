@@ -21,6 +21,8 @@ export interface EvmContractCallIntent {
 
 export const EVM_MINIMUM_RETURN_NOTICE = 'Adjust slippage.'
 export const EVM_APPROVAL_SIMULATION_NOTICE = 'Token approval failed during simulation.'
+export const EVM_SWAP_SIMULATION_NOTICE =
+  'The approval or Swap transaction reverted during simulation.'
 
 export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',

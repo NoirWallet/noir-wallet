@@ -477,7 +477,7 @@ test('retries one invalid swap read and keeps a persistent runtime error out of 
     new Error('The message port closed before a response was received.')
   ]) {
     expect(getRheaSwapQuoteFailure(failure)).toEqual({
-      message: 'No route found. Try a different amount or token.',
+      message: 'Quote unavailable. Please try again.',
       retryable: true
     })
   }
@@ -530,7 +530,10 @@ test('limits the slippage fallback to the current swap route without automatical
   const noRoute = 'No route found. Try a different amount or token.'
   const suggestion = { message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
   expect(getRheaSwapQuoteFailure(unknown, build)).toEqual(suggestion)
-  expect(getRheaSwapQuoteFailure(unknown, { ...build, quoteKey: 'previous' }).message).toBe(noRoute)
+  expect(getRheaSwapQuoteFailure(unknown, { ...build, quoteKey: 'previous' })).toEqual({
+    message: 'Quote unavailable. Please try again.',
+    retryable: true
+  })
   expect(getRheaSwapQuoteFailure(new Error('route_not_found'), build).message).toBe(noRoute)
   expect(getRheaSwapQuoteFailure(new Error('fetch failed'), build)).toEqual({
     message: 'Quote unavailable. Please try again.',

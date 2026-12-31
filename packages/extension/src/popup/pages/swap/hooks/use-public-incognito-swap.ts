@@ -95,6 +95,8 @@ import {
   presentNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE,
   SWAP_APPROVAL_FAILED,
+  SWAP_FEE_UNAVAILABLE,
+  SWAP_QUOTE_UNAVAILABLE,
   SWAP_PROVIDER_UNAVAILABLE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
@@ -1067,13 +1069,16 @@ export function usePublicIncognitoSwap(
       !swap.areTokensLoading &&
       !swap.destinationTokensLoading &&
       receiveTargetsReady
-    const missingQuoteRoute =
+    const requestUnavailable =
       !nearDirectExchange &&
-      nearSettlement?.kind !== 'unavailable' &&
       quoteSelectionSettled &&
+      sourceMatches &&
+      destinationMatches &&
+      !swap.tokenIn?.isDisplaySeed &&
+      !swap.tokenOut?.isDisplaySeed &&
       !insufficient &&
       safeBig(swap.amountIn).gt(0) &&
-      Boolean(swap.tokenOut) &&
+      Boolean(swap.tokenIn && swap.tokenOut && refundAddress && recipientAddress) &&
       !liveQuoteRequest
     const storeState = getState()
     const currentSwapFeeError =
@@ -1106,12 +1111,14 @@ export function usePublicIncognitoSwap(
       : undefined
     const quoteError = recipientNotice
       ? t(`swap.${recipientNotice}`)
-      : missingQuoteRoute || nearSettlement?.kind === 'unavailable'
+      : nearSettlement?.kind === 'unavailable'
         ? NO_SWAP_ROUTE_NOTICE
-        : (storeState.reverseError ??
-          currentSwapFeeError?.message ??
-          formFee.error ??
-          swap.quoteError)
+        : requestUnavailable
+          ? SWAP_QUOTE_UNAVAILABLE
+          : (storeState.reverseError ??
+            currentSwapFeeError?.message ??
+            formFee.error ??
+            swap.quoteError)
     const displayedZecSource = sourceMatches
       ? swap.isZecSource
       : getSwapCatalogChainForAsset(displayPair?.tokenInId)?.blockchain === 'zec'
@@ -1189,9 +1196,12 @@ export function usePublicIncognitoSwap(
           ? { sourceAmountRaw: liveQuoteRequest.amount, bps: quote.appFeeBps }
           : null,
       retryQuoteLabel: canRetryWithLowFee && !storeState.reverseError ? t('swap.lowFee') : null,
-      quoteRetryable: storeState.reverseError
-        ? true
-        : canRetryWithLowFee || storeState.quoteRetryable,
+      quoteRetryable:
+        Boolean(storeState.reverseError) ||
+        canRetryWithLowFee ||
+        formFee.error === SWAP_FEE_UNAVAILABLE ||
+        formFee.error === SWAP_QUOTE_UNAVAILABLE ||
+        (Boolean(swap.quoteError) && storeState.quoteRetryable),
       pickerKind: 'catalog',
       zecSourceRows,
       selectedZecSource,

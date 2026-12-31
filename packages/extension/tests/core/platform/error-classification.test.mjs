@@ -87,16 +87,16 @@ test.describe('Error classification', () => {
       userMessage: 'Try a larger amount.',
       retryable: false
     })
-    for (const [message, retryable] of [
-      ['Token ABC not found on chain 1', false],
-      ['No liquidity for this route', false],
-      ['pre-swap 1Click upstream error', true]
-    ]) {
+    for (const message of ['Token ABC not found on chain 1', 'No liquidity for this route']) {
       expect(classifyError(new Error(message))).toMatchObject({
         userMessage: 'No route found. Try a different amount or token.',
-        retryable
+        retryable: false
       })
     }
+    expect(classifyError(new Error('pre-swap 1Click upstream error'))).toMatchObject({
+      userMessage: 'Try again in a moment.',
+      retryable: true
+    })
   })
 
   test('classifies upstream HTTP failures without exposing an HTML error page', async () => {

@@ -18,6 +18,7 @@ export const SWAP_PROVIDER_UNAVAILABLE = 'Selected provider unavailable.'
 export const SWAP_SLIPPAGE_SUGGESTION = 'Unable to swap. Try adjusting slippage.'
 export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
 export const SWAP_QUOTE_UNAVAILABLE = 'Quote unavailable. Please try again.'
+export const SWAP_FEE_UNAVAILABLE = english('send.feeUnavailable')
 
 const PRICE_CHANGED = 'The price changed. Get a new quote.'
 
@@ -45,6 +46,8 @@ export function getSwapQuoteNotice(
 ): string | null {
   if (!message) return null
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
+  if (message === SWAP_QUOTE_UNAVAILABLE) return t('swap.quoteUnavailable')
+  if (message === SWAP_FEE_UNAVAILABLE) return t('send.feeUnavailable')
   if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.providerUnavailable')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
@@ -159,7 +162,7 @@ export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanc
   const classified = classifyError(error, symbols)
   if (classified.requestFailure) return classified.userMessage
   if (hasSwapTimeoutReason(message)) return 'Request timed out.'
-  return classified.balanceAsset || isWalletLockedError(error)
-    ? classified.userMessage
-    : NO_SWAP_ROUTE_NOTICE
+  if (classified.balanceAsset || isWalletLockedError(error)) return classified.userMessage
+  if (isSwapRouteUnavailable(error)) return NO_SWAP_ROUTE_NOTICE
+  return classified.retryable ? SWAP_QUOTE_UNAVAILABLE : classified.userMessage
 }

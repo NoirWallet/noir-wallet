@@ -17,7 +17,17 @@ import {
   type PreparedQuoteDepositTransfer
 } from '@/services/swap/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
-import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import {
+  getRheaSwapErrorMessage,
+  retrySwapRead,
+  rheaSwapClient
+} from '@/services/swap/rhea/rhea-swap-client'
+import {
+  NO_SWAP_ROUTE_NOTICE,
+  SWAP_FEE_UNAVAILABLE,
+  SWAP_QUOTE_UNAVAILABLE,
+  isSwapQuoteTimeout
+} from './swap-quote-error-message'
 import { readNearGasStationFunding } from '@/services/gas-station/near-funding-client'
 import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
@@ -35,6 +45,19 @@ export function swapFormFeeRequired(
     executionKind === 'zcash-transfer' ||
     executionKind === 'near-transaction-batch'
   )
+}
+
+export function getSwapFormFailure(
+  error: unknown,
+  stage: 'review' | 'fee',
+  refreshing: boolean
+): string | null {
+  const message = getRheaSwapErrorMessage(error)
+  if (message === SWAP_QUOTE_UNAVAILABLE || message === NO_SWAP_ROUTE_NOTICE) {
+    if (refreshing) return null
+    return stage === 'fee' ? SWAP_FEE_UNAVAILABLE : SWAP_QUOTE_UNAVAILABLE
+  }
+  return refreshing && isSwapQuoteTimeout(error) ? null : message
 }
 
 export interface SwapFormEvmFeePreview {

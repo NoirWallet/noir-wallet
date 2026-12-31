@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { isSwapQuotePriceMoved } from '@/services/swap/swap-quote-error-message'
-import { prepareSwapFormReview } from '@/services/swap/swap-network-fee'
+import { getSwapFormFailure, prepareSwapFormReview } from '@/services/swap/swap-network-fee'
 import {
   discardSwapFee,
   matchesFeeSource,
@@ -35,11 +34,11 @@ export function useSwapFormNetworkFee(
     readonly setDepositAddress: (address: string) => void
   }
 ): SwapFormNetworkFeeState {
-  const [state, setState] = useState<SwapFormNetworkFeeState>(idleState)
+  const [state, setState] = useState<SwapFormNetworkFeeState & { feeKey?: string }>(idleState)
   const sequence = useRef(0)
   const prepared = useRef<SwapFeeResult | null>(null)
   const preparedKey = useRef<string | null>(null)
-  const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
+  const reviewCache = useRef<{ quoteKey: string; review: RheaSwapReviewView } | null>(null)
   const latest = useRef(input)
   latest.current = input
   const feeKey = swapFeeKey(input)
@@ -70,19 +69,24 @@ export function useSwapFormNetworkFee(
       return
     }
     if (preparedKey.current === feeKey) return
+    const previous = reviewCache.current
+    const refreshing = Boolean(
+      prepared.current?.ready &&
+      previous?.quoteKey === current.quoteKey &&
+      previous.review.quoteHandle !== quote.quoteHandle
+    )
     discard()
-    setState(previous => ({ ...previous, loading: true, error: null, ready: false }))
+    setState(waitingState)
     if (waitingForSwapGasCatalog(current) || (!current.isZecSource && !current.walletOwnedSource))
       return
 
     const requestSequence = ++sequence.current
     const isCurrent = () => requestSequence === sequence.current
+    const quoteKey = current.quoteKey
     void (async () => {
+      let review = previous?.review.quoteHandle === quote.quoteHandle ? previous.review : null
       try {
-        const cached =
-          reviewCache.current?.quoteHandle === quote.quoteHandle ? reviewCache.current.review : null
-        const review =
-          cached ?? (await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent }))
+        review ??= await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent })
         if (!review || !isCurrent()) return
         const result = await prepareSwapFee({ ...current, quote }, review, isCurrent)
         if (!result || !isCurrent()) {
@@ -92,9 +96,9 @@ export function useSwapFormNetworkFee(
         discard()
         prepared.current = result
         preparedKey.current = feeKey
-        reviewCache.current = { quoteHandle: quote.quoteHandle, review }
+        reviewCache.current = { quoteKey, review }
         if (result.depositAddress) latest.current.setDepositAddress(result.depositAddress)
-        setState({ ...result, review, loading: false })
+        setState({ ...result, feeKey, review, loading: false })
       } catch (error) {
         if (!isCurrent()) return
         discard()
@@ -103,15 +107,15 @@ export function useSwapFormNetworkFee(
           setState(waitingState)
           return
         }
+        const message = getSwapFormFailure(error, review ? 'fee' : 'review', refreshing)
+        if (!message) return
         setState({
           ...idleState,
-          review:
-            reviewCache.current?.quoteHandle === quote.quoteHandle
-              ? reviewCache.current.review
-              : null,
+          feeKey,
+          review: previous?.review === review ? review : null,
           required: true,
           ready: false,
-          error: getRheaSwapErrorMessage(error)
+          error: message
         })
       }
     })()
@@ -130,6 +134,7 @@ export function useSwapFormNetworkFee(
   )
 
   if (!input.purpose && !state.review) return idleState
+  if (input.purpose && input.quote && state.feeKey !== feeKey) return waitingState
   if (state.preview && !matchesFeeSource(state.preview, input.walletOwnedSource))
     return waitingState
   return input.isZecSource ? { ...state, required: true } : state
