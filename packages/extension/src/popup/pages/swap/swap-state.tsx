@@ -26,8 +26,7 @@ import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
-import type { EvmFeeDefaults, liveFeePolicy } from '@/services/send/network-fee-presentation'
+import type { liveFeePolicy } from '@/services/send/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/services/shield/funding/client'
 import {
   buildZcashSwapRows,
@@ -116,7 +115,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   feeFastAvailable: boolean
   feeLoading: boolean
   feePicker: keyof typeof liveFeePolicy | null
-  gasFeeDetails: EvmFeeEstimate | EvmFeeDefaults | null
   appFee: { readonly sourceAmountRaw: string; readonly bps: number } | null
   providerIsBestPrice: boolean
   maxDisabledReason: string | null
@@ -125,11 +123,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   swapFeeError: { readonly quoteHandle: string; readonly message: string } | null
   stationEvmEstimate: RheaEvmFeeEstimate | null
   confidentialRequest: PrepareConfidentialFundingRequest | null
-  gasFeeAmountRaw: string | null
-  gasDisplayTierFeeWei: Partial<Record<NetworkFeeTier, string>> | null
-  gasFeeLoading: boolean
-  gasNativeDecimals: number
-  gasNativeSymbol: string
   gasFeeSelection: EvmFeeSelection | null
   gasCustomFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   networkFeeTier: NetworkFeeTier
@@ -211,7 +204,6 @@ const initialState: SwapPageState = {
   feeFastAvailable: false,
   feeLoading: false,
   feePicker: null,
-  gasFeeDetails: null,
   appFee: null,
   providerIsBestPrice: false,
   maxDisabledReason: null,
@@ -220,11 +212,6 @@ const initialState: SwapPageState = {
   swapFeeError: null,
   stationEvmEstimate: null,
   confidentialRequest: null,
-  gasFeeAmountRaw: null,
-  gasDisplayTierFeeWei: null,
-  gasFeeLoading: false,
-  gasNativeDecimals: 18,
-  gasNativeSymbol: '',
   gasFeeSelection: null,
   gasCustomFee: null,
   networkFeeTier: DEFAULT_NETWORK_FEE_TIER,

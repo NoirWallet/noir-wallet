@@ -2,13 +2,13 @@ import { useMemo, useRef, useState } from 'react'
 import { useNetworkFeePayerReset } from '@/popup/pages/gas-station/gas-panel'
 import type {
   NetworkFeeHandle,
+  NetworkFeeQuote,
   NetworkFeeState,
-  NetworkFeeTransaction,
-  NetworkFeeQuote
+  NetworkFeeTransaction
 } from '@/popup/pages/gas-station/gas-panel'
 import { reviewFeeControls, swapFeeControls } from '@/services/swap/swap-fee-workflow'
-import { clusterNetworkFeeDetails } from '@/services/shield/funding/client'
 import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
+import { clusterNetworkFeeDetails } from '@/services/shield/funding/client'
 import { nearSwapWalletFeeRaw } from '@/services/swap/swap-page-model'
 import {
   estimateSwapFormEvmFee,
@@ -32,8 +32,6 @@ export function useSwapGasStationPayment(
   const signingReview = useSwapWorkflowState(state => state.signingReview)
   const review = useSwapWorkflowState(state => state.review)
   const pendingApproval = useSwapWorkflowState(state => state.pendingApproval)
-  const gasFeeDetails = useSwapWorkflowState(state => state.gasFeeDetails)
-  const standard = useSwapWorkflowState(state => state.gasDisplayTierFeeWei?.standard)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
   useNetworkFeePayerReset(setFeeState, viewStep !== 'input')
@@ -89,6 +87,7 @@ export function useSwapGasStationPayment(
   let prefetchTransaction: NetworkFeeTransaction | undefined
   let transaction: NetworkFeeTransaction | undefined
   let fee: NetworkFeeQuote | null = null
+  let details: NetworkFeeQuote['details'] = controls.details ?? null
   if (
     viewStep === 'review' &&
     draft?.from &&
@@ -96,6 +95,7 @@ export function useSwapGasStationPayment(
     confidentialReview?.sourceNetworkFee
   ) {
     const { sourceNetworkFee } = confidentialReview
+    details = clusterNetworkFeeDetails({ ...sourceNetworkFee, ...confidentialReview.sourceEvmFee })
     transaction = {
       intentKey: JSON.stringify(confidentialRequest),
       chainId: confidentialRequest.source.chainId,
@@ -109,12 +109,7 @@ export function useSwapGasStationPayment(
       nativeSymbol: sourceNetworkFee.symbol,
       nativeDecimals: sourceNetworkFee.decimals
     }
-    fee = {
-      ...sourceNetworkFee,
-      details:
-        clusterNetworkFeeDetails({ ...sourceNetworkFee, ...confidentialReview.sourceEvmFee }) ??
-        gasFeeDetails
-    }
+    fee = { ...sourceNetworkFee, details }
   } else if (source && swapFeeControls(source.family).gasStation) {
     const { symbol, decimals } = source.networkFeeAsset.metadata
     const wallet = {
@@ -157,10 +152,8 @@ export function useSwapGasStationPayment(
           raw,
           symbol,
           decimals,
-          details: controls.details ?? gasFeeDetails,
-          standardFeeAmountRaw: standard ?? raw,
-          l1FeeWei:
-            gasFeeDetails && 'l1FeeWei' in gasFeeDetails ? gasFeeDetails.l1FeeWei : undefined
+          details: controls.details,
+          standardFeeAmountRaw: raw
         }
       }
     }
@@ -172,6 +165,7 @@ export function useSwapGasStationPayment(
     fee,
     feeState: transaction ? feeState : null,
     setFeeState,
+    details,
     loadTierPreviews
   }
 }

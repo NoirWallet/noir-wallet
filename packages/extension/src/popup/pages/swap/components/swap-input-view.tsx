@@ -102,6 +102,17 @@ export function SwapProviderCard({
   )
 }
 
+/** Provider app fee. Network fees are estimated and shown only on the review step. */
+function QuoteFeeRow({ children }: { readonly children: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="mt-1.5 flex justify-between gap-2 text-muted">
+      <span>{t('send.fee')}</span>
+      <span className="text-right text-foreground">{children}</span>
+    </div>
+  )
+}
+
 interface SwapInputViewProps {
   tokenIn: SwapToken | null
   tokenOut: SwapToken | null
@@ -685,12 +696,6 @@ export function SwapInputView({
       ? formatSymbol(token?.symbol ?? fallbackSymbol)
       : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
   const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
-  const providerFees = quoteFee ? (
-    <div className="mt-1.5 flex justify-between gap-2 text-muted">
-      <span>{t('send.fee')}</span>
-      <span className="text-right text-foreground">{quoteFee}</span>
-    </div>
-  ) : undefined
 
   return (
     <>
@@ -836,7 +841,7 @@ export function SwapInputView({
                 </button>
               )
             }
-            details={providerFees}
+            details={quoteFee && <QuoteFeeRow>{quoteFee}</QuoteFeeRow>}
           />
         )}
 
@@ -1087,7 +1092,7 @@ export function SwapInputView({
                     {formatTokenQuantity(estimatedOut)} {outputSymbol(tokenOut)}
                   </span>
                 </div>
-                {providerFees}
+                {quoteFee && <QuoteFeeRow>{quoteFee}</QuoteFeeRow>}
               </div>
             )}
             {providerAlternatives.map(route => (
