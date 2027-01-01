@@ -10,12 +10,7 @@ import {
 } from './quote-deposit-transfer-client'
 import { assertTransferReviewBinding, isCurrentRheaSwapQuote } from './quote-review'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from './rhea'
-import {
-  estimateRheaEvmReview,
-  prepareWalletReview,
-  type PendingRheaEvmAfterApproval,
-  type RheaEvmFeeEstimate
-} from './rhea/rhea-review'
+import { prepareWalletReview, type PendingRheaEvmAfterApproval } from './rhea/rhea-review'
 import {
   resolveSwapProviderQuote,
   retrySwapRead,
@@ -23,7 +18,6 @@ import {
   type RheaExecutionReview
 } from './rhea/rhea-swap-client'
 import { assertSwapReviewMatchesRequest } from './swap-network-fee'
-import { matchesFeeSource, type SwapFeePreview } from './swap-fee-workflow'
 import type { buildLiveSwapQuoteRequest } from './swap-page-model'
 import { SwapQuoteError, presentBlockedSwapReview } from './swap-quote-error-message'
 import type { Translator } from '@/i18n/translator'
@@ -40,7 +34,7 @@ type ReviewPolicy =
       kind: 'swap'
       t?: Translator
       finalized?: { quote: RheaSwapQuoteView; review: RheaSwapReviewView }
-      formFee: { review: RheaSwapReviewView | null; preview: SwapFeePreview | null }
+      formReview: RheaSwapReviewView | null
       selectedProvider: () => string | null
       onStageFailure?: (stage: string) => void
       recovery?: { reuseApprovedQuote: boolean; onRefresh: () => void }
@@ -82,9 +76,9 @@ interface ReviewInput
   source: WalletInput['source'] | null
   isZecSource: boolean
   fundingSource: Parameters<typeof rheaSwapClient.quote>[2]
-  gas: () => { stationPaysGas: boolean; customFee: WalletInput['customFee'] }
+  customFee: WalletInput['customFee']
   onReleased: (state: WalletState) => void
-  onReady: (state: ReviewState, expiresAt: number, estimate: RheaEvmFeeEstimate | null) => void
+  onReady: (state: ReviewState, expiresAt: number) => void
 }
 
 async function prepareBoundWallet(
@@ -121,8 +115,7 @@ async function prepareBoundWallet(
     confidentiality: live.request.confidentiality
   })
   if (policy.kind === 'locked') assertTransferReviewBinding(binding, review)
-  const { stationPaysGas, customFee } = input.gas()
-  const wallet = {
+  return prepareWalletReview({
     source,
     review,
     binding,
@@ -131,51 +124,11 @@ async function prepareBoundWallet(
     allowCombinedApproval,
     feeTier,
     feeEdit,
-    customFee,
+    customFee: input.customFee,
     debugRequestId,
     isCurrent,
     measure,
     measureRead: measure
-  }
-  if (
-    policy.kind === 'swap' &&
-    stationPaysGas &&
-    source.family === 'evm' &&
-    review.execution.kind === 'evm-transaction'
-  ) {
-    const preview =
-      !policy.recovery &&
-      policy.formFee.review?.quoteHandle === review.quoteHandle &&
-      policy.formFee.preview?.kind === 'gas' &&
-      matchesFeeSource(policy.formFee.preview, source) &&
-      policy.formFee.preview
-    if (preview) {
-      return {
-        kind: 'estimated' as const,
-        estimate: {
-          maximumNetworkFee: preview.amountRaw,
-          feeEstimate: preview.feeEstimate,
-          feeSelection: preview.feeSelection,
-          afterApproval: preview.afterApproval
-        }
-      }
-    }
-    const result = await estimateRheaEvmReview({
-      ...wallet,
-      source,
-      execution: review.execution.kind,
-      stationPaysGas
-    })
-    if (result.kind === 'signature-required')
-      throw new Error('The source wallet does not support this swap route.')
-    return result
-  }
-  return prepareWalletReview({
-    ...wallet,
-    stationPaysGas:
-      stationPaysGas &&
-      (policy.kind === 'locked' ||
-        (source.family === 'near' && review.execution.kind === 'near-transaction-batch'))
   })
 }
 
@@ -236,8 +189,8 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
     }
     const cached =
       swap?.finalized?.review ??
-      (!recovery && swap?.formFee.review?.quoteHandle === quote.quoteHandle
-        ? swap.formFee.review
+      (input.isZecSource && !recovery && swap?.formReview?.quoteHandle === quote.quoteHandle
+        ? swap.formReview
         : null)
     const handle = quote.quoteHandle
     const review = cached ?? (await measure('rhea-prepare', () => rheaSwapClient.prepare(handle)))
@@ -254,7 +207,6 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
         throw new Error('Transfer recipient does not match the request')
     }
     let preparationError = null
-    let estimate = null
     if (!input.isZecSource) {
       const action = await prepareBoundWallet(input, quote, review, measure)
       if (action.kind === 'cancelled') return false
@@ -262,10 +214,7 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
         wallet.preparedTransfer = action.transfer
         wallet.pendingApproval = action.afterApproval
       } else if (action.kind === 'signing') wallet.signingReview = action.signing
-      else if (action.kind === 'estimated') {
-        estimate = action.estimate
-        wallet.pendingApproval = estimate.afterApproval
-      } else {
+      else {
         if (recovery) throw new Error(action.notice)
         preparationError =
           policy.kind === 'swap' && input.source
@@ -292,8 +241,7 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
             ? (target ?? '')
             : ''
       },
-      getRheaSwapQuoteDeadline(quote),
-      estimate
+      getRheaSwapQuoteDeadline(quote)
     )
     published = true
     return true

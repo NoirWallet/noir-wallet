@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeConnection, inspectWalletDbEntry, saveWalletDb } from '../../../src/lib/indexed-db.ts'
+import { inspectWalletDbEntry, saveWalletDb } from '../../../src/lib/indexed-db.ts'
 
 test('wallet snapshots require real, nonempty bytes and consistent positive chunks', async () => {
   const metadata = { version: 1 }
@@ -82,13 +82,13 @@ for (const quarantineField of ['snapshotQuarantined', 'journalQuarantined']) {
               return transaction
             }
           }
+          t.after(() => request.result.onclose?.())
           request.onsuccess?.()
         })
         return request
       }
     }
     t.after(() => {
-      closeConnection()
       globalThis.indexedDB = originalIndexedDb
     })
 

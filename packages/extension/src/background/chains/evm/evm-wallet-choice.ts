@@ -25,7 +25,7 @@ interface PendingChoice {
 
 const pendingChoices = new Map<string, PendingChoice>()
 
-export async function readStoredEvmWalletPreference() {
+async function readStoredEvmWalletPreference() {
   const stored = await chrome.storage.local.get(EVM_WALLET_PREFERENCE_STORAGE_KEY)
   return readEvmWalletPreference(stored[EVM_WALLET_PREFERENCE_STORAGE_KEY])
 }

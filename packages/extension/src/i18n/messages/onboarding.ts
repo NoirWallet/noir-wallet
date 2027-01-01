@@ -40,11 +40,6 @@ export const onboardingMessages = {
   evmNetworks: ['Ethereum & EVM', '이더리움 및 EVM', '以太坊與 EVM'],
   networkAddress: ['{network} address', '{network} 주소', '{network} 地址'],
   loading: ['Loading…', '불러오는 중…', '載入中…'],
-  zcashSyncWarning: [
-    'Zcash synchronization takes time. Uncheck Zcash if you don’t need it now. You can add it later.',
-    'Zcash 동기화에는 시간이 걸립니다. 지금 필요하지 않다면 선택을 해제하세요. 나중에 추가할 수 있습니다.',
-    '同步 Zcash 需要一些時間。若目前不需要，可取消選取，日後再新增。'
-  ],
   secureWallet: ['Secure your wallet', '지갑 보호하기', '保護您的錢包'],
   backupNextScreen: [
     "On the next screen, you'll see your {count}-word recovery phrase.",
@@ -184,10 +179,6 @@ export const onboardingMessages = {
   ],
   create: ['Create', '만들기', '建立'],
   password: ['Password', '비밀번호', '密碼'],
-  currentPassword: ['Current Password', '현재 비밀번호', '目前的密碼'],
-  newPassword: ['New Password', '새 비밀번호', '新密碼'],
-  enterCurrentPassword: ['Enter current password', '현재 비밀번호 입력', '輸入目前的密碼'],
-  enterNewPassword: ['Enter new password', '새 비밀번호 입력', '輸入新密碼'],
   passwordLength: ['{min}–{max} characters', '{min}~{max}자', '{min} 至 {max} 個字元'],
   tooShort: [
     'Password must be at least {min} characters',

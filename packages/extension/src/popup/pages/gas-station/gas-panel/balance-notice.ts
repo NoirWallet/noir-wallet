@@ -78,21 +78,6 @@ export function resolveGasPayerBalanceNotice(
   return nativeNotice
 }
 
-/** Input pages no longer choose a payer, so Continue is blocked only when neither payer can cover the fee. */
-export function resolveFormGasPayerBalanceNotice(
-  input: Omit<GasPayerBalanceInput, 'payer'> & { readonly gasStationSupported: boolean },
-  t: Translator = english
-): string | null {
-  if (!input.gasStationSupported) {
-    return resolveGasPayerBalanceNotice({ ...input, payer: 'token' }, t)
-  }
-  if (!nativeFeeInsufficient(input.nativeAvailableRaw, input.feeRaw, input.l1FeeWei)) return null
-  if (!stationFeeInsufficient(input.stationAvailable, input.stationFreezeUsd)) return null
-  return t('gasStation.nativeAndStationInsufficient', {
-    notice: formatInsufficientBalance(input.nativeSymbol)
-  })
-}
-
 /** Keep an explicit choice so its balance notice stays visible; otherwise use a payer with funds. */
 export function resolveContinueGasPayer(input: {
   readonly supported: boolean

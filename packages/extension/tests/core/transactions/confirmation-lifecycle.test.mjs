@@ -327,17 +327,14 @@ async function setupTransactionMonitors(context) {
     queueMicrotask(() => pending.onsuccess())
     return pending
   }
-  globalThis.indexedDB = {
-    open: () =>
-      request({
-        close() {},
-        transaction: () => ({
-          objectStore: () => ({ get: () => request([...records.values()]) })
-        })
-      })
+  const connection = {
+    close() {},
+    transaction: () => ({
+      objectStore: () => ({ get: () => request([...records.values()]) })
+    })
   }
-  const { closeConnection } = await import('../../../src/lib/indexed-db.ts')
-  context.after(closeConnection)
+  globalThis.indexedDB = { open: () => request(connection) }
+  context.after(() => connection.onclose?.())
   const { transactionRecorder } =
     await import('../../../src/background/transactions/transaction-recorder.ts')
   context.mock.method(transactionRecorder, 'updateTransaction', async (key, id, changes) => {

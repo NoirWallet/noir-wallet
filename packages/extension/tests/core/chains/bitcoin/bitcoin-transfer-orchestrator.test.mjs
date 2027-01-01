@@ -28,7 +28,7 @@ import {
   selectBitcoinCoins
 } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
 import { BitcoinTransferOrchestrator } from '../../../../src/services/chains/bitcoin/bitcoin-transfer-orchestrator.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 initEccLib(secp256k1)
 

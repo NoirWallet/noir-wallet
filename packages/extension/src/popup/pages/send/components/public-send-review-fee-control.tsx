@@ -1,7 +1,7 @@
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { useSettingsStore } from '@/store/settings-store'
 import { createGasStationPreview, GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
-import { reviewFeeControls } from '@/services/swap/swap-fee-workflow'
+import { reviewFeeControls, swapFeeControls } from '@/services/swap/swap-fee-workflow'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { useCrossChainSend } from '../hooks/use-cross-chain-send'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
@@ -52,7 +52,7 @@ export function PublicSendReviewFeeControl({
     onSelectionChange: details ? applySelection : undefined,
     loadTierPreviews
   }
-  if (send.flow.gasStationSupported && source && send.fees.controls.gasStation) {
+  if (send.flow.gasStationSupported && source && swapFeeControls(source.family).gasStation) {
     const batch = state.signingReview?.kind === 'batch' ? state.signingReview.review : null
     return (
       <GasStationNetworkFee
@@ -65,7 +65,7 @@ export function PublicSendReviewFeeControl({
           feeSelection,
           feePreview: {
             amountRaw: batch?.networkFeeYocto ?? amountRaw ?? null,
-            fundingAmountRaw: batch ? send.fees.amountRaw : undefined,
+            fundingAmountRaw: batch ? send.feeAmountRaw : undefined,
             loading: state.preparing,
             details: details ?? null
           },

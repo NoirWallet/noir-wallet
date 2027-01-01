@@ -906,7 +906,7 @@ export function SwapInputView({
 
         {hasQuoteDetails && !showProviderCard && (
           <div className="mt-3 space-y-2 rounded-lg border border-white/15 px-2.5 py-2.5 text-xs font-medium leading-4">
-            {provider && !showProviderCard && (
+            {provider && (
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="text-muted">{t('send.provider')}</span>
                 <RouteProviderLabel provider={provider} />

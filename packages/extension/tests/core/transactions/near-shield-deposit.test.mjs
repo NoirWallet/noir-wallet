@@ -21,7 +21,7 @@ import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   applyConfidentialFundingFeeSelection,
   createConfidentialFundingClient

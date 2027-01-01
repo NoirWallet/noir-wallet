@@ -30,8 +30,8 @@ import {
   mlDsa65PublicKeyHash
 } from '../../../../src/core/chains/near/keys/public-key.ts'
 import type { NearAccessKeyExecutionInput } from '../../../../src/infrastructure/chains/near/access-keys/executor.ts'
+import { MemoryNearAttachedKeySlotStore } from '../../../helpers/memory-near-attached-key-slot-store.ts'
 import {
-  MemoryNearAttachedKeySlotStore,
   NEAR_ATTACHED_KEY_SLOT_VERSION,
   nearAttachedKeySlotId
 } from '../../../../src/infrastructure/keyring/near-attached-keys/slot.ts'

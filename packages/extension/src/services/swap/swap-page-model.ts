@@ -181,6 +181,14 @@ export interface SwapSession {
   revision: number
 }
 
+export const EMPTY_SWAP_SESSION: SwapSession = {
+  domain: null,
+  selection: null,
+  pair: null,
+  amount: '',
+  revision: 0
+}
+
 export type SwapSessionAction =
   | { type: 'amount'; value: string }
   | { type: 'domain'; domain: SwapDomain }
@@ -240,11 +248,10 @@ export function resolveSwapReviewAction(input: {
   readonly hasDepositAddress: boolean
   readonly hasSigningReview: boolean
   readonly hasPreparedTransfer: boolean
-  readonly stationEstimateReady?: boolean
 }): 'zcash-transfer' | 'wallet-signing' | 'wallet-transfer' | 'unavailable' {
   if (input.hasSigningReview) return 'wallet-signing'
   if (input.isZecSource) return input.hasDepositAddress ? 'zcash-transfer' : 'unavailable'
-  if (input.hasPreparedTransfer || input.stationEstimateReady) return 'wallet-transfer'
+  if (input.hasPreparedTransfer) return 'wallet-transfer'
   return 'unavailable'
 }
 
@@ -616,16 +623,6 @@ export function nearSwapWalletFeeRaw(input: {
     BigInt(storageReserveYocto) +
     BigInt(attachedDepositsYocto)
   ).toString()
-}
-
-export function resolveSwapExecutionSourceMode(input: {
-  readonly requestedMode: 'main' | 'private'
-  readonly isPrivateFunding: boolean
-  readonly privateTransferRequested: boolean
-  readonly publicPrivacySendRequested: boolean
-}): 'main' | 'private' {
-  if (input.isPrivateFunding || input.publicPrivacySendRequested) return 'main'
-  return input.privateTransferRequested ? 'private' : input.requestedMode
 }
 
 export function filterConfidentialFundingSourceTokens(

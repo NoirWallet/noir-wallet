@@ -202,7 +202,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             kind: 'swap',
             t,
             finalized,
-            formFee: publicSwap.formFee,
+            formReview: publicSwap.formReview,
             selectedProvider: () => publicSwap.selectedProvider.current,
             onStageFailure: stage => {
               failedStage = stage
@@ -230,11 +230,11 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           allowCombinedApproval: true,
           feeTier: state.networkFeeTier,
           feeEdit,
-          gas: () => ({ stationPaysGas: false, customFee: state.gasCustomFee }),
+          customFee: state.gasCustomFee,
           debugRequestId: `swap-prepare-${sequence}`,
           isCurrent,
-          onReleased: released => patch({ ...released, stationEvmEstimate: null }),
-          onReady: (prepared, expiresAt, stationEvmEstimate) => {
+          onReleased: patch,
+          onReady: (prepared, expiresAt) => {
             publicSwap.prepareRequoteKey.current = null
             const { review, quoteKey, amountOut } = prepared
             const terms = { ...rheaQuoteTerms(review), sourceAmount: review.amountIn }
@@ -254,7 +254,6 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
                 : { kind: 'tier' as const, tier: state.networkFeeTier }
             patch({
               ...prepared,
-              stationEvmEstimate,
               ...(prepared.preparedTransfer?.family === 'evm' && {
                 gasFeeSelection: selection,
                 gasCustomFee: selection.kind === 'tier' ? null : applied,
@@ -584,7 +583,6 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       pendingApproval: null,
       preparationError: null,
       quoteExpired: false,
-      stationEvmEstimate: null,
       confidentialRequest: null,
       swapFeeError: null
     })

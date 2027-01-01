@@ -15,7 +15,7 @@ import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure
 import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
 import { readHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
 import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import {
   HardwareEvmSigningContextResolver,
   keystonePrivateConfirmation,

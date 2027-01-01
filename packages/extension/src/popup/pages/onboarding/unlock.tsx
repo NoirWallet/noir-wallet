@@ -74,8 +74,6 @@ export function Unlock() {
     <div className="page-container">
       <PageHeader />
       <UnlockForm
-        showWalletIcon={true}
-        showForgotPassword={true}
         onUnlockSuccess={handleUnlockSuccess}
         onSessionRestored={fromDapp ? undefined : resumeWallet}
       />

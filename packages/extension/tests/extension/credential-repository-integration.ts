@@ -1,4 +1,4 @@
-import { loadActiveWalletSet } from '@/core/accounts/application'
+import { loadReleasedWalletSet } from '../helpers/released-wallet-set'
 import {
   createChainRegistry,
   createFeatureGatedChainRegistry,
@@ -1231,7 +1231,7 @@ async function tamperProductionCredentialEnvelope() {
 }
 
 async function inspectProductionActiveWalletSet() {
-  const active = await loadActiveWalletSet({
+  const active = await loadReleasedWalletSet({
     repository: new IndexedDbStorageV2Repository(),
     chainRegistry: TEST_RELEASED_CHAIN_REGISTRY
   })

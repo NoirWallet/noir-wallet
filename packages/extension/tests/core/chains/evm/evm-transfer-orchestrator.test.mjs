@@ -29,7 +29,7 @@ import {
   parsePendingEvmTransfer
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { EvmTransferOrchestrator } from '../../../../src/services/chains/evm/evm-transfer-orchestrator.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 import { RheaSwapTransactionMonitor } from '../../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id

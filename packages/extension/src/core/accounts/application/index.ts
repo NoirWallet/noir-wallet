@@ -9,11 +9,9 @@ export {
 } from './wallet-set-catalog'
 export {
   loadActiveReceiveWalletSet,
-  loadActiveWalletSet,
   type ActiveWalletSetSnapshot,
   type AvailableChainAccount,
-  type LoadActiveReceiveWalletSetInput,
-  type LoadActiveWalletSetInput
+  type LoadActiveReceiveWalletSetInput
 } from './active-wallet-set'
 export {
   buildActiveAccountSelectionSnapshot,

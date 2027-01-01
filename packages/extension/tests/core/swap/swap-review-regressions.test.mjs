@@ -65,7 +65,7 @@ import {
 } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
-  getSwapQuoteFailureMessage,
+  getSwapQuoteIssue,
   getSwapQuoteNotice,
   isSwapQuotePriceMoved,
   presentNearBalanceShortage,
@@ -1439,19 +1439,19 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
   )
   assert.equal(getRheaSwapErrorMessage(error), 'Minimum swap amount is $1,000.')
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('Shield balance is insufficient')),
+    getSwapQuoteIssue(new Error('Shield balance is insufficient')).message,
     'Insufficient balance for this transaction.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(
+    getSwapQuoteIssue(
       new Error(
         'No confidential route available: quote failed (400): {"msg":"transport timeout","reason":"quote_timeout"}'
       )
-    ),
+    ).message,
     'Request timed out.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('Temporary swap limits: minimum swap amount is $1,000')),
+    getSwapQuoteIssue(new Error('Temporary swap limits: minimum swap amount is $1,000')).message,
     'Minimum swap amount is $1,000.'
   )
   assert.equal(
@@ -1459,7 +1459,7 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
     'This destination is unavailable for this swap. Choose another asset.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('Confidential quote has expired')),
+    getSwapQuoteIssue(new Error('Confidential quote has expired')).message,
     'Quote expired.'
   )
   const pairUnavailable = 'Quoting for this pair is not available'
@@ -1508,10 +1508,7 @@ const buildContext = {
 
 it('requests a new quote when the swap session is missing', () => {
   const error = new RheaSwapClientError('RHEA Swap quote session was not found')
-  assert.notEqual(
-    getSwapQuoteFailureMessage(error),
-    'No route found. Try a different amount or token.'
-  )
+  assert.equal(getSwapQuoteIssue(error).reason, 'expired')
   assert.deepEqual(getRheaSwapQuoteFailure(error, buildContext), {
     reason: 'expired',
     message: 'Quote expired.',
@@ -1523,28 +1520,31 @@ it('requests a new quote when the swap session is missing', () => {
 it('keeps a NEAR balance shortage instead of a missing route', () => {
   const message = 'Not enough NEAR. Available 0.559454 NEAR. Required 0.705163 NEAR.'
   const grouped = 'Not enough NEAR. Available 1,129.707 NEAR. Required 1,200.5 NEAR.'
-  assert.equal(getSwapQuoteFailureMessage(new Error(message), { source: 'NEAR' }), message)
+  assert.equal(
+    getSwapQuoteIssue(new Error(message), undefined, { source: 'NEAR' }).message,
+    message
+  )
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
     reason: 'near-shortage',
     message,
     retryable: false
   })
   assert.equal(
-    getSwapQuoteFailureMessage(
+    getSwapQuoteIssue(
       new Error('The derived NEAR access key is not registered on the sender account')
-    ),
+    ).message,
     'Add a full-access key on this device before sending from this account.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('The active Account has no usable full-access NEAR key')),
+    getSwapQuoteIssue(new Error('The active Account has no usable full-access NEAR key')).message,
     'Add a full-access key on this device before sending from this account.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('NEAR token transfers require a full-access key')),
+    getSwapQuoteIssue(new Error('NEAR token transfers require a full-access key')).message,
     'Add a full-access key on this device before sending from this account.'
   )
   assert.equal(
-    getSwapQuoteFailureMessage(new Error('NEAR fungible deposits require a full-access key')),
+    getSwapQuoteIssue(new Error('NEAR fungible deposits require a full-access key')).message,
     'Add a full-access key on this device before sending from this account.'
   )
   assert.equal(

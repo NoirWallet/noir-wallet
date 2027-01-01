@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   getUserAssetDexPoolDiscoveryPolicy,
-  listUserAssetDexPoolDiscoveryPolicies
+  MAINNET_USER_ASSET_DEX_POLICIES
 } from '../../../src/config/user-asset-market-policy.ts'
 import { DEX_SCREENER_TOKEN_PAIRS_URL } from '../../../src/services/market/dex-screener.ts'
 import { DexScreenerPoolDiscoveryService } from '../../../src/services/market/dex-screener-pool-discovery-service.ts'
@@ -77,7 +77,7 @@ function serviceFor(responseFactory, options = {}) {
 }
 
 test('defines conservative discovery policies only for released mainnet EVM chains', () => {
-  const policies = listUserAssetDexPoolDiscoveryPolicies()
+  const policies = MAINNET_USER_ASSET_DEX_POLICIES
   expect(policies.map(policy => policy.chainId)).toEqual([
     'eip155:1',
     'eip155:56',

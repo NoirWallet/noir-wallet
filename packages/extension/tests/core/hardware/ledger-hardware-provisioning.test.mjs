@@ -25,7 +25,7 @@ import {
   ledgerMultichainCredentialEquals,
   readHardwareCredentialEnvelope
 } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage.ts'
 import {
   HardwareEvmSigningContextResolver,

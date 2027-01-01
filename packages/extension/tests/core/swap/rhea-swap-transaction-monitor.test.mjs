@@ -10,7 +10,7 @@ import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   createStoredTransactionGraphRecord,
   parseStoredTransactionGraphRecord

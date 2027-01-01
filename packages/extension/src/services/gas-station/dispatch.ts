@@ -48,10 +48,3 @@ export function defaultGasPayer(input: {
 }): 'token' | 'station' {
   return input.priority && input.supported ? 'station' : 'token'
 }
-
-export function swapFormStationPaysGas(input: {
-  readonly supported: boolean
-  readonly payer: 'token' | 'station'
-}): boolean {
-  return input.supported && input.payer === 'station'
-}

@@ -1401,10 +1401,6 @@ export function getWorkerClient(walletId: string): ZcashWorkerClient {
   return client
 }
 
-export function removeWorkerClient(walletId: string): void {
-  clientInstances.delete(walletId)
-}
-
 /**
  * Bare worker access for Offscreen Document (no walletId needed, just forwards RPC).
  * Uses a special "__offscreen__" walletId that's never actually used for routing.

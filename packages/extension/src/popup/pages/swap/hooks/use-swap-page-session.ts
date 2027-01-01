@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { normalizeSavedSwapTokenSelection, useSwapPreferences } from '@/store/swap-store'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 
@@ -49,14 +49,9 @@ export function useSwapPageSession(scope: string | null) {
           : undefined,
     [hydrated, session.pair, sessionSnapshotPair]
   )
-  const setAmount = useCallback(
-    (value: string) => dispatchSession({ type: 'amount', value }),
-    [dispatchSession]
-  )
   return {
     state: session,
     dispatch: dispatchSession,
-    setAmount,
     hydrated,
     saved
   }

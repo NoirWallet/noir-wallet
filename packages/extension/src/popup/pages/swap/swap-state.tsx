@@ -19,7 +19,6 @@ import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap-client'
 import type { ConfidentialFundingReview } from '@/services/shield'
-import type { RheaEvmFeeEstimate } from '@/services/swap/rhea/rhea-review'
 import type { ShieldTokenPickerItem } from '@/services/shield/transfer'
 import { isPublicPrivacySendRoute, type SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 import type { QuoteTermsChange } from '@/services/swap/quote-review'
@@ -38,6 +37,7 @@ import {
   type NetworkFeeTier
 } from '@/core/transactions/domain/network-fee-tier'
 import {
+  EMPTY_SWAP_SESSION,
   swapSessionReducer,
   type SwapSession,
   type SwapSessionAction
@@ -128,7 +128,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   retryQuoteLabel: string | null
   reverseError: import('@/services/swap/swap-quote-error-message').SwapQuoteIssue | null
   swapFeeError: { readonly quoteHandle: string; readonly message: string } | null
-  stationEvmEstimate: RheaEvmFeeEstimate | null
   confidentialRequest: PrepareConfidentialFundingRequest | null
   gasFeeSelection: EvmFeeSelection | null
   gasCustomFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
@@ -141,14 +140,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   session: SwapSession
   sessionSnapshotScope: string | null
   sessionSnapshotPair: SavedSwapTokenSelection | undefined
-}
-
-const EMPTY_SWAP_SESSION: SwapSession = {
-  domain: null,
-  selection: null,
-  pair: null,
-  amount: '',
-  revision: 0
 }
 
 const initialState: SwapPageState = {
@@ -217,7 +208,6 @@ const initialState: SwapPageState = {
   retryQuoteLabel: null,
   reverseError: null,
   swapFeeError: null,
-  stationEvmEstimate: null,
   confidentialRequest: null,
   gasFeeSelection: null,
   gasCustomFee: null,

@@ -280,7 +280,7 @@ export function createNearAccountCreationController(
     prepared: PreparedCreation
   ): Promise<NearAccountCreationResult> {
     const observation = await observeKeys(prepared.target.accountId, prepared.target.publicKeys)
-    if (observation === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), false)
+    if (observation === 'full-access') return commit(intentFrom(scope, prepared), false)
     if (observation === 'present') return { status: 'taken' }
     if (observation === 'missing-account') return { status: 'available' }
     return { status: 'unavailable' }
@@ -311,7 +311,7 @@ export function createNearAccountCreationController(
     }
     if (existing && sameTarget(existing, target) && existing.phase === 'rejected') {
       const observed = await observeKeys(target.accountId, target.publicKeys)
-      if (observed === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), quiet)
+      if (observed === 'full-access') return commit(intentFrom(scope, prepared), quiet)
       if (observed === 'present') {
         await deps.intents.delete(scope)
         return settle(quiet, { status: 'taken' })
@@ -323,16 +323,16 @@ export function createNearAccountCreationController(
       await deps.intents.delete(scope)
     }
     const observation = await observeKeys(target.accountId, target.publicKeys)
-    if (observation === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), quiet)
+    if (observation === 'full-access') return commit(intentFrom(scope, prepared), quiet)
     if (observation === 'present') {
       await deps.intents.delete(scope)
       return settle(quiet, { status: 'taken' })
     }
     if (observation !== 'missing-account') {
-      if (quiet) await remember(intentFrom(scope, prepared, 'unsent'))
+      if (quiet) await remember(intentFrom(scope, prepared))
       return settle(quiet, { status: 'unavailable' })
     }
-    const intent = intentFrom(scope, prepared, 'unsent')
+    const intent = intentFrom(scope, prepared)
     await remember(intent)
     return post(intent, material, quiet)
   }
@@ -519,11 +519,7 @@ export function createNearAccountCreationController(
     return { status: 'abandoned' }
   }
 
-  function intentFrom(
-    scope: NearAccountScope,
-    prepared: PreparedCreation,
-    phase: 'unsent'
-  ): NearAccountCreationIntent {
+  function intentFrom(scope: NearAccountScope, prepared: PreparedCreation): NearAccountCreationIntent {
     return Object.freeze({
       version: 2,
       network: 'mainnet',
@@ -533,7 +529,7 @@ export function createNearAccountCreationController(
       nearAccountId: prepared.target.accountId,
       keys: prepared.keys,
       implicitAddress: prepared.material.implicitAddress,
-      phase,
+      phase: 'unsent',
       transactionHash: null,
       signerId: null,
       startedAt: deps.now(),

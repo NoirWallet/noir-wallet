@@ -2,8 +2,6 @@ import { readNearGasStationFunding, type NearGasStationFundingAction } from './n
 import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import type { GasStationChain } from '@/core/gas-station/catalog-types'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import { findGasEnabledStationChain } from './operation'
 import {
   calculateGasFunding,
@@ -18,38 +16,6 @@ export interface GasStationReview {
   readonly sourceAddress: string
   readonly feeRaw: string
   readonly feeKey: string
-}
-
-export function buildPublicSendGasSubmission(
-  review: GasStationReview,
-  intent: TransferIntent,
-  feeAssetId: string,
-  feeKey: string,
-  feeSelection?: EvmFeeSelection
-) {
-  const { assetId, recipient, amountRaw } = intent
-  return {
-    feeKey,
-    expiresAt: Date.now() + 10 * 60_000,
-    continuation: {
-      kind: 'public-send' as const,
-      assetId,
-      recipient,
-      amountRaw,
-      ...(feeSelection ? { feeSelection } : {}),
-      sourceAddress: review.sourceAddress
-    },
-    activity: {
-      kind: 'transfer' as const,
-      senderAddress: review.sourceAddress,
-      recipientAddress: recipient,
-      recipientChainId: review.chainId,
-      assetId,
-      amountRaw,
-      feeAssetId,
-      feeLimitRaw: review.feeRaw
-    }
-  }
 }
 
 interface ReviewInput extends GasFundingRequirement {

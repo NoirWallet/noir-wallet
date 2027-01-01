@@ -41,10 +41,6 @@ export function useGasStationCatalog(transaction: GasStationTransactionSupport):
   }
 }
 
-export function useGasStationSupport(transaction: GasStationTransactionSupport): boolean {
-  return useGasStationCatalog(transaction).supported
-}
-
 export function useGasStationPayment(input: {
   readonly active: boolean
   readonly intentKey: string

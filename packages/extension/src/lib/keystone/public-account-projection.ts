@@ -119,13 +119,9 @@ function parseAccountIndex(path: string, pattern: RegExp, label: string): number
 function assertSourceFingerprint(
   key: KeystoneHdPublicKey,
   masterFingerprintHex: string,
-  label: string,
-  required = false
+  label: string
 ): void {
-  if (
-    (required && key.sourceFingerprintHex === undefined) ||
-    (key.sourceFingerprintHex !== undefined && key.sourceFingerprintHex !== masterFingerprintHex)
-  ) {
+  if (key.sourceFingerprintHex === undefined || key.sourceFingerprintHex !== masterFingerprintHex) {
     throw new Error(`${label} source fingerprint does not match the account export`)
   }
 }
@@ -168,7 +164,7 @@ export function deriveKeystoneIncognito(
   if (matches.length > 1) throw new Error('Ambiguous Keystone EVM account export')
   const key = matches[0]
   if (!key) return null
-  assertSourceFingerprint(key, payload.masterFingerprintHex, 'Keystone EVM account', true)
+  assertSourceFingerprint(key, payload.masterFingerprintHex, 'Keystone EVM account')
   const anchors = legacy
     ? [key]
     : payload.keys.filter(
@@ -178,7 +174,7 @@ export function deriveKeystoneIncognito(
       )
   if (anchors.length !== 1) throw new Error('Missing or ambiguous Keystone Public address proof')
   const anchor = anchors[0]
-  assertSourceFingerprint(anchor, payload.masterFingerprintHex, 'Keystone Public account', true)
+  assertSourceFingerprint(anchor, payload.masterFingerprintHex, 'Keystone Public account')
   if (anchor.derivationPath !== publicPath && !anchor.chainCodeHex) return null
   if (evmAccount(anchor, index).identity.toLowerCase() !== publicAddress.toLowerCase()) {
     throw new Error('Keystone account export does not match the registered Public address')
@@ -257,7 +253,7 @@ export function projectKeystoneMultiCoinAccounts(
   const bitcoinCoinType = network === 'mainnet' ? 0 : 1
   const accounts = payload.keys.flatMap(key => {
     const project = (factory: () => KeystoneMultiCoinPublicAccount) => {
-      assertSourceFingerprint(key, payload.masterFingerprintHex, 'Keystone public key', true)
+      assertSourceFingerprint(key, payload.masterFingerprintHex, 'Keystone public key')
       return [factory()]
     }
     if (
@@ -352,7 +348,7 @@ function deriveBitcoinAddressFromHdKey(
   if (key.derivationPath !== expectedPath) {
     throw new Error('Keystone Bitcoin account export does not match the requested Account')
   }
-  assertSourceFingerprint(key, masterFingerprintHex, 'Keystone Bitcoin public key', true)
+  assertSourceFingerprint(key, masterFingerprintHex, 'Keystone Bitcoin public key')
   const publicKey = derivePublicKey(
     key,
     [input.change ? 1 : 0, input.addressIndex],
@@ -427,12 +423,7 @@ export function projectKeystoneBitcoinAccounts(
         new RegExp(`^m/84'/${coinType}'/([0-9]+)'$`),
         'Keystone Bitcoin path'
       )
-      assertSourceFingerprint(
-        descriptor.key,
-        payload.masterFingerprintHex,
-        'Bitcoin descriptor',
-        true
-      )
+      assertSourceFingerprint(descriptor.key, payload.masterFingerprintHex, 'Bitcoin descriptor')
       const publicKey = readHexBytes(
         descriptor.key.publicKeyHex,
         [33],

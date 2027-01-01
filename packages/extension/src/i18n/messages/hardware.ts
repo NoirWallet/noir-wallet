@@ -188,10 +188,6 @@ export const hardwareMessages = {
   standard: ['Standard', '표준', '標準'],
   legacy: ['Legacy', '기존 방식', '舊版'],
   root: ['Ledger root', 'Ledger 루트', 'Ledger 根路徑'],
-  previousPage: ['Previous', '이전', '上一頁'],
-  nextPage: ['Next', '다음', '下一頁'],
-  page: ['Page', '페이지', '頁碼'],
-  go: ['Go', '이동', '前往'],
   pageRange: [
     'Enter a page from 1 to {max}.',
     '1~{max} 사이의 페이지 번호를 입력하세요.',
@@ -222,9 +218,6 @@ export const hardwareMessages = {
     '계정 인덱스만 변경할 수 있습니다.',
     '只能變更帳戶索引。'
   ],
-  index: ['Index', '인덱스', '索引'],
-  increaseIndex: ['Increase index', '인덱스 증가', '增加索引'],
-  decreaseIndex: ['Decrease index', '인덱스 감소', '減少索引'],
   loadingNear: ['Loading NEAR accounts', 'NEAR 계정 불러오는 중', '正在載入 NEAR 帳戶'],
   nearUnavailable: [
     'Named and bound NEAR accounts are unavailable.',

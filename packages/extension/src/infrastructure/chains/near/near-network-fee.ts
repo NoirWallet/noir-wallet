@@ -160,18 +160,3 @@ export function nearSignedBatchNativeCost(input: {
     gasUnits: gasUnits.toString()
   })
 }
-
-export function nearSignedBatchNativeRequiredYocto(input: {
-  readonly signerId: string
-  readonly transactions: readonly Readonly<{
-    receiverId: string
-    actions: readonly NearSignedBatchAction[]
-  }>[]
-  readonly gasPriceYocto: bigint
-  readonly costs: NearNativeTransferCostConfig
-  readonly extraExecutionGas: bigint
-  readonly storageReserveYocto: bigint
-}): bigint {
-  const cost = nearSignedBatchNativeCost(input)
-  return BigInt(cost.depositsRaw) + BigInt(cost.storageReserveRaw) + BigInt(cost.maximumFeeRaw)
-}

@@ -5,7 +5,7 @@ import {
   createTransactionExecution,
   parsePendingTransaction
 } from '../../../src/background/swap/rhea/rhea-swap-transaction.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 
 const sender = '11111111111111111111111111111111'
 const recentBlockhash = '1'.repeat(31) + '2'

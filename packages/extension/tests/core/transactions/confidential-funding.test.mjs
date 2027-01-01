@@ -27,7 +27,7 @@ import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/u
 import { getActiveChainEndpointSettings } from '../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import {
   createExternalShieldDepositGraph,

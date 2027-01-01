@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   IndexedDbTransactionRepository,
-  InMemoryTransactionRepository,
   TRANSACTION_REPOSITORY_LIMITS
 } from '../../../src/infrastructure/persistence/repositories/index.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'

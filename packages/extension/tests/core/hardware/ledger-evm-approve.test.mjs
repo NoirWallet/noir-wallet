@@ -18,10 +18,8 @@ import { saveSwapApprovalContinuation } from '../../../src/background/swap/swap-
 import { restoreSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
-import {
-  InMemoryCredentialRepository,
-  InMemoryTransactionRepository
-} from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'eip155:1'
 const path = "m/44'/60'/7'/0/2"

@@ -12,7 +12,7 @@ import { RetainedV1MigrationCoordinator } from '../../../src/infrastructure/keyr
 import { RetainedV1ReconciliationCoordinator } from '../../../src/infrastructure/keyring/migration/retained-v1-reconciliation-coordinator.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/index.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'

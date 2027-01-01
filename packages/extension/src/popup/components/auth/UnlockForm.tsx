@@ -21,28 +21,11 @@ import { useTranslation } from '@/i18n'
 import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 
 interface UnlockFormProps {
-  onUnlockSuccess?: (timing: UnlockTiming) => void | Promise<void>
+  onUnlockSuccess: (timing: UnlockTiming) => void | Promise<void>
   onSessionRestored?: () => void
-  onCancel?: () => void
-  showCancelButton?: boolean
-  showForgotPassword?: boolean
-  showWalletIcon?: boolean
-  title?: string
-  description?: string
-  headerContent?: React.ReactNode
 }
 
-export function UnlockForm({
-  onUnlockSuccess,
-  onSessionRestored,
-  onCancel,
-  showCancelButton = false,
-  showForgotPassword = true,
-  showWalletIcon = true,
-  title,
-  description,
-  headerContent
-}: UnlockFormProps) {
+export function UnlockForm({ onUnlockSuccess, onSessionRestored }: UnlockFormProps) {
   const { t } = useTranslation()
   const { replace } = useNavigate()
   const [password, setPassword] = useState('')
@@ -144,9 +127,7 @@ export function UnlockForm({
         timing?.mark('page-store')
         setPassword('')
 
-        if (onUnlockSuccess) {
-          await onUnlockSuccess(timing)
-        }
+        await onUnlockSuccess(timing)
       } else if (result.isLocked) {
         setIsAccountLocked(true)
         setLockRemainingSeconds(Math.ceil((result.lockRemainingMs || 0) / 1000))
@@ -228,20 +209,13 @@ export function UnlockForm({
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 flex flex-col items-center justify-center px-5 py-8">
-        {headerContent}
-
-        {showWalletIcon && !headerContent && (
-          <div className="mb-6">
-            <img src={WalletIcon} alt={t('onboarding.wallet')} />
-          </div>
-        )}
+        <div className="mb-6">
+          <img src={WalletIcon} alt={t('onboarding.wallet')} />
+        </div>
 
         <h1 className="text-lg font-semibold text-center mb-2">
-          {title ?? t('onboarding.enterPasswordTitle')}
+          {t('onboarding.enterPasswordTitle')}
         </h1>
-        {description && (
-          <p className="text-sm text-muted-foreground text-center mb-6">{description}</p>
-        )}
 
         <div className="w-full max-w-sm space-y-4">
           <div>
@@ -273,21 +247,11 @@ export function UnlockForm({
 
       <div className="px-5 pb-5 space-y-3">
         <div className="flex gap-3">
-          {showCancelButton && onCancel && (
-            <Button
-              variant="outline"
-              onClick={onCancel}
-              disabled={isLoading}
-              className="flex-1 h-[45px]"
-            >
-              {t('common.cancel')}
-            </Button>
-          )}
           <Button
             onClick={handleUnlock}
             disabled={!password || isAccountLocked}
             isLoading={isLoading}
-            className={`h-[45px] ${showCancelButton ? 'flex-1' : 'w-full'}`}
+            className="h-[45px] w-full"
           >
             {isAccountLocked
               ? t('onboarding.lockedButton', { seconds: lockRemainingSeconds })
@@ -295,14 +259,12 @@ export function UnlockForm({
           </Button>
         </div>
 
-        {showForgotPassword && (
-          <button
-            onClick={handleForgotPassword}
-            className="w-full text-center text-sm text-primary hover:text-primary/80 transition-colors py-2 disabled:pointer-events-none disabled:opacity-50"
-          >
-            {t('onboarding.forgotPassword')}
-          </button>
-        )}
+        <button
+          onClick={handleForgotPassword}
+          className="w-full text-center text-sm text-primary hover:text-primary/80 transition-colors py-2 disabled:pointer-events-none disabled:opacity-50"
+        >
+          {t('onboarding.forgotPassword')}
+        </button>
       </div>
     </div>
   )

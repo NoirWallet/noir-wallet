@@ -470,7 +470,7 @@ export class ZcashTxMonitor {
         const recoverable =
           isRecoverableZcashFailure(record) &&
           (tx.type == null || record.type === tx.type) &&
-          (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
+          recordHash === tx.txHash.trim().toLowerCase()
         const retryingExpiry =
           tx.notificationPending && record.failureReason === 'expired' && tx.type === 'send'
         if (recoverable && !retryingExpiry) {
@@ -733,7 +733,7 @@ export class ZcashTxMonitor {
   private async finalizeTx(
     tx: PendingZcashTx,
     status: 'success' | 'failed',
-    reason: 'confirmed' | 'expired' | 'timeout' = status === 'success' ? 'confirmed' : 'timeout',
+    reason: 'confirmed' | 'expired' | 'timeout',
     confirmations?: number,
     requiredScanHeight?: number,
     alreadyTerminal = false,

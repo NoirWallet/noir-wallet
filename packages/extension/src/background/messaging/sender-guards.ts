@@ -2,17 +2,11 @@ import { isOwnExtensionRouteSender } from '@/lib/runtime-message-security'
 import { isActiveSidePanelApprovalSender } from '../surface/extension-prompt-surface'
 import { senderIsRegisteredSigningHost } from '../hardware/signing-host'
 
-export function acceptsLedgerApprovalSender(sender: chrome.runtime.MessageSender): boolean {
-  return (
-    isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval') ||
-    isActiveSidePanelApprovalSender(sender)
-  )
-}
-
 export function acceptsLedgerSigningSender(sender: chrome.runtime.MessageSender): boolean {
   return (
     isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-sign') ||
-    acceptsLedgerApprovalSender(sender) ||
+    isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval') ||
+    isActiveSidePanelApprovalSender(sender) ||
     senderIsRegisteredSigningHost(sender)
   )
 }

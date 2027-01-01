@@ -22,7 +22,6 @@ import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/services/send/evm-send-catalog'
-import { publicSendFees } from '@/services/swap/swap-fee-workflow'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { usePublicSendRecipient } from './use-public-send-recipient'
@@ -280,21 +279,7 @@ export function useCrossChainSend(options: {
       : !recipient
         ? t('swap.maxAddress')
         : t('swap.maxUnavailable')
-  const fees = publicSendFees({
-    source: flow.walletOwnedSource,
-    preview: null,
-    prepared: state.preparedTransfer,
-    signing: state.signingReview,
-    tier: feeTier,
-    crossChain: { quotedRaw: quotedSourceRaw, reviewedRaw: state.review?.amountIn }
-  })
-  const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
-    flow,
-    state.preparing,
-    fees.amountRaw,
-    fees.gas?.feeEstimate.l1FeeWei ?? null,
-    fees.standardRaw
-  )
+  const { stationFee, gasBalanceNotice, feeAmountRaw } = usePublicSendGasBalance(flow, true)
   const sourceAccountName = flow.walletOwnedSource
     ? (activeAccount?.accountDisplayName ?? undefined)
     : undefined
@@ -388,7 +373,7 @@ export function useCrossChainSend(options: {
     maxDisabledReason,
     onRetryQuote,
     retryCatalog,
-    fees,
+    feeAmountRaw,
     stationFee,
     gasBalanceNotice,
     sourceAccountName,

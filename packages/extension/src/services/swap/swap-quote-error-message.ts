@@ -16,10 +16,8 @@ export { readNearBalanceShortage }
 
 export { NO_SWAP_ROUTE_NOTICE }
 export const SWAP_PROVIDER_UNAVAILABLE = english('swap.providerUnavailable')
-export const SWAP_SLIPPAGE_SUGGESTION = english('swap.adjustSlippage')
 export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
 export const SWAP_QUOTE_UNAVAILABLE = english('swap.quoteUnavailable')
-export const SWAP_FEE_UNAVAILABLE = english('send.feeUnavailable')
 
 const PRICE_CHANGED = english('swap.priceChanged')
 
@@ -27,7 +25,6 @@ const quoteMessages = {
   unavailable: 'swap.quoteUnavailable',
   'no-route': 'swap.noRoute',
   'provider-unavailable': 'swap.providerUnavailable',
-  'fee-unavailable': 'send.feeUnavailable',
   'approval-simulation': 'swap.approvalSimulationFailed',
   'swap-simulation': 'swap.simulationFailed',
   slippage: 'swap.adjustSlippage',
@@ -107,7 +104,6 @@ export function getSwapQuoteNotice(
       case 'no-route':
       case 'expired':
       case 'provider-unavailable':
-      case 'fee-unavailable':
       case 'price-changed':
         return t(quoteMessages[reason])
       default:
@@ -116,7 +112,6 @@ export function getSwapQuoteNotice(
   }
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
   if (message === SWAP_QUOTE_UNAVAILABLE) return t('swap.quoteUnavailable')
-  if (message === SWAP_FEE_UNAVAILABLE) return t('send.feeUnavailable')
   if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.providerUnavailable')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
@@ -253,8 +248,4 @@ export function getSwapQuoteIssue(
     reason: readNearBalanceShortage(message) ? 'near-shortage' : 'other',
     message: classified.userMessage
   }
-}
-
-export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
-  return getSwapQuoteIssue(error, english, symbols).message
 }

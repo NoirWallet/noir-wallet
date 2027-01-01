@@ -326,18 +326,10 @@ export const accountMessages = {
   ],
   copyViewingKey: ['Copy viewing key', '조회 키 복사', '複製檢視金鑰'],
   revealViewingKey: ['Reveal viewing key', '조회 키 표시', '顯示檢視金鑰'],
-  accountType: ['Account type', '계정 유형', '帳戶類型'],
-  chooseSource: ['Choose source account', '출금 계정 선택', '選擇來源帳戶'],
-  chooseForAction: [
-    'Choose an account for this action',
-    '이 작업에 사용할 계정을 선택하세요',
-    '請選擇要用於此操作的帳戶'
-  ],
   source: ['Source account', '출금 계정', '來源帳戶'],
   publicAccount: ['Public account', '공개 계정', '公開帳戶'],
   incognitoAccount: ['Incognito account', 'Incognito 계정', 'Incognito 帳戶'],
   notAvailable: ['Not available', '사용 불가', '無法使用'],
-  customAddress: ['Custom address', '사용자 지정 주소', '自訂地址'],
   transferToIncognito: ['Transfer to Incognito', 'Incognito로 이체', '轉帳至 Incognito'],
   enableIncognito: ['Enable Incognito', 'Incognito 활성화', '啟用 Incognito'],
   enableFailed: [

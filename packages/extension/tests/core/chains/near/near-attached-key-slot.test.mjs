@@ -7,9 +7,9 @@ import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../../src/core/wallet/ledger-hardware-credential.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
+import { MemoryNearAttachedKeySlotStore } from '../../../helpers/memory-near-attached-key-slot-store.ts'
 import {
   deleteNearAttachedKeySlots,
-  MemoryNearAttachedKeySlotStore,
   NearAttachedKeySlotError,
   openNearAttachedKeySlot,
   openNearAttachedRecoveryPhrase,
@@ -23,7 +23,7 @@ import {
   parseRawSessionInfo
 } from '../../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
-import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../../helpers/in-memory-credential-repository.ts'
 import { loadPinnedMultichainEngine } from '../../../helpers/pinned-multichain-engine.ts'
 
 const CHAIN_ID = 'near:testnet'

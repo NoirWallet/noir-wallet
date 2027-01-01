@@ -14,21 +14,9 @@ const tabHosts = new Set<number>()
 const documentHosts = new Set<string>()
 const activeHosts = new Set<SigningHostBinding>()
 
-function senderUrl(sender: chrome.runtime.MessageSender): string {
-  return sender.tab?.url ?? sender.url ?? ''
-}
-
-function senderSearch(sender: chrome.runtime.MessageSender): string {
+function senderSearch(url: string | undefined): string {
   try {
-    return new URL(senderUrl(sender)).search
-  } catch {
-    return ''
-  }
-}
-
-function sidePanelSenderSearch(sender: chrome.runtime.MessageSender): string {
-  try {
-    return new URL(sender.url ?? '').search
+    return new URL(url ?? '').search
   } catch {
     return ''
   }
@@ -41,53 +29,34 @@ function chromeDocumentId(sender: chrome.runtime.MessageSender): string | undefi
 }
 
 function isSidePanelSigningHostSender(sender: chrome.runtime.MessageSender): boolean {
-  return isSidePanelSurface(sidePanelSenderSearch(sender))
+  return isSidePanelSurface(senderSearch(sender.url))
 }
 
-function sidePanelHostDocumentId(sender: chrome.runtime.MessageSender): string | undefined {
-  const documentId = chromeDocumentId(sender)
-  if (documentId) return documentId
-  if (isSidePanelSigningHostSender(sender)) return LIVE_SIDE_PANEL_HOST_DOCUMENT_ID
-  return undefined
-}
-
-export function isPersistentHardwareWalletSender(sender: chrome.runtime.MessageSender): boolean {
-  const surface = new URLSearchParams(senderSearch(sender)).get('surface')
+function isPersistentHardwareWalletSender(sender: chrome.runtime.MessageSender): boolean {
+  const surface = new URLSearchParams(senderSearch(sender.tab?.url ?? sender.url)).get('surface')
   return surface === 'hardware-shield' || surface === 'hardware-wallet'
 }
 
-export function canRegisterSigningHost(sender: chrome.runtime.MessageSender): boolean {
-  if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') return false
-  if (isPersistentHardwareWalletSender(sender) && sender.tab?.id !== undefined) return true
-  return isSidePanelSigningHostSender(sender)
-}
-
 export function registerSigningHost(sender: chrome.runtime.MessageSender): SigningHostBinding {
-  if (!canRegisterSigningHost(sender)) {
-    throw new Error('This wallet surface cannot host device signing')
+  if (getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'extension-page') {
+    if (sender.tab?.id !== undefined && isPersistentHardwareWalletSender(sender)) {
+      tabHosts.add(sender.tab.id)
+      return { hostTabId: sender.tab.id }
+    }
+    if (isSidePanelSigningHostSender(sender)) {
+      const hostDocumentId = chromeDocumentId(sender) ?? LIVE_SIDE_PANEL_HOST_DOCUMENT_ID
+      documentHosts.add(hostDocumentId)
+      return { hostDocumentId }
+    }
   }
-  if (isPersistentHardwareWalletSender(sender) && sender.tab?.id !== undefined) {
-    tabHosts.add(sender.tab.id)
-    return { hostTabId: sender.tab.id }
-  }
-  const hostDocumentId = sidePanelHostDocumentId(sender)
-  if (!hostDocumentId) {
-    throw new Error('Device signing host is unavailable')
-  }
-  documentHosts.add(hostDocumentId)
-  return { hostDocumentId }
+  throw new Error('This wallet surface cannot host device signing')
 }
 
 export function unregisterSigningHost(sender: chrome.runtime.MessageSender): void {
   if (sender.tab?.id !== undefined) tabHosts.delete(sender.tab.id)
   const documentId = chromeDocumentId(sender)
-  if (documentId) {
-    documentHosts.delete(documentId)
-    return
-  }
-  if (isSidePanelSigningHostSender(sender)) {
-    documentHosts.delete(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)
-  }
+  if (documentId) documentHosts.delete(documentId)
+  else if (isSidePanelSigningHostSender(sender)) documentHosts.delete(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)
 }
 
 export function registeredSigningHost(

@@ -21,7 +21,7 @@ import type {
 import {
   CredentialRepositoryState,
   type CredentialRepositorySnapshot
-} from './credential-repository-state'
+} from '@/infrastructure/persistence/repositories/credential-repository-state'
 
 export class InMemoryCredentialRepository implements CredentialRepository {
   private readonly state: CredentialRepositoryState

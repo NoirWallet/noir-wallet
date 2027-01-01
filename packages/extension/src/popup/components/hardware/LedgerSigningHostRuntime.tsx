@@ -269,16 +269,12 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
   }
 
-  async function readDeviceBounded(requestChooser: boolean): Promise<{
+  async function readDeviceBounded(): Promise<{
     readonly read: LedgerApprovalRead
     readonly device?: NonNullable<typeof deviceRef.current>
   } | null> {
     try {
-      return await withTimeout(
-        readDevice(requestChooser),
-        DEVICE_READ_BOUND_MS,
-        'Ledger device read'
-      )
+      return await withTimeout(readDevice(false), DEVICE_READ_BOUND_MS, 'Ledger device read')
     } catch (cause) {
       if (cause instanceof TimeoutError) return { read: { status: 'busy' } }
       throw cause
@@ -289,7 +285,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     let phase = approvalRef.current.phase
     if (phase === 'signing') return true
     if (phase === 'idle') {
-      const probed = await readDeviceBounded(false)
+      const probed = await readDeviceBounded()
       if (!probed) return false
       dispatch({ type: 'read', cause: 'poll', read: probed.read })
     }
@@ -299,7 +295,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
     if (phase === 'ready') {
       dispatch({ type: 'press' })
-      const probed = await readDeviceBounded(false)
+      const probed = await readDeviceBounded()
       if (!probed) return false
       dispatch({ type: 'read', cause: 'confirm', read: probed.read })
     }

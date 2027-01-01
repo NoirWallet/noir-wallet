@@ -750,16 +750,6 @@ export async function hasWalletDb(key: string): Promise<boolean> {
   }
 }
 
-/**
- * Close the database connection
- */
-export function closeConnection(): void {
-  if (dbConnection) {
-    dbConnection.close()
-    dbConnection = null
-  }
-}
-
 export interface VotingStateEntry {
   readonly revision: string
   readonly bytes: Uint8Array

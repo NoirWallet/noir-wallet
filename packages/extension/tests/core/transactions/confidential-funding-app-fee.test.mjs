@@ -13,7 +13,7 @@ import {
 } from '../../../src/services/shield/index.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import { getActivityFailureLabel } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }

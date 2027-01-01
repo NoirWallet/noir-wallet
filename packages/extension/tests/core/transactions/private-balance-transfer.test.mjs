@@ -14,7 +14,6 @@ import {
   buildNearPrivateDepositReviewPath,
   buildNearPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
-  getPrivateTransferChainIds,
   incognitoAddressFamilyLabel,
   resolveCrossChainPrivateWithdrawRoute,
   resolvePrivateBalanceTransferAmount,
@@ -831,8 +830,6 @@ test('resolves a cross-chain Withdraw draft to the destination chain Public addr
     ...account,
     networks: [{ ...account.networks[0], privateExecutionAddress: undefined }, account.networks[1]]
   }
-  expect(getPrivateTransferChainIds(unboundSource, true)).toEqual(['eip155:42161'])
-  expect(getPrivateTransferChainIds(account, false)).toEqual([])
   expect(resolveCrossChainPrivateWithdrawRoute(route, unboundSource, true)).toBeNull()
   expect(
     resolveCrossChainPrivateWithdrawRoute(route, { ...account, accountId: 'account-2' }, true)

@@ -5,7 +5,7 @@ import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/ke
 import { KeystoneHardwareMigrationCoordinator } from '../../../src/infrastructure/keyring/migration/keystone-hardware-migration-coordinator.ts'
 import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
 import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 
 const PASSWORD = 'keystone-migration-password'
 const CREATED_AT = 1_700_000_000_000

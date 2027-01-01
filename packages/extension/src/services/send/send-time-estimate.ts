@@ -1,8 +1,7 @@
 import { FEE_TIERS } from '@/config/fee'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import { bitcoinFeeTargetBlocks } from '@/infrastructure/chains/bitcoin/bitcoin-fee-tier'
-import { english, type Translator } from '@/i18n/translator'
-import { formatConfirmationTime, formatIntentsConfirmationTime } from './confirmation-time-format'
+import { formatConfirmationTime } from './confirmation-time-format'
 
 export function estimateZcashSendTime(): string {
   return FEE_TIERS.find(tier => tier.id === 'standard')?.etaHint ?? '—'
@@ -16,14 +15,4 @@ export function estimateBitcoinSendTime(tier: NetworkFeeTier): string {
 
 export function estimateNearSendTime(): string {
   return formatConfirmationTime({ minimumSeconds: 1, maximumSeconds: 1 })
-}
-
-export function estimateConfidentialSendTime(
-  quoteSeconds: number | undefined,
-  chainConfirmationTime = '—',
-  t: Translator = english
-): string {
-  const quoted = formatIntentsConfirmationTime(quoteSeconds, undefined, t)
-  if (quoted !== '—') return quoted
-  return chainConfirmationTime === '—' ? '—' : `${chainConfirmationTime}+`
 }

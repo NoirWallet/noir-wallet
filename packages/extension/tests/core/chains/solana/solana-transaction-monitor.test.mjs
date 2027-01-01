@@ -12,7 +12,7 @@ import {
 } from '../../../../src/core/transactions/domain/index.ts'
 import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/index.ts'
 import { SolanaTransactionMonitor } from '../../../../src/services/chains/solana/solana-transaction-monitor.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const scope = { keyDomainId: 'key-domain:solana', accountId: 'account:solana:0' }

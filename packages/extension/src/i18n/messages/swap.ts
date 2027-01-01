@@ -449,13 +449,6 @@ export const swapMessages = {
     '받을 수 있는 자산이 없습니다',
     '沒有可轉入的資產'
   ],
-  fundingSource: ['Funding source', '자금 출처', '資金來源'],
-  selectFunding: ['Select funding source', '자금 출처 선택', '選擇資金來源'],
-  chooseSource: [
-    'Choose source account, current {mode}',
-    '보낼 계정 선택, 현재 {mode}',
-    '選擇轉出帳戶，目前為 {mode}'
-  ],
   refreshedFee: [
     'Network fee refreshed. Review and confirm again.',
     '네트워크 수수료가 갱신되었습니다. 검토 후 다시 확인하세요.',
@@ -507,8 +500,6 @@ export const swapMessages = {
   addGas: ['Add Gas', '가스 추가', '補充 Gas'],
   toIncognito: ['Transfer to Incognito', 'Incognito로 이체', '轉入 Incognito'],
   sendPrivately: ['Send Privately', '비공개 전송', '私密發送'],
-  backToSend: ['Back to Send', '전송으로 돌아가기', '返回發送'],
-  sendTo: ['Send To', '받는 사람', '收款人'],
   withdrawUnavailable: [
     'This Withdraw route is unavailable.',
     '이 출금 경로를 사용할 수 없습니다.',

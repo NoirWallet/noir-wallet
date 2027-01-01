@@ -8,26 +8,17 @@ export function Password() {
   const { navigate, goBack } = useNavigate()
   const { setPassword } = useOnboardingStore()
 
-  const handleSubmit = async (data: { new: string }) => {
-    // Store the password
-    setPassword(data.new)
-    // Navigate to next step
+  const handleSubmit = async (password: string) => {
+    setPassword(password)
     navigate('/onboarding/create-word-count')
-  }
-
-  const handleBack = () => {
-    goBack()
   }
 
   return (
     <PasswordForm
-      mode="create"
-      title={t('onboarding.createPassword')}
       description={t('onboarding.createPasswordDescription')}
       submitText={t('onboarding.create')}
-      showTerms={true}
       onSubmit={handleSubmit}
-      onBack={handleBack}
+      onBack={goBack}
     />
   )
 }

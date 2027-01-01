@@ -104,7 +104,7 @@ import {
   type ShieldFundingAsset
 } from '@/services/shield/transfer'
 import { resolvePrivateBalanceTransferAmount } from '@/services/workflows/private-balance-transfer'
-import { estimateConfidentialSendTime } from '@/services/send/send-time-estimate'
+import { formatIntentsConfirmationTime } from '@/services/send/confirmation-time-format'
 import {
   insufficientBalanceLabel,
   localizedQuoteAction,
@@ -1286,7 +1286,7 @@ export function ConfidentialSendForm({
               ? [
                   {
                     label: t('swap.estimatedTime'),
-                    content: estimateConfidentialSendTime(
+                    content: formatIntentsConfirmationTime(
                       prepared.review.quoteTimeEstimateSeconds,
                       undefined,
                       t
@@ -1473,7 +1473,7 @@ export function ConfidentialSendForm({
       }
       estimatedTime={
         previewRequest && destination && !previewError && preview && preview.timeEstimateSeconds
-          ? estimateConfidentialSendTime(preview.timeEstimateSeconds, undefined, t)
+          ? formatIntentsConfirmationTime(preview.timeEstimateSeconds, undefined, t)
           : undefined
       }
       payAtMost={

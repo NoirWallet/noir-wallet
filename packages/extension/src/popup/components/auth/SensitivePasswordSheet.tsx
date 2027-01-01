@@ -21,7 +21,6 @@ export function SensitivePasswordSheet({
   errorMessage,
   passwordInvalid,
   busy,
-  confirmLabel,
   confirmVariant = 'default',
   onPassword,
   onConfirm,
@@ -39,7 +38,6 @@ export function SensitivePasswordSheet({
   readonly errorMessage: string | null
   readonly passwordInvalid: boolean
   readonly busy: boolean
-  readonly confirmLabel?: string
   readonly confirmVariant?: 'default' | 'destructive'
   readonly onPassword: (value: string) => void
   readonly onConfirm: () => void
@@ -95,7 +93,7 @@ export function SensitivePasswordSheet({
           disabled={password.length === 0 || busy}
           isLoading={busy}
         >
-          {confirmLabel ?? t('nearAccessKey.confirm')}
+          {t('nearAccessKey.confirm')}
         </Button>
       </div>
     </form>

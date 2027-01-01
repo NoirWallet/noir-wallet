@@ -23,7 +23,7 @@ import {
   parsePendingOrder
 } from '../../../src/background/swap/rhea/rhea-swap-order.ts'
 import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/swap/rhea/rhea-swap-pending-store.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 
 const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const incognito = privateKeyToAccount(`0x${'22'.repeat(32)}`)

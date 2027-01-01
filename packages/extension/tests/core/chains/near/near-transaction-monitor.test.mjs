@@ -14,7 +14,7 @@ import {
 } from '../../../../src/core/transactions/domain/index.ts'
 import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index.ts'
 import { NearTransactionMonitor } from '../../../../src/services/chains/near/near-transaction-monitor.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)

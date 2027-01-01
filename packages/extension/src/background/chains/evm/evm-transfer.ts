@@ -49,13 +49,13 @@ export type {
   BackgroundEvmTransferRouterOptions
 } from './evm-transfer-router'
 
-export interface BackgroundEvmTransferRuntime {
+interface BackgroundEvmTransferRuntime {
   readonly router: BackgroundEvmTransferRouter | null
   readonly activeController: BackgroundEvmTransferController | null
   readonly controllers: ReadonlyMap<string, BackgroundEvmTransferController>
 }
 
-export function createBackgroundEvmTransferOrchestrator(
+function createBackgroundEvmTransferOrchestrator(
   network: EvmNetworkConfig = getEvmNetworkConfig(DEFAULT_NETWORK),
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   assertSpeedUpAllowed?: EvmTransferOrchestratorOptions['assertSpeedUpAllowed']
@@ -97,7 +97,7 @@ export function hasBackgroundEvmTransferCapability(
   )
 }
 
-export function createBackgroundEvmTransferController(
+function createBackgroundEvmTransferController(
   network: EvmNetworkConfig = getEvmNetworkConfig(DEFAULT_NETWORK),
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   validateRheaSwapQuote?: BackgroundEvmTransferControllerOptions['validateRheaSwapQuote'],

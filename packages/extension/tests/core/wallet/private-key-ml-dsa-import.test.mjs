@@ -13,7 +13,7 @@ import {
 } from '../../../src/core/keyring/application/private-key-near-import.ts'
 import { getNearNetworkConfig } from '../../../src/config/networks.ts'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { isValidPrivateKeyExport } from '../../../src/services/wallet/private-key-export.ts'
 import { privateKeyNearImportMessages } from '../../../src/services/wallet/private-key-near-import.ts'

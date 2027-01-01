@@ -256,7 +256,6 @@ export const portfolioMessages = {
   accountDetails: ['Account details', '계정 세부 정보', '帳戶詳情'],
   openZcashSettings: ['Open Zcash settings', 'Zcash 설정 열기', '開啟 Zcash 設定'],
   zcashSettings: ['Zcash settings', 'Zcash 설정', 'Zcash 設定'],
-  evmAddressMode: ['EVM address mode', 'EVM 주소 모드', 'EVM 地址模式'],
   loadingIncognitoSetup: [
     'Loading Incognito setup',
     'Incognito 설정 불러오는 중',
@@ -392,7 +391,6 @@ export const portfolioMessages = {
   copyContractAddress: ['Copy contract address', '컨트랙트 주소 복사', '複製合約地址'],
   balanceView: ['Balance view', '잔액 보기 방식', '餘額檢視方式'],
   accountBalances: ['Account balances', '계정 잔액', '帳戶餘額'],
-  transparent: ['Transparent', '투명', '透明'],
   balanceBreakdown: ['Balance breakdown', '잔액 내역', '餘額明細'],
   balance: ['Balance', '잔액', '餘額'],
   pending: ['Pending', '대기 중', '待確認'],

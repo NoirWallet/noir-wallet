@@ -1,8 +1,7 @@
 import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { USER_REJECTED_SIGNATURE_MESSAGE } from '@/lib/signing-rejection'
 import { english, type Translator } from '@/i18n/translator'
-import { formatSymbol, formatInsufficientNativeAndGasStationBalance } from '@/lib/format'
-import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
+import { formatSymbol } from '@/lib/format'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { InsufficientBalanceError } from '@/lib/errors'
 import type {
@@ -96,21 +95,6 @@ function insufficientBalance(nativeSymbol: string | undefined, t: Translator) {
   return symbol ? t('errors.asset', { symbol }) : t('swap.insufficient')
 }
 
-export function getEvmTokenFeeBalanceError(
-  assetKind: 'native' | 'token',
-  nativeAvailableRaw: string | undefined,
-  nativeSymbol?: string,
-  t: Translator = english
-): string | null {
-  if (
-    assetKind !== 'token' ||
-    (nativeAvailableRaw !== undefined && BigInt(nativeAvailableRaw) > 0n)
-  ) {
-    return null
-  }
-  return insufficientBalance(nativeSymbol, t)
-}
-
 export function getEvmTransferBalanceError(
   input: {
     readonly assetKind: 'native' | 'token'
@@ -137,17 +121,6 @@ export function getEvmTransferBalanceError(
   return null
 }
 
-/** Token sends pay gas from the native asset, so a fee shortfall is not a send-asset error. */
-export function getEvmSendNativeFeeError(input: {
-  readonly assetKind: 'native' | 'token'
-  readonly payer: 'token' | 'station'
-  readonly tokenFeeBalanceError: string | null
-  readonly previewBalanceError: string | null
-}): string | null {
-  if (input.assetKind !== 'token' || input.payer === 'station') return null
-  return input.tokenFeeBalanceError ?? input.previewBalanceError
-}
-
 export function resolveEvmNativeMaximumAmount(
   availableRaw: string,
   maximumFeeRaw: string,
@@ -159,27 +132,6 @@ export function resolveEvmNativeMaximumAmount(
   const maximum = BigInt(availableRaw) - BigInt(maximumFeeRaw)
   if (maximum <= 0n) throw new InsufficientBalanceError(nativeSymbol)
   return maximum.toString()
-}
-
-export function resolveEvmSendNetworkFeeNotice(
-  input: {
-    readonly nativeFeeError: string | null
-    readonly nativeSymbol?: string
-    readonly gasStationSupported: boolean
-    readonly stationAvailable: string | null
-    readonly stationFreezeUsd: string | null
-  },
-  t: Translator = english
-): string | null {
-  if (!input.nativeFeeError) return null
-  if (!input.gasStationSupported) return input.nativeFeeError
-  const stationInsufficient =
-    input.stationAvailable === '0' ||
-    (input.stationAvailable !== null &&
-      input.stationFreezeUsd !== null &&
-      exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable))
-  if (!stationInsufficient) return null
-  return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
 }
 
 export function getEvmSendPrepareError(

@@ -1,172 +1,113 @@
 import { useEffect, useRef, useState } from 'react'
-import type { RheaSwapReviewView } from '@/services/swap/rhea'
+import type { RheaSwapQuoteView, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   isSwapQuotePriceMoved,
-  type SwapQuoteReason
+  swapQuoteIssue,
+  type SwapQuoteIssue
 } from '@/services/swap/swap-quote-error-message'
 import { useTranslation } from '@/i18n'
 import { getSwapFormFailure, prepareSwapFormReview } from '@/services/swap/swap-network-fee'
-import {
-  discardSwapFee,
-  matchesFeeSource,
-  prepareSwapFee,
-  swapFeeKey,
-  waitingForSwapGasCatalog,
-  type SwapFeeInput,
-  type SwapFeeResult
-} from '@/services/swap/swap-fee-workflow'
+import { reviewedZcashDepositAmount } from '@/services/swap/quote-payment'
 
-export interface SwapFormNetworkFeeState extends SwapFeeResult {
-  readonly reason?: SwapQuoteReason
-  readonly review: RheaSwapReviewView | null
-  readonly loading: boolean
+interface SwapFormInput {
+  readonly purpose: 'wallet-swap' | 'private-swap' | null
+  readonly quote: RheaSwapQuoteView | null
+  readonly quoteKey: string | null
+  readonly liveQuoteKey: string | null
+  readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  readonly requestedAmount?: string
+  readonly tokenIn: RheaSwapToken | null
+  readonly tokenOut: RheaSwapToken | null
+  readonly setDepositAddress: (address: string) => void
+  readonly onQuoteExpired?: (retry: boolean) => void
 }
 
-const idleState: SwapFormNetworkFeeState = {
-  review: null,
-  preview: null,
-  loading: false,
-  required: false,
-  ready: true,
-  error: null
+interface FormReview {
+  key: string
+  review: RheaSwapReviewView | null
+  issue: SwapQuoteIssue | null
 }
 
-const waitingState = { ...idleState, loading: true, ready: false, required: true }
-
-export function useSwapFormNetworkFee(
-  input: SwapFeeInput & {
-    readonly setDepositAddress: (address: string) => void
-    readonly onQuoteExpired?: (retry: boolean) => void
-  }
-): SwapFormNetworkFeeState {
+export function useSwapFormNetworkFee(input: SwapFormInput) {
   const { t } = useTranslation()
-  const [state, setState] = useState<SwapFormNetworkFeeState & { feeKey?: string }>(idleState)
-  const sequence = useRef(0)
+  const [state, setState] = useState<FormReview | null>(null)
   const retriedRequest = useRef<string | null>(null)
-  const prepared = useRef<SwapFeeResult | null>(null)
-  const preparedKey = useRef<string | null>(null)
-  const reviewCache = useRef<{ quoteKey: string; review: RheaSwapReviewView } | null>(null)
+  const prepared = useRef<{ key: string; quoteKey: string } | null>(null)
   const latest = useRef(input)
   latest.current = input
-  const feeKey = swapFeeKey(input)
+  const key = JSON.stringify([
+    input.purpose,
+    input.quote?.quoteHandle,
+    input.quoteKey,
+    input.liveQuoteKey,
+    input.swapType,
+    input.requestedAmount,
+    input.tokenIn?.assetId,
+    input.tokenOut?.assetId
+  ])
 
   useEffect(() => {
-    const current = latest.current
-    if (retriedRequest.current !== current.liveQuoteKey) retriedRequest.current = null
-    if (!current.purpose) return
-    const quote = current.quote
-    const { swapType, requestedAmount } = current
-    const discard = () => {
-      discardSwapFee(prepared.current)
-      prepared.current = null
-      preparedKey.current = null
-    }
+    const { purpose, quote, quoteKey, liveQuoteKey, swapType, requestedAmount, tokenIn, tokenOut } =
+      latest.current
+    if (retriedRequest.current !== liveQuoteKey) retriedRequest.current = null
+    if (!purpose) return
     if (
       !quote ||
-      !current.quoteKey ||
-      current.quoteKey !== current.liveQuoteKey ||
+      !quoteKey ||
+      quoteKey !== liveQuoteKey ||
       !isRheaSwapQuoteFresh(quote) ||
-      !current.tokenIn ||
-      !current.tokenOut ||
-      !swapType ||
+      !tokenIn ||
+      !tokenOut ||
       !requestedAmount
     ) {
-      reviewCache.current = null
-      discard()
-      setState(idleState)
+      prepared.current = null
+      setState(null)
       return
     }
-    if (preparedKey.current === feeKey) return
-    const previous = reviewCache.current
-    const refreshing = Boolean(
-      prepared.current?.ready &&
-      previous?.quoteKey === current.quoteKey &&
-      previous.review.quoteHandle !== quote.quoteHandle
-    )
-    discard()
-    setState(waitingState)
-    if (waitingForSwapGasCatalog(current) || (!current.isZecSource && !current.walletOwnedSource))
-      return
-
-    const requestSequence = ++sequence.current
-    const isCurrent = () => requestSequence === sequence.current
-    const quoteKey = current.quoteKey
+    if (prepared.current?.key === key) return
+    let active = true
+    const isCurrent = () =>
+      active &&
+      latest.current.quote?.quoteHandle === quote.quoteHandle &&
+      latest.current.liveQuoteKey === quoteKey
+    const refreshing = prepared.current?.quoteKey === quoteKey
+    prepared.current = null
+    const translate = purpose === 'wallet-swap' ? t : undefined
     void (async () => {
-      let review = previous?.review.quoteHandle === quote.quoteHandle ? previous.review : null
       try {
-        review ??= await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent })
+        const review = await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent })
         if (!review || !isCurrent()) return
-        const result = await prepareSwapFee(
-          { ...current, quote },
-          review,
-          isCurrent,
-          current.purpose === 'wallet-swap' ? t : undefined
-        )
-        if (!result || !isCurrent()) {
-          discardSwapFee(result)
+        const address = review.execution.target
+        if (!address || !reviewedZcashDepositAmount(quote, review, address)) {
+          setState({ key, review: null, issue: swapQuoteIssue('details-changed', translate) })
           return
         }
-        discard()
-        prepared.current = result
-        preparedKey.current = feeKey
-        if (result.ready) retriedRequest.current = null
-        reviewCache.current = { quoteKey, review }
-        if (result.depositAddress) latest.current.setDepositAddress(result.depositAddress)
-        setState({ ...result, feeKey, review, loading: false })
+        retriedRequest.current = null
+        prepared.current = { key, quoteKey }
+        latest.current.setDepositAddress(address)
+        setState({ key, review, issue: null })
       } catch (error) {
         if (!isCurrent()) return
-        discard()
-        if (current.purpose === 'wallet-swap' && isSwapQuotePriceMoved(error)) {
-          reviewCache.current = null
-          setState(waitingState)
-          return
-        }
-        const issue = getSwapFormFailure(
-          error,
-          review ? 'fee' : 'review',
-          refreshing,
-          current.purpose === 'wallet-swap' ? t : undefined
-        )
+        if (purpose === 'wallet-swap' && isSwapQuotePriceMoved(error)) return
+        const issue = getSwapFormFailure(error, refreshing, translate)
         if (!issue) return
-        if (issue.reason === 'expired' && latest.current.quote?.quoteHandle !== quote.quoteHandle)
-          return
         if (issue.reason === 'expired' && latest.current.onQuoteExpired) {
           const retry = retriedRequest.current !== quoteKey
           retriedRequest.current = quoteKey
-          reviewCache.current = null
-          setState(idleState)
+          setState(null)
           latest.current.onQuoteExpired(retry)
           return
         }
-        setState({
-          ...idleState,
-          feeKey,
-          review: previous?.review === review ? review : null,
-          required: true,
-          ready: false,
-          reason: issue.reason,
-          error: issue.message
-        })
+        setState({ key, review: null, issue })
       }
     })()
     return () => {
-      sequence.current += 1
+      active = false
     }
-  }, [feeKey])
+  }, [key])
 
-  useEffect(
-    () => () => {
-      discardSwapFee(prepared.current)
-      prepared.current = null
-      preparedKey.current = null
-    },
-    []
-  )
-
-  if (!input.purpose && !state.review) return idleState
-  if (input.purpose && input.quote && state.feeKey !== feeKey) return waitingState
-  if (state.preview && !matchesFeeSource(state.preview, input.walletOwnedSource))
-    return waitingState
-  return input.isZecSource ? { ...state, required: true } : state
+  if (!input.purpose)
+    return state?.review && state.review.quoteHandle === input.quote?.quoteHandle ? state : null
+  return state?.key === key ? state : null
 }

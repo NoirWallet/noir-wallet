@@ -315,14 +315,6 @@ export function resolveTransferDomains(input: {
   return Object.freeze({ from, to })
 }
 
-export function getPrivateTransferChainIds(
-  account: AccountNetworksView | null,
-  mainnet: boolean
-): readonly string[] {
-  if (!mainnet) return []
-  return getIncognito(account, 'mainnet').transferNetworks.map(network => network.chain.id)
-}
-
 export function getPrivateMoveAvailability(input: {
   readonly account: AccountNetworksView
   readonly mainnet: boolean

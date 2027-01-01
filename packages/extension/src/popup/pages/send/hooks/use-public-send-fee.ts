@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { previewDepositFee } from '@/services/swap/quote-payment'
-import { signingNetworkFee } from '@/services/swap/swap-fee-workflow'
+import { publicSendFeeAmount, signingNetworkFee } from '@/services/swap/swap-fee-workflow'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { useTranslation } from '@/i18n'
@@ -60,13 +60,17 @@ export function usePublicSendFee(
 
 export function usePublicSendGasBalance(
   flow: ReturnType<typeof useLockedQuoteFlow>,
-  feeLoading: boolean,
-  feeAmountRaw: string | null,
-  l1FeeWei: string | null,
-  standardFeeAmountRaw?: string | null
+  crossChain = false
 ) {
   const { t } = useTranslation()
   const source = flow.walletOwnedSource
+  const { preparedTransfer, signingReview, review, preparing } = flow.state
+  const feeAmountRaw = publicSendFeeAmount({
+    source,
+    prepared: preparedTransfer,
+    signing: signingReview,
+    crossChain: crossChain ? { reviewedRaw: review?.amountIn } : undefined
+  })
   const asset = source?.networkFeeAsset
   const stationFee = useGasStationFormFeeBalance({
     enabled: flow.gasStationSupported && Boolean(feeAmountRaw),
@@ -74,9 +78,9 @@ export function usePublicSendGasBalance(
     networkMode: flow.currentNetwork,
     chainId: source?.chain.chain.id ?? '',
     feeAmountRaw,
-    standardFeeAmountRaw,
+    standardFeeAmountRaw: crossChain ? feeAmountRaw : undefined,
     nativeDecimals: asset?.metadata.decimals,
-    feeLoading,
+    feeLoading: preparing,
     payer: flow.gas.payer
   })
   const gasBalanceNotice =
@@ -87,12 +91,11 @@ export function usePublicSendGasBalance(
             nativeSymbol: asset.metadata.symbol,
             nativeAvailableRaw: asset.balance.availableRaw,
             feeRaw: feeAmountRaw,
-            l1FeeWei,
             stationAvailable: stationFee.available,
             stationFreezeUsd: stationFee.freezeUsd
           },
           t
         )
       : null
-  return { stationFee, gasBalanceNotice }
+  return { stationFee, gasBalanceNotice, feeAmountRaw }
 }

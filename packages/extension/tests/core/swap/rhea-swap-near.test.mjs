@@ -21,10 +21,10 @@ import {
   nearFunctionCallArgBytes
 } from '../../../src/infrastructure/chains/near/near-network-fee.ts'
 import { getNearBatchNetworkFee } from '../../../src/services/swap/swap-page-model.ts'
-import { publicSendFees } from '../../../src/services/swap/swap-fee-workflow.ts'
+import { publicSendFeeAmount } from '../../../src/services/swap/swap-fee-workflow.ts'
 import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import { buildNearTransactionPayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 
 const sender = 'alice.near'
@@ -2574,7 +2574,7 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
   ).toThrow(/maximum fee/)
 })
 
-test('does not reuse batch funding after the refund account or source asset changes', () => {
+test('reserves reviewed NEAR principal separately from cross-chain batch funding', () => {
   const source = {
     family: 'near',
     sourceAssetId: 'near:mainnet/slip44:397',
@@ -2584,23 +2584,15 @@ test('does not reuse batch funding after the refund account or source asset chan
   }
   const input = {
     source,
-    preview: {
+    signing: {
       kind: 'batch',
-      sourceAssetId: source.sourceAssetId,
-      refundAddress: source.refundAddress,
-      maximumNetworkFee: '100',
-      storageReserve: '10',
-      attachedDeposits: '1'
+      review: { networkFeeYocto: '100', storageReserveYocto: '10', attachedDepositsYocto: '1' }
     },
-    signing: null,
-    prepared: null,
-    tier: 'standard',
-    crossChain: { quotedRaw: '900' }
+    prepared: null
   }
-  expect(publicSendFees(input).amountRaw).not.toBeNull()
-  for (const change of [{ refundAddress: 'second.near' }, { sourceAssetId: 'nep141:wrap.near' }]) {
-    expect(publicSendFees({ ...input, source: { ...source, ...change } }).amountRaw).toBeNull()
-  }
+  expect(publicSendFeeAmount(input)).toBe('100')
+  expect(publicSendFeeAmount({ ...input, crossChain: { reviewedRaw: '900' } })).toBe('131')
+  expect(publicSendFeeAmount({ ...input, crossChain: { reviewedRaw: '1001' } })).toBeNull()
 })
 
 test('formats a NEAR batch network fee for the confirmation page', () => {

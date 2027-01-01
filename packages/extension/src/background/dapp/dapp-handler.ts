@@ -404,7 +404,8 @@ export class DAppHandler {
   /**
    * Wait for DAppHandler initialization to complete
    */
-  private async waitForReady(timeout = 20000): Promise<void> {
+  private async waitForReady(): Promise<void> {
+    const timeout = 20000
     const start = Date.now()
     while (!this.isReady && Date.now() - start < timeout) {
       await sleep(100)

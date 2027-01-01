@@ -31,7 +31,7 @@ import {
   transactionGraphFingerprint,
   transactionGraphMatchesScope,
   transactionScopeKey
-} from './transaction-repository-support'
+} from '@/infrastructure/persistence/repositories/transaction-repository-support'
 
 export class InMemoryTransactionRepository implements TransactionRepository {
   private readonly graphs = new Map<TransactionId, TransactionGraph>()

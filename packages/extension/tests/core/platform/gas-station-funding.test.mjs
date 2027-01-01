@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   calculateGasFunding,
   calculateNearGasFunding,
@@ -19,8 +20,7 @@ import {
   defaultGasPayer,
   resolveGasStationFamily,
   supportsGasStation,
-  supportsGasStationAccount,
-  swapFormStationPaysGas
+  supportsGasStationAccount
 } from '../../../src/services/gas-station/dispatch.ts'
 import { previewGasFunding } from '../../../src/services/gas-station/funding.ts'
 import { getFundedTransfer } from '../../../src/services/gas-station/funding-client.ts'
@@ -39,7 +39,6 @@ import {
 } from '../../../src/services/gas-station/fee-display.ts'
 import {
   resolveContinueGasPayer,
-  resolveFormGasPayerBalanceNotice,
   resolveGasPayerBalanceNotice
 } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
 import { openEvmGasStationReview } from '../../../src/services/gas-station/review.ts'
@@ -171,29 +170,7 @@ test('fee payer balance notices distinguish native gas from Gas Station funding'
   )
 })
 
-test('form fee notices block Continue only when neither payer can cover the fee', () => {
-  const base = {
-    nativeSymbol: 'BNB',
-    nativeAvailableRaw: '0',
-    feeRaw: '100',
-    stationAvailable: '1',
-    stationFreezeUsd: '0.6',
-    gasStationSupported: true
-  }
-  assert.equal(resolveFormGasPayerBalanceNotice(base), null)
-  assert.equal(resolveFormGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100' }), null)
-  assert.equal(
-    resolveFormGasPayerBalanceNotice({
-      ...base,
-      stationAvailable: '0.5',
-      stationFreezeUsd: '0.6'
-    }),
-    'Insufficient BNB balance. Gas Station balance is also insufficient.'
-  )
-  assert.equal(
-    resolveFormGasPayerBalanceNotice({ ...base, gasStationSupported: false }),
-    'Insufficient BNB balance'
-  )
+test('selects a funded payer unless the user has chosen one', () => {
   assert.equal(
     resolveContinueGasPayer({
       supported: true,
@@ -435,9 +412,6 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: true }), 'station')
   assert.equal(defaultGasPayer({ priority: false, supported: false }), 'token')
-  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'token' }), false)
-  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'station' }), true)
-  assert.equal(swapFormStationPaysGas({ supported: false, payer: 'station' }), false)
   const draft = {
     intentKey: 'send:1',
     sourceAddress: '0xabc',
@@ -1629,8 +1603,6 @@ test('Gas Station ZEC binding queries the lowercase compressed identity pubkey',
 })
 
 async function verifyGasStationFundingContinuation(failWriteAt) {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
@@ -1767,8 +1739,6 @@ test('Request gas keeps polling the same payment when a progress write fails', a
 })
 
 test('Request gas signs an unbound recipient instead of checking or binding the address', async () => {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const stored = new Map()
@@ -1835,8 +1805,6 @@ test('Request gas signs an unbound recipient instead of checking or binding the 
 })
 
 test('Request gas marks the same Activity record failed when gas is released', async () => {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
@@ -2172,8 +2140,6 @@ test('Gas Station separate approval requires timely allowance and a current revi
 })
 
 test('NEAR public send reserves a NEAR Activity id and reuses it after gas settles', async () => {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const { continueGasStationFunding } =
@@ -2379,8 +2345,6 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
 })
 
 test('NEAR Gas Station swap retires the Activity placeholder after the swap completes', async () => {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
@@ -2471,8 +2435,6 @@ test('NEAR Gas Station swap retires the Activity placeholder after the swap comp
 })
 
 test('Completed Gas Station funding retires leftover created placeholders on resume', async () => {
-  const { InMemoryTransactionRepository } =
-    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const { createGasStationFundingActivity } =

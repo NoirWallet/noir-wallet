@@ -1,4 +1,3 @@
-export { InMemoryCredentialRepository } from './in-memory-credential-repository'
 export {
   CREDENTIAL_REPOSITORY_DATABASE,
   IndexedDbCredentialRepository,
@@ -9,7 +8,6 @@ export {
   type IndexedDbStorageV2RepositoryOptions
 } from './indexed-db-storage-v2-repository'
 export { deleteStorageV2Persistence } from './indexed-db-wallet-persistence'
-export { InMemoryTransactionRepository } from './in-memory-transaction-repository'
 export {
   subscribeTransactionPortfolioInvalidations,
   type TransactionPortfolioInvalidation

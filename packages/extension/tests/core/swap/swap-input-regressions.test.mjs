@@ -9,7 +9,6 @@ import {
   isSwapQuoteRefreshReady,
   resolveOrdinarySwapRecipientNotice,
   resolveSwapRecipientChainId,
-  resolveSwapReviewAction,
   shouldBuildOrdinaryLiveSwapQuote,
   nearNativeSwapSpendableRaw,
   nearNativeSwapShortageMessage,
@@ -188,29 +187,6 @@ test('native NEAR hold reduces spendable Max and reports the shortage', () => {
       holdRaw: '200'
     }),
     null
-  )
-})
-
-test('Gas Station review can confirm from an estimate without a prepared transfer', () => {
-  assert.equal(
-    resolveSwapReviewAction({
-      isZecSource: false,
-      hasDepositAddress: false,
-      hasSigningReview: false,
-      hasPreparedTransfer: false,
-      stationEstimateReady: true
-    }),
-    'wallet-transfer'
-  )
-  assert.equal(
-    resolveSwapReviewAction({
-      isZecSource: false,
-      hasDepositAddress: false,
-      hasSigningReview: false,
-      hasPreparedTransfer: false,
-      stationEstimateReady: false
-    }),
-    'unavailable'
   )
 })
 

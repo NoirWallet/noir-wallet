@@ -11,9 +11,9 @@ import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer
 import { clusterNetworkFeeDetails } from '@/services/shield/funding/client'
 import { nearSwapWalletFeeRaw } from '@/services/swap/swap-page-model'
 import {
-  estimateSwapFormEvmFee,
+  estimateCombinedSwapFee,
   rheaEvmPreparedMaximumFeeWei,
-  swapFormEvmTierPreviews
+  swapEvmTierPreviews
 } from '@/services/swap/swap-network-fee'
 import type { usePublicIncognitoSwap } from './use-public-incognito-swap'
 import type { usePrivateSwap } from './use-private-swap'
@@ -55,7 +55,7 @@ export function useSwapGasStationPayment(
     const { decimals, symbol } = source.networkFeeAsset.metadata
     const isCurrent = () => getState().preparedTransfer === preparedTransfer
     return async () => {
-      const result = await estimateSwapFormEvmFee({
+      const estimate = await estimateCombinedSwapFee({
         source,
         review,
         binding: combined.binding,
@@ -63,12 +63,10 @@ export function useSwapGasStationPayment(
         capabilities,
         feeTier: tier,
         customFee,
-        stationPaysGas: false,
-        allowCombinedApproval: true,
         isCurrent
       })
-      return isCurrent() && result.kind === 'estimated' && result.preview.afterApproval?.combined
-        ? swapFormEvmTierPreviews(result.preview, decimals, symbol, reviewedTier)
+      return isCurrent() && estimate
+        ? swapEvmTierPreviews(estimate, decimals, symbol, reviewedTier)
         : {}
     }
   }, [

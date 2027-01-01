@@ -14,7 +14,6 @@ export const commonMessages = {
   confirm: ['Confirm', '확인', '確認'],
   ok: ['OK', '확인', '確定'],
   continue: ['Continue', '계속', '繼續'],
-  search: ['Search', '검색', '搜尋'],
   enable: ['Enable', '활성화', '啟用'],
   copyAddress: ['Copy address', '주소 복사', '複製地址'],
   notNow: ['Not now', '나중에', '稍後再說'],
@@ -65,7 +64,6 @@ export const commonMessages = {
   selectedNetwork: ['Selected network', '선택한 네트워크', '所選網路'],
   add: ['Add', '추가', '新增'],
   adding: ['Adding', '추가 중', '新增中'],
-  addingToken: ['Adding token', '토큰 추가 중', '正在新增代幣'],
   addToWallet: [
     'Add {symbol} on {network} to wallet',
     '{network}의 {symbol} 토큰을 지갑에 추가',

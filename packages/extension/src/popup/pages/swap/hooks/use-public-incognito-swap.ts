@@ -759,14 +759,6 @@ export function usePublicIncognitoSwap(
     requestedAmount: liveQuoteRequest?.amount,
     tokenIn: swap.tokenIn,
     tokenOut: swap.tokenOut,
-    portfolio: portfolio,
-    walletOwnedSource,
-    isZecSource: swap.isZecSource,
-    executionMode: sourceMode,
-    feeTier: networkFeeTier,
-    customFee: gasCustomFee,
-    stationPaysGas: false,
-    capabilities: sourceCapabilities,
     onQuoteExpired:
       !swap.isQuoting && !sending && !inputQuote.routesOpen && !omni.dialog
         ? expireFeeQuote
@@ -774,7 +766,7 @@ export function usePublicIncognitoSwap(
     setDepositAddress
   })
 
-  const zcashReview = [review, formFee.review].find(
+  const zcashReview = [review, formFee?.review].find(
     candidate => candidate?.quoteHandle === quote?.quoteHandle
   )
   const depositAmount =
@@ -1139,9 +1131,7 @@ export function usePublicIncognitoSwap(
           ? swapQuoteIssue('unavailable', t)
           : (storeState.reverseError ??
             (currentSwapFeeError && { message: currentSwapFeeError.message, reason: undefined }) ??
-            (formFee.error
-              ? { message: formFee.error, reason: formFee.reason }
-              : { message: swap.quoteError, reason: swap.quoteReason }))
+            formFee?.issue ?? { message: swap.quoteError, reason: swap.quoteReason })
     const displayedZecSource = sourceMatches
       ? swap.isZecSource
       : getSwapCatalogChainForAsset(displayPair?.tokenInId)?.blockchain === 'zec'
@@ -1221,9 +1211,9 @@ export function usePublicIncognitoSwap(
       quoteRetryable:
         Boolean(storeState.reverseError) ||
         canRetryWithLowFee ||
-        formFee.reason === 'fee-unavailable' ||
-        formFee.reason === 'expired' ||
-        formFee.reason === 'unavailable' ||
+        formFee?.issue?.reason === 'details-changed' ||
+        formFee?.issue?.reason === 'expired' ||
+        formFee?.issue?.reason === 'unavailable' ||
         (Boolean(swap.quoteError) && storeState.quoteRetryable),
       pickerKind: 'catalog',
       zecSourceRows,
@@ -1341,7 +1331,7 @@ export function usePublicIncognitoSwap(
         swap.retryTokenCatalog()
       }
     },
-    formFee,
+    formReview: formFee?.review ?? null,
     feeEstimate,
     maximum,
     sourceTokens,
@@ -1351,13 +1341,11 @@ export function usePublicIncognitoSwap(
     privateExecutionAddresses,
     destinationTarget,
     refreshQuote: () => {
-      if (getState().quoteReason === 'provider-unavailable') {
-        inputQuote.selectedProvider.current = null
-      }
-      const reason = getState().quoteReason
+      const { quoteReason: reason, viewStep } = getState()
+      if (reason === 'provider-unavailable') inputQuote.selectedProvider.current = null
       if (reason === 'approval-simulation' || reason === 'swap-simulation')
         prepareRequoteKey.current = null
-      if (getState().viewStep === 'review' || prepareRequoteKey.current === liveQuoteRequest?.key) {
+      if (viewStep === 'review' || prepareRequoteKey.current === liveQuoteRequest?.key) {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)
         if (!target) return

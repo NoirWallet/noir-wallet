@@ -271,7 +271,7 @@ function EvmSendForm({
         adapter: fields,
         footer: <SendFormActions {...actions} />,
         globalNotice,
-        children: <EvmSendRouteDetails state={state} networkFeeNotice={null} />
+        children: <EvmSendRouteDetails state={state} />
       }}
       review={{
         active: state.active,
@@ -573,13 +573,7 @@ function getEvmSendGlobalNotice(
   return null
 }
 
-function EvmSendRouteDetails({
-  state,
-  networkFeeNotice
-}: {
-  readonly state: EvmSendTransferState
-  readonly networkFeeNotice: TransactionNoticeContent | null
-}) {
+function EvmSendRouteDetails({ state }: { readonly state: EvmSendTransferState }) {
   const { t } = useTranslation()
   const {
     sendPrivately,
@@ -609,7 +603,6 @@ function EvmSendRouteDetails({
       )}
       {sendPrivately && (
         <SendRouteInfoCard
-          networkFeeNotice={networkFeeNotice}
           provider={
             <ShieldProviderLabel provider="near-confidential">
               {privatePreviewLoading && (
@@ -667,7 +660,6 @@ function EvmSendRouteDetails({
       )}
       {route === 'onchain' && (
         <SendRouteInfoCard
-          networkFeeNotice={networkFeeNotice}
           time={
             confirmationTime === '—' ? undefined : (
               <span title={t('send.confirmationDependsOnNetwork')}>{confirmationTime}</span>

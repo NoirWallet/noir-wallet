@@ -208,7 +208,6 @@ export const dappMessages = {
     '尚未選擇帳戶。請點選「編輯帳戶」來選擇。'
   ],
   deselectOptional: ['Deselect optional', '선택 항목 해제', '取消勾選非必要項目'],
-  deselectAll: ['Deselect all', '전체 선택 해제', '取消全選'],
   selectAll: ['Select all', '전체 선택', '全選'],
   privacyNotice: ['Privacy notice:', '개인정보 보호 안내:', '隱私提醒：'],
   linkAccounts: [

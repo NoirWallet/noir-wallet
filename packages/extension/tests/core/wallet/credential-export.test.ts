@@ -22,10 +22,10 @@ import { MultichainCommandClient } from '../../../src/infrastructure/keyring/mul
 import { MultichainWorkerRuntime } from '../../../src/infrastructure/keyring/multichain/worker-runtime'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator'
 import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import {
   IndexedDbCredentialRepository,
-  IndexedDbStorageV2Repository,
-  InMemoryCredentialRepository
+  IndexedDbStorageV2Repository
 } from '../../../src/infrastructure/persistence/repositories'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 import { loadPinnedMultichainEngine } from '../../helpers/pinned-multichain-engine'

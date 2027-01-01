@@ -17,7 +17,6 @@ export function LockedQuoteShell({
   flow,
   title,
   onBack,
-  onReview,
   onContinueApproval,
   amountIn,
   amountOut,
@@ -53,7 +52,6 @@ export function LockedQuoteShell({
   readonly flow: ReturnType<typeof useLockedQuoteFlow>
   readonly title: string
   readonly onBack: () => void
-  readonly onReview?: () => void
   readonly onContinueApproval: () => void
   readonly amountIn?: string
   readonly amountOut?: string
@@ -100,7 +98,7 @@ export function LockedQuoteShell({
 }) {
   const { t } = useTranslation()
   const { state, quoteExpired, quoteAccepted, quoteAcceptanceLabel, quoteChanges } = flow
-  const review = onReview ?? (() => void flow.review())
+  const review = () => void flow.review()
   const reviewAmountIn =
     amountIn ??
     (state.review && state.tokenIn

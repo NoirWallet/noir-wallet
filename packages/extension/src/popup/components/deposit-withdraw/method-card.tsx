@@ -14,7 +14,6 @@ export function MethodCard({
   selected,
   estimate,
   fee,
-  networkFeeUsd,
   loading,
   disabled,
   unavailableReason,
@@ -26,7 +25,6 @@ export function MethodCard({
   selected: boolean
   estimate: BalanceTransferEstimate | null
   fee: ReturnType<typeof formatBalanceTransferFee>
-  networkFeeUsd?: string | null
   loading?: boolean
   disabled?: boolean
   unavailableReason?: string | null
@@ -35,11 +33,7 @@ export function MethodCard({
   const { t } = useTranslation()
   const methodTitle = title === 'Cluster' ? title : t('swap.direct')
   const networkFee =
-    networkFeeUsd !== undefined
-      ? networkFeeUsd
-      : 'networkFee' in fee && typeof fee.networkFee === 'string'
-        ? fee.networkFee
-        : null
+    'networkFee' in fee && typeof fee.networkFee === 'string' ? fee.networkFee : null
   return (
     <button
       type="button"

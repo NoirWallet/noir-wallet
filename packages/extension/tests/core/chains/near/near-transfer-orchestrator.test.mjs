@@ -14,7 +14,7 @@ import {
 } from '../../../../src/infrastructure/chains/near/index.ts'
 import { NearTransferOrchestrator } from '../../../../src/services/chains/near/near-transfer-orchestrator.ts'
 import { buildNearTransactionPayload } from '../../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = parseChainId('near:testnet').id
 const signerId = '00'.repeat(32)

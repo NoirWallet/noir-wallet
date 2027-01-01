@@ -4,7 +4,7 @@ import { validateCredentialBindings } from '../../../src/core/keyring/applicatio
 import { authenticatePrivateKeyCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
 import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/index.ts'
 
 const PASSWORD = 'synthetic-private-key-reimport-password'

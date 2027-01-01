@@ -217,11 +217,6 @@ export const gasStationMessages = {
     '{notice}. Gas Station 잔액도 부족합니다.',
     '{notice}。Gas Station 餘額也不足。'
   ],
-  insufficientNativeAndStation: [
-    'Insufficient {symbol} and Gas Station balance.',
-    '{symbol} 및 Gas Station 잔액 부족.',
-    '{symbol} 與 Gas Station 餘額不足。'
-  ],
   depositQuoteUnavailable: [
     'Deposit quote unavailable',
     '입금 견적을 확인할 수 없습니다',

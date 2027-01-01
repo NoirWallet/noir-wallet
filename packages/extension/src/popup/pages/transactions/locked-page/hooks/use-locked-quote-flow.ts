@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
@@ -26,7 +26,7 @@ import {
   getIncognito,
   getNetworkExecutionCapabilities
 } from '@/services/account/account-networks-client'
-import { useSwapSession, useSwapState } from '@/popup/hooks/useSwapState'
+import { useSwapState } from '@/popup/hooks/useSwapState'
 import { isSameSwapTokenRouteIdentity } from '@/services/swap/swap-catalog-loading'
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
@@ -66,7 +66,8 @@ import {
   resolveLockedWalletSwapSourceToken,
   swapTokenBalanceKey,
   resolveSwapPrivateNetworks,
-  type SwapSession
+  EMPTY_SWAP_SESSION,
+  swapSessionReducer
 } from '@/services/swap/swap-page-model'
 import { reviewFeeControls, swapFeeControls } from '@/services/swap/swap-fee-workflow'
 import { rheaEvmPreparedMaximumFeeWei } from '@/services/swap/swap-network-fee'
@@ -118,14 +119,6 @@ import {
   type LockedDestinationMatch
 } from '@/popup/pages/transactions/locked-page/destination'
 import type { FundingSource } from '@/types'
-
-const EMPTY_SESSION: SwapSession = {
-  domain: null,
-  selection: null,
-  pair: null,
-  amount: '',
-  revision: 0
-}
 
 export interface LockedQuoteFlowConfig {
   readonly purpose: Exclude<PrivateQuotePurpose, 'private-dapp-transfer'>
@@ -224,7 +217,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       resolveSwapPrivateNetworks(incognito.transactionNetworks, __ENABLED_CHAIN_FEATURE_FLAGS__),
     [incognito.transactionNetworks]
   )
-  const session = useSwapSession(EMPTY_SESSION, null, false)
+  const [swapSession, dispatch] = useReducer(swapSessionReducer, EMPTY_SWAP_SESSION)
   const swap = useSwapState(
     null,
     {
@@ -239,7 +232,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     },
     currentNetwork,
     active,
-    session
+    { state: swapSession, dispatch }
   )
   const [receiveTargets, setReceiveTargets] = useState<AdditionalReceiveTargetsView | null>(null)
   const sequence = useRef(0)
@@ -616,11 +609,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     chainId: gasStationChainId,
     initialPayer: config.initialGasPayer ?? null
   })
-  // Prepare as if Gas Station may pay, so a later payer switch does not rebuild the review.
-  const prepareStationPaysGas = Boolean(config.allowGasStation) && gasStationCatalog.supported
-  const payingWithStation = prepareStationPaysGas && gas.payer === 'station'
+  const gasStationSupported = Boolean(config.allowGasStation) && gasStationCatalog.supported
+  const payingWithStation = gasStationSupported && gas.payer === 'station'
   const stationUnavailable = Boolean(
-    config.allowGasStation && gas.payer === 'station' && !prepareStationPaysGas
+    config.allowGasStation && gas.payer === 'station' && !gasStationSupported
   )
   useEffect(() => {
     if (!active) return
@@ -786,7 +778,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           allowCombinedApproval: config.allowCombinedApproval === true,
           feeTier: nextFeeTier,
           feeEdit: nextFeeEdit,
-          gas: () => ({ stationPaysGas: prepareStationPaysGas, customFee: nextFeeEdit ?? null }),
+          customFee: nextFeeEdit ?? null,
           debugRequestId: `locked-prepare-${requestSequence}`,
           isCurrent: () => requestSequence === sequence.current,
           onReleased: patch,
@@ -828,7 +820,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       config.quoteBlocked,
       config.sourceMode,
       feeTier,
-      prepareStationPaysGas,
       fundingSource,
       liveQuoteRequest,
       patch,
@@ -1372,7 +1363,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     setRoutesOpen,
     preparedFeeUnaffordable,
     reviewBalanceSymbol,
-    gasStationSupported: Boolean(config.allowGasStation) && gasStationCatalog.supported,
+    gasStationSupported,
     gasStationCatalogLoading: gasStationCatalog.loading,
     gas,
     stationPaysGas: payingWithStation,

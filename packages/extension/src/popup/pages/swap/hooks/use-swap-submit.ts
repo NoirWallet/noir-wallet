@@ -475,17 +475,11 @@ export function useSwapSubmit(
       }
 
       const preparedTransfer = state.preparedTransfer
-      const stationEstimateReady =
-        Boolean(state.stationEvmEstimate) &&
-        !preparedTransfer &&
-        publicSwap.walletOwnedSource?.family === 'evm' &&
-        state.review.execution.kind === 'evm-transaction'
       const reviewAction = resolveSwapReviewAction({
         isZecSource: publicSwap.swap.isZecSource,
         hasDepositAddress: Boolean(state.depositAddress),
         hasSigningReview: Boolean(state.signingReview),
-        hasPreparedTransfer: Boolean(preparedTransfer),
-        stationEstimateReady
+        hasPreparedTransfer: Boolean(preparedTransfer)
       })
       if (!nearReview && reviewAction === 'unavailable') {
         await review.reviewPublic()

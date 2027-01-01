@@ -5,7 +5,6 @@ export {
 } from './indexed-db-slot-store'
 export {
   deleteNearAttachedKeySlots,
-  MemoryNearAttachedKeySlotStore,
   NEAR_ATTACHED_KEY_SLOT_VERSION,
   NearAttachedKeySlotError,
   openNearAttachedKeySlot,

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'react'
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import type { SwapQuoteReason } from '@/services/swap/swap-quote-error-message'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { type RheaSwapToken } from '@/services/swap/rhea'
@@ -6,12 +6,8 @@ import { findAssetPrice } from '@/core/prices/asset-price'
 import { isAmountDraft } from '@/lib/number-format'
 import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'
 import { assetPriceClient } from '@/services/market'
-import {
-  normalizeSavedSwapTokenSelection,
-  useSwapPreferences,
-  type SavedSwapTokenSelection
-} from '@/store/swap-store'
-import { swapSessionReducer, type SwapSession } from '@/services/swap/swap-page-model'
+import { useSwapPreferences, type SavedSwapTokenSelection } from '@/store/swap-store'
+import type { SwapSession, SwapSessionAction } from '@/services/swap/swap-page-model'
 import {
   getSwapCatalogDisplaySeeds,
   getNativeZecSwapToken,
@@ -62,43 +58,6 @@ function useSelectedSwapTokenPrice(
   }, [network, assetId, decimals, fresh])
 }
 
-export function useSwapSession(entry: SwapSession, scope: string | null, remember: boolean) {
-  const [state, dispatch] = useReducer(swapSessionReducer, entry)
-  const [snapshot, setSnapshot] = useState<{
-    scope: string
-    pair?: SavedSwapTokenSelection
-  } | null>(null)
-  useEffect(() => {
-    if (!scope) return
-    const read = () =>
-      setSnapshot({ scope, pair: useSwapPreferences.getState().tokenSelections[scope] })
-    if (useSwapPreferences.persist.hasHydrated()) read()
-    else return useSwapPreferences.persist.onFinishHydration(read)
-  }, [scope])
-  const hydrated = snapshot?.scope === scope
-  const saved = useMemo(
-    () =>
-      state.pair
-        ? normalizeSavedSwapTokenSelection(state.pair)
-        : hydrated
-          ? snapshot?.pair
-          : undefined,
-    [state.pair, hydrated, snapshot]
-  )
-  useEffect(() => {
-    if (remember && scope && hydrated && state.pair)
-      useSwapPreferences.getState().setSavedTokenSelection(scope, state.pair)
-  }, [scope, hydrated, state.pair, remember])
-  const setAmount = useCallback((value: string) => dispatch({ type: 'amount', value }), [])
-  return {
-    state,
-    dispatch,
-    setAmount,
-    hydrated,
-    saved
-  }
-}
-
 export function useSwapState(
   preferenceScope: string | null,
   options: SwapInitialCatalogOptions & {
@@ -107,7 +66,11 @@ export function useSwapState(
   },
   network: Network,
   fastPricesActive: boolean,
-  session: ReturnType<typeof useSwapSession>
+  session: {
+    state: SwapSession
+    dispatch: (action: SwapSessionAction) => void
+    saved?: SavedSwapTokenSelection
+  }
 ) {
   const allowSameZecAssetPair = options.allowSameZecAssetPair === true
   const enabledChainKey = options.enabledChains?.map(chain => chain.id).join('|')
@@ -165,9 +128,12 @@ export function useSwapState(
   }, [selectorContextKey])
   const {
     dispatch,
-    setAmount: setAmountIn,
     state: { amount: amountDraft }
   } = session
+  const setAmountIn = useCallback(
+    (value: string) => dispatch({ type: 'amount', value }),
+    [dispatch]
+  )
   const decimals = options.exactOutput ? tokenOut?.decimals : tokenIn?.decimals
   const amountIn = isAmountDraft(amountDraft, decimals) ? amountDraft : ''
   const [amountOut, setAmountOut] = useState('')

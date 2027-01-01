@@ -21,7 +21,7 @@ import {
   normalizeConfidentialWithdrawRequest,
   projectLegacyUnifiedZecSwapActivityGraph
 } from '../../../src/services/shield/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { buildActivityReadModel } from '../../../src/core/activity/index.ts'

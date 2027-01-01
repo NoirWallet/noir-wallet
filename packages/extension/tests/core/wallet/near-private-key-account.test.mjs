@@ -8,7 +8,7 @@ import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public
 import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/identifiers.ts'
 import { getNearNetworkConfig } from '../../../src/config/networks.ts'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 
 const PASSWORD = 'synthetic-near-private-key-password'
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'

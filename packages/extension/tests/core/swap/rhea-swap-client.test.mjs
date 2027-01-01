@@ -1,5 +1,5 @@
 import { test } from 'node:test'
-import { createTranslator } from '../../../src/i18n/translator.ts'
+import { createTranslator, english } from '../../../src/i18n/translator.ts'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { mapEvmWalletRuntimeError } from '../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
@@ -22,10 +22,7 @@ import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea
 import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import { createEvmWalletClient } from '../../../src/services/chains/evm/evm-wallet-client.ts'
 import { EvmWalletClientError } from '../../../src/core/chains/evm/runtime-response.ts'
-import {
-  getSwapQuoteRetryLabel,
-  SWAP_SLIPPAGE_SUGGESTION
-} from '../../../src/services/swap/swap-quote-error-message.ts'
+import { getSwapQuoteRetryLabel } from '../../../src/services/swap/swap-quote-error-message.ts'
 import { prepareQuoteReview } from '../../../src/services/swap/prepare-quote-review.ts'
 import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
@@ -95,7 +92,17 @@ test('cancels a signing authorization returned after the quote review was abando
     ...quote,
     executionId: signing.executionId,
     isCrossChain: false,
-    execution: { kind: 'near-transaction-batch', target: 'wrap.near' }
+    fromChain: 'near',
+    toChain: 'near',
+    tokenIn: { chain: 'near', address: 'near' },
+    tokenOut: { chain: 'near', address: 'wrap.near' },
+    execution: {
+      kind: 'near-transaction-batch',
+      chain: 'near',
+      approvalRequired: false,
+      amountRaw: null,
+      target: 'wrap.near'
+    }
   }
   const previousChrome = globalThis.chrome
   t.after(() => {
@@ -106,6 +113,7 @@ test('cancels a signing authorization returned after the quote review was abando
   globalThis.chrome = {
     runtime: {
       sendMessage: async message => {
+        if (message.type === 'PREPARE_RHEA_SWAP') return { result: review }
         if (message.type === 'PREPARE_RHEA_SWAP_EXECUTION') {
           current = false
           return { result: { kind: 'batch', review: signing } }
@@ -118,7 +126,7 @@ test('cancels a signing authorization returned after the quote review was abando
   const ready = await prepareQuoteReview({
     previous: { quote, quoteKey: 'current' },
     live: { key: 'current', amount: quote.amountIn, request: { recipient: quote.recipient } },
-    policy: { kind: 'swap', formFee: { review }, onQuote() {} },
+    policy: { kind: 'swap', formReview: null, onQuote() {}, selectedProvider: () => null },
     purpose: 'wallet-swap',
     source: {
       family: 'near',
@@ -134,7 +142,7 @@ test('cancels a signing authorization returned after the quote review was abando
       decimals: 24
     },
     portfolio: null,
-    gas: () => ({ stationPaysGas: false, customFee: null }),
+    customFee: null,
     isCurrent: () => current,
     onReleased() {},
     onReady() {
@@ -535,7 +543,11 @@ test('distinguishes current-route slippage from approval and swap simulation fai
   const build = prepareContext('rhea-prepare')
   const slippage = new RheaSwapClientError('Slippage tolerance exceeded')
   const noRoute = 'No route found. Try a different amount or token.'
-  const suggestion = { reason: 'slippage', message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
+  const suggestion = {
+    reason: 'slippage',
+    message: english('swap.adjustSlippage'),
+    retryable: false
+  }
   expect(getRheaSwapQuoteFailure(slippage, build)).toEqual(suggestion)
   expect(getRheaSwapQuoteFailure(slippage, { ...build, quoteKey: 'previous' })).toEqual({
     reason: 'unavailable',
@@ -602,14 +614,14 @@ test('shows the minimum-return failure when preparing a recovered EVM Swap', asy
   const failure = await retrySwapRead(prepare, () => true).catch(error => error)
   expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
   expect(attempts).toBe(1)
-  expect(getRheaSwapErrorMessage(failure)).toBe(SWAP_SLIPPAGE_SUGGESTION)
+  expect(getRheaSwapErrorMessage(failure)).toBe(english('swap.adjustSlippage'))
   const sequentialFailure = new RheaSwapClientError(failure.message)
   expect(
     getRheaSwapQuoteFailure(
       sequentialFailure,
       prepareContext('evm-estimate-swap-gas-after-approval')
     )
-  ).toMatchObject({ message: SWAP_SLIPPAGE_SUGGESTION, requote: true })
+  ).toMatchObject({ message: english('swap.adjustSlippage'), requote: true })
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

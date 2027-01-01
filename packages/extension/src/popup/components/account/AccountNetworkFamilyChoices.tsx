@@ -1,5 +1,4 @@
 import { Checkbox } from '../ui/checkbox'
-import { Icon } from '@iconify/react'
 import { ChainIcon } from '../common/ChainIcon'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
@@ -14,7 +13,6 @@ export function AccountNetworkFamilyChoices({
   onChange,
   disabled = false,
   requireSelection = false,
-  showZcashSyncWarning = false,
   addressPreviews,
   pathPreviews,
   addressesLoading = false,
@@ -27,7 +25,6 @@ export function AccountNetworkFamilyChoices({
   readonly onChange: (families: readonly AccountNetworkFamily[]) => void
   readonly disabled?: boolean
   readonly requireSelection?: boolean
-  readonly showZcashSyncWarning?: boolean
   readonly addressPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
   readonly pathPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
   readonly addressesLoading?: boolean
@@ -153,23 +150,6 @@ export function AccountNetworkFamilyChoices({
                 )}
               />
             </label>
-            {family === 'zcash' && showZcashSyncWarning && (
-              <div
-                className={cn(
-                  'mb-2 mt-1 flex items-start gap-2 rounded-lg bg-warning-surface px-3 py-2.5 text-xs leading-5 text-warning',
-                  variant === 'import' && 'text-sm'
-                )}
-              >
-                <Icon
-                  icon="lucide:info"
-                  width={16}
-                  height={16}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{t('onboarding.zcashSyncWarning')}</span>
-              </div>
-            )}
           </div>
         )
       })}

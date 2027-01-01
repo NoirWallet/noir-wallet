@@ -15,8 +15,8 @@ export function ImportPassword() {
     intent: nearImportIntent
   })
 
-  const handleSubmit = async (data: { new: string }) => {
-    setPassword(data.new)
+  const handleSubmit = async (password: string) => {
+    setPassword(password)
     const state = useOnboardingStore.getState()
     if (
       nearMnemonicImportOpensAccountPage({
@@ -35,19 +35,12 @@ export function ImportPassword() {
     }
   }
 
-  const handleBack = () => {
-    goBack()
-  }
-
   return (
     <PasswordForm
-      mode="import"
-      title={t('onboarding.createPassword')}
       description={t('onboarding.importPasswordDescription')}
       submitText={t(opensNearPage ? 'onboarding.continue' : 'onboarding.importWalletButton')}
-      showTerms={true}
       onSubmit={handleSubmit}
-      onBack={handleBack}
+      onBack={goBack}
     />
   )
 }

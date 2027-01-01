@@ -58,9 +58,7 @@ interface RheaEvmReviewInput {
 }
 
 export interface RheaEvmFeeEstimate {
-  readonly maximumNetworkFee: string
   readonly feeEstimate: EvmFeeEstimate
-  readonly feeSelection: EvmFeeSelection
   readonly afterApproval: PendingRheaEvmAfterApproval | null
 }
 
@@ -80,7 +78,6 @@ type RheaEvmReviewResult =
       afterApproval: PendingRheaEvmAfterApproval | null
     }
 
-type EstimateInput = RheaEvmReviewInput & { readonly stationPaysGas?: boolean }
 type EstimateResult = ReviewStop | { kind: 'estimated'; estimate: RheaEvmFeeEstimate }
 type ReviewedAction =
   | { kind: 'prepared'; transfer: PreparedEvmReview }
@@ -112,7 +109,7 @@ export function prepareRheaEvmReview(input: RheaEvmReviewInput, clients?: Review
   return reviewEvm('prepare', input, clients)
 }
 
-export function estimateRheaEvmReview(input: EstimateInput, clients?: ReviewClients) {
+export function estimateRheaEvmReview(input: RheaEvmReviewInput, clients?: ReviewClients) {
   return reviewEvm('estimate', input, clients)
 }
 
@@ -123,12 +120,12 @@ function reviewEvm(
 ): Promise<RheaEvmReviewResult>
 function reviewEvm(
   mode: 'estimate',
-  input: EstimateInput,
+  input: RheaEvmReviewInput,
   clients?: ReviewClients
 ): Promise<EstimateResult>
 async function reviewEvm(
   mode: 'prepare' | 'estimate',
-  input: EstimateInput,
+  input: RheaEvmReviewInput,
   clients?: ReviewClients
 ): Promise<RheaEvmReviewResult | EstimateResult> {
   const rhea = clients?.rhea ?? rheaSwapClient
@@ -290,35 +287,24 @@ async function reviewEvm(
     }
   }
   if (result.kind === 'prepared') return { ...result, afterApproval }
-  const { feeEstimate } = result
-  const limit = afterApproval?.combined?.limit
   return {
     kind: 'estimated',
-    estimate: {
-      maximumNetworkFee: limit
-        ? (limit.approvalFeeWei + limit.swapFeeWei).toString()
-        : feeEstimate.maximumFeeWei,
-      feeEstimate,
-      feeSelection: feeSelection(Boolean(requiredApproval)),
-      afterApproval
-    }
+    estimate: { feeEstimate: result.feeEstimate, afterApproval }
   }
 }
 
 type WalletReviewInput = Omit<RheaEvmReviewInput, 'source' | 'execution'> & {
   readonly source: WalletOwnedQuoteAsset
   readonly review: RheaSwapReviewView
-  readonly stationPaysGas?: boolean
 }
 
-export function prepareRheaBitcoinDeposit(input: {
+function prepareRheaBitcoinDeposit(input: {
   readonly source: Extract<WalletOwnedQuoteAsset, { family: 'bitcoin' }>
   readonly review: RheaSwapReviewView
   readonly binding: RheaSwapTransactionBinding
   readonly feeTier: NetworkFeeTier
-  readonly executionMode?: QuoteDepositExecutionMode
 }) {
-  const { source, review, binding, feeTier, executionMode } = input
+  const { source, review, binding, feeTier } = input
   const { kind, target, amountRaw } = review.execution
   if (kind !== 'bitcoin-transfer' || !target || amountRaw !== review.amountIn) {
     throw new Error('Bitcoin transaction amount differs from the quote. Get a new quote.')
@@ -328,8 +314,7 @@ export function prepareRheaBitcoinDeposit(input: {
     depositAddress: target,
     amountRaw: review.amountIn,
     rheaSwapBinding: binding,
-    feeTier,
-    executionMode
+    feeTier
   })
 }
 

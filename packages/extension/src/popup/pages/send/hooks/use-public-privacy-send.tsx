@@ -15,7 +15,6 @@ import {
 } from '@/services/workflows/send-privately'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { getSwapTransferDetails } from '@/services/swap/swap-page-model'
-import { publicSendFees } from '@/services/swap/swap-fee-workflow'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 
@@ -122,8 +121,6 @@ export function usePublicPrivacySend() {
     tokenIn,
     tokenOut,
     review,
-    preparedTransfer,
-    signingReview,
     recipientAddress,
     amountOut,
     quoteError,
@@ -133,19 +130,7 @@ export function usePublicPrivacySend() {
     flow,
     carried.feeSelection
   )
-  const fees = publicSendFees({
-    source: flow.walletOwnedSource,
-    preview: null,
-    prepared: preparedTransfer,
-    signing: signingReview,
-    tier: feeTier
-  })
-  const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
-    flow,
-    flow.state.preparing,
-    fees.amountRaw,
-    fees.gas?.feeEstimate.l1FeeWei ?? null
-  )
+  const { stationFee, gasBalanceNotice, feeAmountRaw } = usePublicSendGasBalance(flow)
   const sourceAccountName = activeAccount?.accountDisplayName
   const { sourceTransferDetails, approvalDetails } = getSwapTransferDetails(
     flow.walletOwnedSource,
@@ -216,7 +201,7 @@ export function usePublicPrivacySend() {
     feeTier,
     setFeeTier,
     sourceNetworkFee,
-    fees,
+    feeAmountRaw,
     stationFee,
     gasBalanceNotice,
     canGetQuote,

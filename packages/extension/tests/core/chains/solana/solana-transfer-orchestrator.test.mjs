@@ -14,7 +14,7 @@ import {
   parseSignedSolanaTransaction
 } from '../../../../src/infrastructure/chains/solana/index.ts'
 import { SolanaTransferOrchestrator } from '../../../../src/services/chains/solana/solana-transfer-orchestrator.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 import { isSelectedTransferScope } from '../../../../src/background/account/transfer-account-network-selection.ts'
 import { DEFAULT_NETWORK } from '../../../../src/infrastructure/chains/runtime-network.ts'
 

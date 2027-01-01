@@ -1,5 +1,4 @@
 import dayjs from './dayjs'
-import { english, type Translator } from '@/i18n/translator'
 
 export function formatTimestamp(timestamp: string | number | Date, template?: string) {
   if (!dayjs(timestamp).isValid()) return ''
@@ -90,16 +89,6 @@ export function formatShieldSymbol(symbol?: string) {
 export function formatInsufficientBalance(symbol?: string): string {
   const displaySymbol = formatSymbol(symbol)
   return displaySymbol ? `Insufficient ${displaySymbol} balance` : 'Insufficient balance'
-}
-
-export function formatInsufficientNativeAndGasStationBalance(
-  symbol?: string,
-  t: Translator = english
-): string {
-  const displaySymbol = formatSymbol(symbol)
-  return displaySymbol
-    ? t('gasStation.insufficientNativeAndStation', { symbol: displaySymbol })
-    : t('gasStation.insufficientStationBalance')
 }
 
 export const assetChainMap: Readonly<Record<string, string>> = {
