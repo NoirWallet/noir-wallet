@@ -44,7 +44,11 @@ import {
 } from '@/services/swap/swap-quote-error-message'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 
-import { isInternalSwapProvider } from '@/core/swap/rhea-quote-view'
+import {
+  isInternalSwapProvider,
+  type RheaSwapProvider,
+  type RheaSwapProviderView
+} from '@/core/swap/rhea-quote-view'
 import {
   type OmniAccountAction,
   parseRheaSwapQuoteRequest,
@@ -60,7 +64,14 @@ const SWAP_PROVIDER_ICON_OVERRIDES: Readonly<Record<string, readonly string[]>> 
   'near-smartx': Object.freeze([RHEA_PROVIDER_ICON])
 })
 
-export function getRheaSwapProviderPresentation(router: string, routerName?: string) {
+const providerNames = new Map([
+  ['near-confidential', 'NEAR Confidential Intents'],
+  ['nearintents', 'NEAR Intents'],
+  ['openocean', 'OpenOcean'],
+  ['okx', 'OKX']
+])
+
+function providerBadge({ router, routerName }: RheaSwapProvider) {
   const id = router.trim()
   if (isInternalSwapProvider(id)) return { name: 'Swap provider', iconUrls: [] }
   const slug = id.toLowerCase()
@@ -69,9 +80,13 @@ export function getRheaSwapProviderPresentation(router: string, routerName?: str
     ? [`${iconBase}-simple.svg`, `${iconBase}.svg`]
     : []
   return {
-    name: slug === 'near-confidential' ? 'NEAR Confidential Intents' : routerName || id,
+    name: providerNames.get(slug) ?? routerName ?? id,
     iconUrls: [...(SWAP_PROVIDER_ICON_OVERRIDES[slug] ?? []), ...generatedIcons]
   }
+}
+
+export function getRheaSwapProviderPresentation(provider: RheaSwapProviderView) {
+  return (provider.providerSteps ?? [provider]).map(providerBadge)
 }
 
 export class RheaSwapClientError extends Error {
@@ -133,10 +148,13 @@ export function getRheaSwapIssue(error: unknown, t: Translator = english): SwapQ
   if (isMinimumReturnFailure(error)) return swapQuoteIssue('slippage', t)
   if (error instanceof EvmWalletClientError && error.code === 'quote-expired')
     return swapQuoteIssue('expired', t)
-  if (error instanceof Error && error.message === EVM_SWAP_SIMULATION_NOTICE)
-    return swapQuoteIssue('swap-simulation', t)
   if (error instanceof Error && error.message === EVM_APPROVAL_SIMULATION_NOTICE)
     return swapQuoteIssue('approval-simulation', t)
+  if (
+    (error instanceof EvmWalletClientError && error.code === 'simulation-failed') ||
+    (error instanceof Error && error.message === EVM_SWAP_SIMULATION_NOTICE)
+  )
+    return swapQuoteIssue('swap-simulation', t)
   if (
     error instanceof Error &&
     (error.message === 'RHEA Swap quote does not match its request' ||
@@ -190,7 +208,12 @@ export function getRheaSwapQuoteFailure(
   const issue = getRheaSwapIssue(error, t)
   const stage = preparation?.stage
   const simulation =
-    stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval'
+    stage === 'evm-prepare-contract-call' ||
+    stage === 'evm-estimate-swap' ||
+    stage === 'evm-estimate-swap-gas-after-approval'
+  if (stage === 'evm-estimate-approval' && issue.reason === 'swap-simulation') {
+    return { ...swapQuoteIssue('approval-simulation', t), retryable: true }
+  }
   const build = stage === 'rhea-prepare'
   if ((simulation && issue.reason === 'slippage') || (build && issue.reason === 'price-changed')) {
     return { ...issue, retryable: true, requote: true }
@@ -223,10 +246,9 @@ export function getRheaSwapQuoteFailure(
     preparingSwap &&
     preparation?.quote?.router &&
     isCurrentRheaSwapQuote(preparation.quote, preparation.quoteKey, preparation.requestKey) &&
-    issue.reason !== 'approval-simulation' &&
-    (issue.reason === 'swap-simulation' ||
-      (error instanceof EvmWalletClientError && error.code === 'simulation-failed') ||
-      (error instanceof Error && /\bslippage tolerance exceeded\b/i.test(error.message)))
+    issue.reason === 'unavailable' &&
+    error instanceof Error &&
+    /^Slippage tolerance exceeded\.?$/i.test(error.message)
   ) {
     return { ...swapQuoteIssue('slippage', t), retryable: false }
   }
@@ -235,6 +257,7 @@ export function getRheaSwapQuoteFailure(
     retryable:
       issue.reason === 'unavailable' ||
       issue.reason === 'approval-simulation' ||
+      issue.reason === 'swap-simulation' ||
       issue.reason === 'expired' ||
       issue.reason === 'timeout' ||
       issue.reason === 'provider-unavailable'

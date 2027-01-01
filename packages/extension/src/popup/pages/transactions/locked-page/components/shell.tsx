@@ -9,6 +9,7 @@ import { calculateSwapPriceImpact, getSwapAmountValues } from '@/services/swap/s
 import { LockedQuoteApprovalStatus, showsLockedQuoteApproval } from './approval-status'
 import { BalanceTransferReview } from './balance-transfer-review'
 import type { useLockedQuoteFlow } from '../hooks/use-locked-quote-flow'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
 
@@ -46,7 +47,7 @@ export function LockedQuoteShell({
   quoteError,
   canGetQuote,
   quoteFee,
-  providerName,
+  provider,
   inputSourceBadge
 }: {
   readonly flow: ReturnType<typeof useLockedQuoteFlow>
@@ -94,7 +95,7 @@ export function LockedQuoteShell({
   readonly quoteError?: string | null
   readonly canGetQuote?: boolean
   readonly quoteFee?: ReactNode
-  readonly providerName?: string
+  readonly provider?: RheaSwapProviderView
   readonly inputSourceBadge?: SwapReviewAccount['badge']
 }) {
   const { t } = useTranslation()
@@ -192,7 +193,7 @@ export function LockedQuoteShell({
               : t('swap.signOrder'))
           }
           destinationAccount={{ address: recipient }}
-          provider={state.review?.router ?? ''}
+          provider={state.review ?? undefined}
           sendMethod={sendMethod}
           appFee={
             state.review?.appFeeBps
@@ -269,7 +270,7 @@ export function LockedQuoteShell({
         availableBalance={state.spendableBalance}
         pendingBalance="0"
         slippage={slippage}
-        providerName={providerName}
+        provider={provider}
         quoteFee={quoteFee}
         sourceBadge={inputSourceBadge}
         isQuoting={state.quoting || state.preparing}

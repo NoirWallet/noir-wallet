@@ -125,7 +125,9 @@ function applyInvalidationFreshness(
 ): PortfolioReadModel {
   const staleChains = new Set(
     markers.flatMap(marker =>
-      marker.domain === 'chain' && !authorityUpdatedAfter(model, marker, coordinator)
+      marker.domain === 'chain' &&
+      model.chains.some(chain => chain.chain.id === marker.chainId) &&
+      !authorityUpdatedAfter(model, marker, coordinator)
         ? [marker.chainId]
         : []
     )

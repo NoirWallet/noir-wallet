@@ -179,9 +179,9 @@ export const swapMessages = {
     '預計收到的金額低於最低收款金額。'
   ],
   simulationFailed: [
-    'The approval or Swap transaction reverted during simulation.',
-    '모의 실행 중 승인 또는 스왑 거래가 취소되었습니다.',
-    '授權或兌換交易在模擬時失敗。'
+    'Swap simulation failed.',
+    '스왑 시뮬레이션에 실패했습니다.',
+    '兌換模擬失敗。'
   ],
   increaseGas: [
     'Increase the gas limit in network fee settings.',

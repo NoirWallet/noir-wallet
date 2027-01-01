@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test'
+import { decodeFunctionData, encodeFunctionResult, multicall3Abi, toHex } from 'viem'
 import { getDefaultEvmRpcEndpoint } from '../../src/config/rpc-endpoints'
 import {
   expect,
@@ -291,14 +292,27 @@ test('resumes scoped Portfolio invalidations and preserves a newer revision', as
   await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
 })
 
-test('refreshes the active EVM Portfolio through MV3 when Multicall returns invalid data', async ({
-  context,
-  popup,
-  extensionId
-}) => {
+for (const response of ['valid', 'invalid']) {
+  test(`refreshes the active EVM Portfolio through MV3 when Multicall returns ${response} data`, async ({
+    context,
+    popup,
+    extensionId
+  }) => {
+    await checkEvmPortfolio(context, popup, extensionId, response === 'valid')
+  })
+}
+
+async function checkEvmPortfolio(
+  context: BrowserContext,
+  popup: Page,
+  extensionId: string,
+  validBatch: boolean
+) {
   await waitForBackgroundWalletInitialization(popup)
   const rpcMethods: string[] = []
+  const multicall = '0xca11bde05977b3631167028862be2a173976ca11'
   const tokenBalances = new Map([
+    [multicall, 1_000_000_000_000_000_000n],
     ['0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 2_000_000n],
     ['0xdac17f958d2ee523a2206206994597c13d831ec7', 3_000_000n]
   ])
@@ -306,21 +320,32 @@ test('refreshes the active EVM Portfolio through MV3 when Multicall returns inva
     const request = route.request().postDataJSON() as {
       id: number
       method: string
-      params: [{ to: string; data: string }?]
+      params: [{ to: string; data: `0x${string}` }?]
     }
     const call = request.method === 'eth_call' ? request.params[0] : undefined
-    const isBatch = call?.to.toLowerCase() === '0xca11bde05977b3631167028862be2a173976ca11'
-    rpcMethods.push(isBatch && call.data.startsWith('0x82ad56cb') ? 'aggregate3' : request.method)
-    const result =
-      request.method === 'eth_chainId'
-        ? '0x1'
-        : request.method === 'eth_getBalance'
-          ? '0xde0b6b3a7640000'
-          : isBatch
-            ? '0x'
-            : call
-              ? `0x${(tokenBalances.get(call.to.toLowerCase()) ?? 0n).toString(16).padStart(64, '0')}`
-              : null
+    const isBatch = call?.to.toLowerCase() === multicall
+    rpcMethods.push(isBatch ? 'aggregate3' : request.method)
+    let result: string | null = null
+    if (isBatch) {
+      const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
+      if (decoded.functionName !== 'aggregate3') throw new Error('Expected a balance batch')
+      result = validBatch
+        ? encodeFunctionResult({
+            abi: multicall3Abi,
+            functionName: 'aggregate3',
+            result: decoded.args[0].map(({ target }) => ({
+              success: true,
+              returnData: toHex(tokenBalances.get(target.toLowerCase())!, { size: 32 })
+            }))
+          })
+        : '0x'
+    } else if (call) {
+      result = toHex(tokenBalances.get(call.to.toLowerCase())!, { size: 32 })
+    } else if (request.method === 'eth_chainId') {
+      result = '0x1'
+    } else if (request.method === 'eth_getBalance') {
+      result = toHex(tokenBalances.get(multicall)!)
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result })
@@ -367,13 +392,17 @@ test('refreshes the active EVM Portfolio through MV3 when Multicall returns inva
       assets: [{ freshness: 'fresh' }, { freshness: 'fresh' }, { freshness: 'fresh' }]
     }
   })
-  expect(rpcMethods.sort()).toEqual([
-    'aggregate3',
-    'eth_call',
-    'eth_call',
-    'eth_chainId',
-    'eth_getBalance'
-  ])
+  if (validBatch) {
+    expect(rpcMethods).toEqual(['eth_chainId', 'aggregate3'])
+  } else {
+    expect(rpcMethods.sort()).toEqual([
+      'aggregate3',
+      'eth_call',
+      'eth_call',
+      'eth_chainId',
+      'eth_getBalance'
+    ])
+  }
 
   await popup.goto(
     `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
@@ -401,7 +430,7 @@ test('refreshes the active EVM Portfolio through MV3 when Multicall returns inva
     ]
   })
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionEvmPortfolio())
-})
+}
 
 test('reads unified Activity through the real MV3 service worker', async ({
   context,

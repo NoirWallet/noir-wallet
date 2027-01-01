@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import { parseAccountId } from '../../../../src/core/accounts/domain/index.ts'
 import {
   buildActivityReadModel,
+  parseActivityItem,
   parseActivityReadModel
 } from '../../../../src/core/activity/index.ts'
 import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
@@ -300,6 +301,70 @@ test.describe('Zcash V1 Activity source', () => {
       target: { kind: 'onchain', chainId: 'eip155:8453' },
       evidence: { transactionHash: `0x${'b'.repeat(64)}` }
     })
+  })
+
+  test('projects a reviewed ZEC Gas Station deposit onto the Activity protocol intent', () => {
+    const destinationAsset = 'nep141:usdc.near'
+    const item = mapZcashV1TransactionToActivityItem(
+      transaction({
+        type: 'swap',
+        status: 'success',
+        txHash: 'zcash-origin-hash',
+        depositAddress: 'intents-deposit-address',
+        quoteBinding: {
+          provider: 'near-intents',
+          userAction: 'gas-station-deposit',
+          depositAddress: 'intents-deposit-address',
+          originAsset: 'nep141:zec.omft.near',
+          destinationAsset,
+          expectedAmountOut: '123456',
+          minAmountOut: '120000',
+          recipient: 'gas-station.near',
+          refundTo: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+          deadline: 2_000,
+          oneClickOrder: {
+            depositAddress: 'intents-deposit-address',
+            viewer: {
+              chainFamily: 'zcash',
+              walletAddress: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+              signingMode: 'transparent'
+            }
+          }
+        }
+      }),
+      scope
+    )
+
+    expect(item.snapshot.protocol).toMatchObject({
+      provider: 'near-intents',
+      kind: 'swap',
+      userAction: 'gas-station-deposit',
+      origin: {
+        assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
+        protocolAssetId: 'nep141:zec.omft.near'
+      },
+      destination: {
+        assetId: 'near:mainnet/nep141:usdc.near',
+        protocolAssetId: destinationAsset
+      }
+    })
+    expect(parseActivityItem(item, scope).snapshot.protocol.userAction).toBe('gas-station-deposit')
+    expect(
+      mapZcashV1TransactionToActivityItem(
+        transaction({
+          type: 'swap',
+          status: 'success',
+          txHash: 'zcash-origin-hash',
+          quoteBinding: {
+            provider: 'near-intents',
+            userAction: 'swap',
+            depositAddress: 'intents-deposit-address',
+            destinationAsset
+          }
+        }),
+        scope
+      ).snapshot.protocol
+    ).toBeUndefined()
   })
 
   test('uses the quote binding as the complete cross-chain swap snapshot', () => {

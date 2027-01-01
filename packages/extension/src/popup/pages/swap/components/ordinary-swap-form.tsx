@@ -22,6 +22,7 @@ import {
 import { useSettingsStore } from '@/store/settings-store'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
 import {
+  NEAR_CONFIDENTIAL_PROVIDER,
   presentSwapProvider,
   presentSwapReviewAmounts
 } from '@/popup/pages/swap/utils/swap-view-model'
@@ -63,11 +64,10 @@ export function OrdinarySwapInput({
       fromFiat={state.fromFiat}
       toFiat={state.toFiat}
       rate={state.rate}
-      providerName={provider.providerName}
-      routerName={state.routerName}
+      provider={provider}
       providerAlternatives={state.providerAlternatives}
       providerIsBestPrice={state.providerIsBestPrice}
-      showProviderCard={provider.showProviderCard}
+      showProviderCard={state.domain !== 'shield' || Boolean(provider)}
       hideAccountDetails
       hideReceiveAddress
       addressType={state.zecDestinationType}
@@ -244,9 +244,10 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
             : t('swap.signOrder')
       }
       provider={
-        direct ? 'wrap.near' : (state.review?.router ?? state.providerName ?? 'near-confidential')
+        direct
+          ? { router: 'wrap.near' }
+          : (state.review ?? state.quote ?? NEAR_CONFIDENTIAL_PROVIDER)
       }
-      routerName={state.review?.routerName ?? state.routerName}
       sourceNetworkFee={showFeeTiers ? null : state.sourceNetworkFee}
       combinedNetworkFee={combinedNetworkFee}
       sourceFeeControl={state.isZecSource ? undefined : <SwapFeeControl actions={actions} />}

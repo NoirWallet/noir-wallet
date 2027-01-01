@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { FOREGROUND_ZCASH_PROBE_PORT } from '@/config/extension'
+import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 
 export function useHomeZcashTipProbe(scopeKey: string | null) {
   useEffect(() => {
@@ -24,7 +25,7 @@ export function useHomeZcashTipProbe(scopeKey: string | null) {
 
     const onVisibilityChange = () => {
       if (!active) return
-      const visible = document.visibilityState === 'visible'
+      const visible = isWalletPageActive()
       if (visible === wasVisible) return
       wasVisible = visible
       if (!visible) {
@@ -40,11 +41,11 @@ export function useHomeZcashTipProbe(scopeKey: string | null) {
       port.onDisconnect.addListener(onDisconnect)
     }
 
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    const unsubscribe = watchWalletActivity(onVisibilityChange)
     queueMicrotask(onVisibilityChange)
     return () => {
       active = false
-      document.removeEventListener('visibilitychange', onVisibilityChange)
+      unsubscribe()
       disconnect()
     }
   }, [scopeKey])

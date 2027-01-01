@@ -162,8 +162,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
         payAtMost={send.payAtMost}
         routeCost={send.formRouteCost}
         appFee={send.formAppFee}
-        providerName={send.activeQuote?.router}
-        routerName={send.activeQuote?.routerName}
+        provider={send.activeQuote ?? undefined}
         recipient={send.state.recipientAddress}
         recipientError={send.recipientError}
         spendableBalance={send.state.spendableBalance}

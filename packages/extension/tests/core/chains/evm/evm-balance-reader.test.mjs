@@ -243,6 +243,33 @@ test.describe('EVM portfolio source reader', () => {
     })
   }
 
+  test('does not fan out individual reads when a balance batch times out', async () => {
+    let individualReads = 0
+    const read = async () => {
+      individualReads += 1
+      return '1'
+    }
+    const source = await readEvmPortfolioSource({
+      chainId,
+      chainAccount: account,
+      assets,
+      privateAddress,
+      rpc: rpc({
+        callContract: async () => {
+          throw new EvmRpcError('timeout', 'timed out')
+        },
+        getNativeBalance: read,
+        getErc20Balance: read
+      })
+    })
+    expect(individualReads).toBe(0)
+    expect(source).toMatchObject({
+      status: 'error',
+      errorCode: 'network-unavailable',
+      balances: []
+    })
+  })
+
   test('reads individual balances when the configured RPC rejects Multicall', async () => {
     const source = await readEvmPortfolioSource({
       chainId,
@@ -250,7 +277,7 @@ test.describe('EVM portfolio source reader', () => {
       assets,
       rpc: rpc({
         callContract: async () => {
-          throw new EvmRpcError('network-unavailable', 'unavailable')
+          throw new EvmRpcError('rpc-error', 'unsupported contract')
         }
       })
     })

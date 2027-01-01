@@ -384,7 +384,7 @@ export class RheaSwapSessionCoordinator {
       if (!record.build || record.submission) throw new Error('Omni Trade requires account review')
       const build = this.readBuild(record)
       return toRheaSwapReviewView(
-        toRheaSwapQuoteView(record, quote),
+        toRheaSwapQuoteView(record, quote, build),
         record.request.confidentiality,
         build
       )
@@ -414,7 +414,7 @@ export class RheaSwapSessionCoordinator {
     })
     await this.sessions.put(updated)
     return toRheaSwapReviewView(
-      toRheaSwapQuoteView(updated, quote),
+      toRheaSwapQuoteView(updated, quote, build),
       updated.request.confidentiality,
       build
     )

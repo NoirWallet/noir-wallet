@@ -62,7 +62,7 @@ export function PortfolioTabs({
     : undefined
 
   const onTabChange = (value: string) => {
-    if (value !== 'assets' && value !== 'dapp' && value !== 'providers' && value !== 'activity')
+    if (value !== 'assets' && value !== 'explore' && value !== 'providers' && value !== 'activity')
       return
     if (value !== 'activity') route.setFocusTransactionId(null)
     const path = homeTabPath(location.search, value)
@@ -86,10 +86,11 @@ export function PortfolioTabs({
       <div className="home-portfolio-tabs sticky top-0 z-10 flex h-10 shrink-0 items-center gap-3 bg-background px-[17px]">
         <PageTabsList className="h-full flex-1 gap-9">
           <PageTabsTrigger value="assets">{t('portfolio.tokens')}</PageTabsTrigger>
-          <PageTabsTrigger value={isShieldView ? 'providers' : 'dapp'}>
-            {t(isShieldView ? 'portfolio.providers' : 'dapp.list')}
-          </PageTabsTrigger>
+          {isShieldView && (
+            <PageTabsTrigger value="providers">{t('portfolio.providers')}</PageTabsTrigger>
+          )}
           <PageTabsTrigger value="activity">{t('portfolio.activity')}</PageTabsTrigger>
+          {!isShieldView && <PageTabsTrigger value="explore">{t('dapp.explore')}</PageTabsTrigger>}
         </PageTabsList>
         {sync && <ZcashSyncProgress className="shrink-0" {...sync} />}
       </div>
@@ -108,7 +109,7 @@ export function PortfolioTabs({
             )}
           </TabsContent>
         ) : (
-          <TabsContent value="dapp" className="mt-0">
+          <TabsContent value="explore" className="mt-0">
             <HomeDAppList account={scope.effectiveAccount} connections={connectedDApps} />
           </TabsContent>
         )}

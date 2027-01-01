@@ -53,7 +53,6 @@ export function toRheaSwapReviewView(
     ...quote,
     estimatedOut: build.estimatedOut,
     minAmountOut: build.minAmountOut,
-    router: build.router,
     executionId: build.executionId,
     ...(confidentiality === 'basic' &&
     typeof timeEstimateSeconds === 'number' &&

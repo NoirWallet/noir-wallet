@@ -1687,6 +1687,7 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
   )
   assert.equal(prepared.family, 'zcash')
   assert.equal(prepared.quoteBinding.provider, 'near-intents')
+  assert.equal(prepared.quoteBinding.userAction, 'gas-station-deposit')
   assert.equal(prepared.quoteBinding.quoteHandle, undefined)
   assert.equal(prepared.quoteBinding.depositAddress, quote.quoteSuccessResult.quote.depositAddress)
   assert.equal(prepared.quoteBinding.refundTo, transparent)

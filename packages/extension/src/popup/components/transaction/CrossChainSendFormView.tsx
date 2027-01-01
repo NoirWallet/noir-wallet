@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { formatChainName, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
@@ -54,8 +55,7 @@ interface CrossChainSendFormViewProps {
   readonly maxDisabledReason?: string
   readonly canGetQuote: boolean
   readonly actionLoading: boolean
-  readonly providerName?: string
-  readonly routerName?: string
+  readonly provider?: RheaSwapProviderView
   readonly onAmountChange: (value: string) => void
   readonly onMaxClick?: () => void
   readonly onRecipientChange: (value: string) => void
@@ -105,8 +105,7 @@ export function CrossChainSendFormView({
   maxDisabledReason,
   canGetQuote,
   actionLoading,
-  providerName,
-  routerName,
+  provider,
   onAmountChange,
   onMaxClick,
   onRecipientChange,
@@ -221,13 +220,7 @@ export function CrossChainSendFormView({
           />
         ) : null}
         <SendRouteInfoCard
-          provider={
-            !isQuoting && providerName ? (
-              <RouteProviderLabel router={providerName} routerName={routerName} />
-            ) : (
-              '—'
-            )
-          }
+          provider={!isQuoting && provider ? <RouteProviderLabel provider={provider} /> : '—'}
           fee={
             !isQuoting && tokenIn && appFee?.bps ? (
               <QuoteFeeAmount

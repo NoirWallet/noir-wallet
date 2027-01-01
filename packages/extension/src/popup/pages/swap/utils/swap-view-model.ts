@@ -93,18 +93,9 @@ export function presentSwapReviewAmounts(state: SwapPageState) {
   }
 }
 
-export function presentSwapProvider(state: SwapPageState): {
-  readonly providerName: string | undefined
-  readonly showProviderCard: boolean
-} {
-  if (state.domain === 'shield') {
-    return {
-      providerName: state.amountOut ? 'near-confidential' : undefined,
-      showProviderCard: Boolean(state.amountOut)
-    }
-  }
-  return {
-    providerName: state.quote?.router,
-    showProviderCard: true
-  }
+export const NEAR_CONFIDENTIAL_PROVIDER = { router: 'near-confidential' } as const
+
+export function presentSwapProvider(state: SwapPageState) {
+  if (state.domain === 'shield') return state.amountOut ? NEAR_CONFIDENTIAL_PROVIDER : undefined
+  return state.quote ?? undefined
 }

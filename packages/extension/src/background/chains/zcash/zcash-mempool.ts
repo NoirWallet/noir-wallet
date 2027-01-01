@@ -83,7 +83,11 @@ export function acceptMempoolHits(
   if (rows.length) return addMempoolReceives(target.epoch, rows, isActive)
 }
 
-export function registerZcashMempool(networkReady: Promise<unknown>, blocked: () => boolean) {
+export function registerZcashMempool(
+  networkReady: Promise<unknown>,
+  blocked: () => boolean,
+  hasActivePage: () => boolean
+) {
   let refreshing: Promise<void> | undefined
   let active: ReturnType<typeof selectTarget> = null
   const enabled = () => WALLET_CONFIG.SYNC.MEMPOOL_RECEIVES && !blocked()
@@ -122,6 +126,7 @@ export function registerZcashMempool(networkReady: Promise<unknown>, blocked: ()
 
   function reconcile() {
     if (!enabled()) return stop()
+    if (!hasActivePage()) return configure(null)
     if (refreshing) return refreshing
     const task: Promise<void> = Promise.all([
       networkReady,

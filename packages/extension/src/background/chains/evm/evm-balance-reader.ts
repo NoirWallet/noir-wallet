@@ -10,7 +10,7 @@ export function createBackgroundEvmBalanceReader(
 ) {
   return readAdapters.evm.balance({
     networks,
-    createRpc: config => createConfiguredEvmRpcClient(network, config),
+    createRpc: config => createConfiguredEvmRpcClient(network, config, 'portfolio'),
     identityReaders: accountIdentityReaders
   })
 }

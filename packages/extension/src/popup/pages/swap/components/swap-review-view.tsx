@@ -22,6 +22,7 @@ import { insufficientBalanceLabel, localizedQuoteAction } from '@/popup/componen
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { RouteProviderLabel } from '@/popup/components/transaction/RouteProviderLabel'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { ReviewDownTriangle } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
@@ -91,8 +92,7 @@ interface SwapReviewViewProps {
   onRefreshQuote: () => void
   quoteExpired?: boolean
   quoteRefreshing?: boolean
-  provider?: string
-  routerName?: string
+  provider?: RheaSwapProviderView
   sendMethod?: string
   sourceAccount?: SwapReviewAccount
   destinationAccount?: SwapReviewAccount
@@ -173,7 +173,6 @@ export function SwapReviewView({
   quoteExpired,
   quoteRefreshing,
   provider,
-  routerName,
   sendMethod,
   sourceAccount,
   destinationAccount,
@@ -428,7 +427,7 @@ export function SwapReviewView({
           )}
           {provider && (
             <DetailItem label={t('send.provider')}>
-              <RouteProviderLabel router={provider} routerName={routerName} />
+              <RouteProviderLabel provider={provider} compact />
             </DetailItem>
           )}
           <div className="flex items-center justify-between gap-3 py-2">

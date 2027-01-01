@@ -116,6 +116,7 @@ async function requestPeriodicBalanceSync(
   const now = Date.now()
   const minGap = await getPeriodicSyncGap({
     isWalletLocked: !hasUnlockSession,
+    hasActivePage: !!homeSignal || backgroundServices.balanceStore.hasVisibleConsumer(),
     hasPersistedSnapshot: snapshot,
     job,
     currentHeight: scannedHeight(),
@@ -223,7 +224,7 @@ export function registerLifecycleListeners(): void {
   })
 
   chrome.runtime.onConnect.addListener(port => {
-    if (backgroundServices.balanceStore.attach(port)) return
+    if (backgroundServices.balanceStore.attach(port, mempool.reconcile)) return
     if (port.name !== ASSET_PRICE_PORT) return
     if (
       !port.sender ||

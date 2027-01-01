@@ -190,7 +190,7 @@ export class BalanceStore {
     return this.coordinator?.isActiveAccount(scope) ?? Promise.resolve(false)
   }
 
-  attach(port: chrome.runtime.Port): boolean {
+  attach(port: chrome.runtime.Port, onVisibilityChange: () => void): boolean {
     if (port.name !== BALANCE_PORT) return false
     if (
       !port.sender ||
@@ -201,9 +201,9 @@ export class BalanceStore {
     }
     this.ports.set(port, { visible: false, confidential: null })
     port.onDisconnect.addListener(() => {
-      const wasVisible = this.ports.get(port)
+      const wasVisible = this.ports.get(port)?.visible
       this.ports.delete(port)
-      if (wasVisible?.visible) this.onVisibilityChanged()
+      if (wasVisible) this.onVisibilityChanged(wasVisible, onVisibilityChange)
     })
     port.onMessage.addListener((message: unknown) => {
       const demand = parseBalanceDemand(message)
@@ -226,7 +226,7 @@ export class BalanceStore {
         )
       )
         this.refreshVisible(false)
-      this.onVisibilityChanged()
+      this.onVisibilityChanged(wasVisible, onVisibilityChange)
     })
     return true
   }
@@ -260,12 +260,14 @@ export class BalanceStore {
     return true
   }
 
-  private hasVisibleConsumer(): boolean {
+  hasVisibleConsumer(): boolean {
     return [...this.ports.values()].some(demand => demand.visible)
   }
 
-  private onVisibilityChanged(): void {
-    if (!this.hasVisibleConsumer()) {
+  private onVisibilityChanged(wasVisible: boolean, onVisibilityChange: () => void): void {
+    const visible = this.hasVisibleConsumer()
+    if (visible !== wasVisible) onVisibilityChange()
+    if (!visible) {
       this.clearWake()
       this.portfolioRecovery.reset()
     }

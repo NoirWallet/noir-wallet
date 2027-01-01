@@ -37,7 +37,7 @@ import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { resolveSavedWalletSwapToken } from '@/services/swap/swap-token-selector-catalog'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
-import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
+import { useQuoteOutput, useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
 import { reviewedZcashDepositAmount } from '@/services/swap/quote-payment'
@@ -710,6 +710,36 @@ export function usePublicIncognitoSwap(
     currentNetwork
   )
   const { picker } = swapFeeControls(walletOwnedSource?.family)
+  const updateQuote = useQuoteOutput(swap, patch)
+  const expireFeeQuote = (retry: boolean) => {
+    const current = getState()
+    if (
+      !quote ||
+      current.quote?.quoteHandle !== quote.quoteHandle ||
+      current.quoteKey !== liveQuoteRequest?.key ||
+      current.viewStep !== 'input' ||
+      current.preparing ||
+      current.recoveringApproval ||
+      current.sending
+    )
+      return
+    const refresh = retry && !document.hidden
+    sequence.current += 1
+    void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+    reviewRefreshTarget.current = null
+    prepareRequoteKey.current = null
+    updateQuote({
+      quote: null,
+      quoteKey: null,
+      review: null,
+      amountOut: '',
+      depositAddress: '',
+      quoteError: refresh ? null : t('swap.quoteExpired'),
+      quoteReason: refresh ? undefined : 'expired',
+      quoteRetryable: !refresh
+    })
+    if (refresh) setRefreshTick(value => value + 1)
+  }
   // Only a Zcash source prepares its review on the form: the deposit address feeds the ZEC fee
   // that Max and the balance check must reserve. Every other source estimates fees on review.
   const formFee = useSwapFormNetworkFee({
@@ -737,6 +767,10 @@ export function usePublicIncognitoSwap(
     customFee: gasCustomFee,
     stationPaysGas: false,
     capabilities: sourceCapabilities,
+    onQuoteExpired:
+      !swap.isQuoting && !sending && !inputQuote.routesOpen && !omni.dialog
+        ? expireFeeQuote
+        : undefined,
     setDepositAddress
   })
 
@@ -1171,8 +1205,6 @@ export function usePublicIncognitoSwap(
       quoting: swap.isQuoting,
       quoteError: issue.message,
       quoteReason: issue.reason,
-      providerName: quote?.router,
-      routerName: quote?.routerName,
       ...compareSwapRoutes(quote),
       maxDisabled: !sourceMatches || !destinationMatches || maximum.selectableAmount === null,
       maxDisabledReason:
@@ -1190,6 +1222,7 @@ export function usePublicIncognitoSwap(
         Boolean(storeState.reverseError) ||
         canRetryWithLowFee ||
         formFee.reason === 'fee-unavailable' ||
+        formFee.reason === 'expired' ||
         formFee.reason === 'unavailable' ||
         (Boolean(swap.quoteError) && storeState.quoteRetryable),
       pickerKind: 'catalog',
@@ -1321,7 +1354,9 @@ export function usePublicIncognitoSwap(
       if (getState().quoteReason === 'provider-unavailable') {
         inputQuote.selectedProvider.current = null
       }
-      if (getState().quoteReason === 'approval-simulation') prepareRequoteKey.current = null
+      const reason = getState().quoteReason
+      if (reason === 'approval-simulation' || reason === 'swap-simulation')
+        prepareRequoteKey.current = null
       if (getState().viewStep === 'review' || prepareRequoteKey.current === liveQuoteRequest?.key) {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)

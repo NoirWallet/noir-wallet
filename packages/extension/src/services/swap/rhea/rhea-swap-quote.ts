@@ -5,7 +5,7 @@ import { RheaSwapHttpError } from '@/services/clients/crosschain-dex/error'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   isRheaQuoteFundingScopeValid,
-  readRheaSwapRouterName,
+  toRheaSwapProviderView,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope,
   type RheaSwapQuoteView
@@ -16,6 +16,7 @@ import {
   resolveMcaWallet,
   type Quote,
   type QuoteRequest,
+  type SwapBuild,
   type SwapQuoteDataRaw
 } from '@/services/clients/crosschain-dex/protocol'
 import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
@@ -150,7 +151,8 @@ export function assertRheaSwapQuoteFresh(
 
 export function toRheaSwapQuoteView(
   record: QuoteSnapshot & { readonly quoteHandle: string },
-  quote: Quote
+  quote: Quote,
+  build?: SwapBuild
 ): RheaSwapQuoteView {
   if (!record.request.recipient) throw new Error('RHEA Swap quote is missing its recipient')
   const bps = quote.route.raw?.appFeeBps
@@ -163,14 +165,12 @@ export function toRheaSwapQuoteView(
     ...(typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10_000
       ? { appFeeBps: bps }
       : {}),
-    router: quote.route.router,
-    routerName: readRheaSwapRouterName(quote.route.raw?.routerName),
+    ...toRheaSwapProviderView(quote.route, build),
     alternatives: Object.freeze(
       selectableAlternatives(quote).map((route, index) =>
         Object.freeze({
           index: index + 1,
-          router: route.router,
-          routerName: readRheaSwapRouterName(route.raw?.routerName),
+          ...toRheaSwapProviderView(route),
           estimatedOut: route.amountOut,
           minAmountOut: route.minAmountOut
         })

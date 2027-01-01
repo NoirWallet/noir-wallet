@@ -7,6 +7,7 @@ import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
@@ -44,10 +45,43 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 
-export function SwapProviderCard({
+function ProviderSummary({
+  provider,
+  isBestPrice,
+  amount,
+  symbol,
+  inList = false
+}: {
+  readonly provider: RheaSwapProviderView
+  readonly isBestPrice: boolean
+  readonly amount: string
+  readonly symbol: string
+  readonly inList?: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <span
+      className={cn(
+        'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium',
+        inList && 'text-sm'
+      )}
+    >
+      <RouteProviderLabel provider={provider} size={inList ? 28 : 24} />
+      {isBestPrice && (
+        <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
+          {t('swap.bestPrice')}
+        </span>
+      )}
+      <span className="ml-auto min-w-0 break-all text-right" title={`${amount} ${symbol}`}>
+        {formatTokenQuantity(amount)} {symbol}
+      </span>
+    </span>
+  )
+}
+
+function SwapProviderCard({
   slippage,
-  providerName,
-  routerName,
+  provider,
   outputAmount,
   outputSymbol,
   isBestPrice = false,
@@ -55,8 +89,7 @@ export function SwapProviderCard({
   details
 }: {
   readonly slippage: number
-  readonly providerName: string
-  readonly routerName?: string
+  readonly provider: RheaSwapProviderView
   readonly outputAmount: string
   readonly outputSymbol: string
   readonly isBestPrice?: boolean
@@ -75,25 +108,12 @@ export function SwapProviderCard({
         {action}
       </div>
       <div className="mt-1.5 rounded-md bg-white/5 px-2.5 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <RouteProviderLabel
-            router={providerName}
-            routerName={routerName}
-            size={24}
-            className="font-medium"
-          />
-          {isBestPrice && (
-            <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-              {t('swap.bestPrice')}
-            </span>
-          )}
-          <span
-            className="ml-auto min-w-0 truncate text-right font-medium"
-            title={`${outputAmount} ${formatSymbol(outputSymbol)}`}
-          >
-            {formatTokenQuantity(outputAmount)} {formatSymbol(outputSymbol)}
-          </span>
-        </div>
+        <ProviderSummary
+          provider={provider}
+          isBestPrice={isBestPrice}
+          amount={outputAmount}
+          symbol={outputSymbol}
+        />
         {details}
       </div>
     </div>
@@ -132,8 +152,7 @@ interface SwapInputViewProps {
   fromFiat: string
   toFiat: string
   rate: string
-  providerName?: string
-  routerName?: string
+  provider?: RheaSwapProviderView
   providerAlternatives?: readonly SwapRouteOption[]
   showProviderCard?: boolean
   providerIsBestPrice?: boolean
@@ -615,8 +634,7 @@ export function SwapInputView({
   fromFiat,
   toFiat,
   rate,
-  providerName,
-  routerName,
+  provider,
   providerAlternatives = [],
   showProviderCard = false,
   providerIsBestPrice = false,
@@ -807,11 +825,10 @@ export function SwapInputView({
           />
         </div>
 
-        {showProviderCard && providerName && tokenOut && (
+        {showProviderCard && provider && tokenOut && (
           <SwapProviderCard
             slippage={slippage}
-            providerName={providerName}
-            routerName={routerName}
+            provider={provider}
             outputAmount={estimatedOut}
             outputSymbol={outputSymbol(tokenOut)}
             isBestPrice={providerIsBestPrice}
@@ -889,10 +906,10 @@ export function SwapInputView({
 
         {hasQuoteDetails && !showProviderCard && (
           <div className="mt-3 space-y-2 rounded-lg border border-white/15 px-2.5 py-2.5 text-xs font-medium leading-4">
-            {providerName && !showProviderCard && (
+            {provider && !showProviderCard && (
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="text-muted">{t('send.provider')}</span>
-                <RouteProviderLabel router={providerName} routerName={routerName} />
+                <RouteProviderLabel provider={provider} />
               </div>
             )}
             <div className="flex min-w-0 items-center justify-between gap-2">
@@ -1071,27 +1088,15 @@ export function SwapInputView({
             <Icon icon="lucide:refresh-cw" width={17} />
           </button>
           <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-5">
-            {providerName && (
+            {provider && (
               <div className="min-h-[98px] rounded-lg border border-primary bg-white/5 px-3 py-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <RouteProviderLabel
-                    router={providerName}
-                    routerName={routerName}
-                    size={28}
-                    className="text-sm font-medium"
-                  />
-                  {providerIsBestPrice && (
-                    <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-                      {t('swap.bestPrice')}
-                    </span>
-                  )}
-                  <span
-                    className="ml-auto min-w-0 truncate text-right text-sm font-medium"
-                    title={`${estimatedOut} ${outputSymbol(tokenOut)}`}
-                  >
-                    {formatTokenQuantity(estimatedOut)} {outputSymbol(tokenOut)}
-                  </span>
-                </div>
+                <ProviderSummary
+                  inList
+                  provider={provider}
+                  isBestPrice={providerIsBestPrice}
+                  amount={estimatedOut}
+                  symbol={outputSymbol(tokenOut)}
+                />
                 {quoteFee && <QuoteFeeRow>{quoteFee}</QuoteFeeRow>}
               </div>
             )}
@@ -1105,27 +1110,17 @@ export function SwapInputView({
                 }}
                 className="wallet-interactive min-h-[98px] w-full rounded-lg border border-white/10 bg-white/5 px-3 py-3 text-left hover:border-white/30"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <RouteProviderLabel
-                    router={route.router}
-                    routerName={route.routerName}
-                    size={28}
-                    className="text-sm font-medium"
-                  />
-                  {route.isBestPrice && (
-                    <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-                      {t('swap.bestPrice')}
-                    </span>
-                  )}
-                  <span className="ml-auto min-w-0 truncate text-right text-sm font-medium">
-                    {tokenOut
-                      ? formatTokenQuantity(
-                          formatBaseUnitDecimalAmount(route.estimatedOut, tokenOut.decimals)
-                        )
-                      : '—'}{' '}
-                    {outputSymbol(tokenOut)}
-                  </span>
-                </span>
+                <ProviderSummary
+                  inList
+                  provider={route}
+                  isBestPrice={route.isBestPrice}
+                  amount={
+                    tokenOut
+                      ? formatBaseUnitDecimalAmount(route.estimatedOut, tokenOut.decimals)
+                      : '—'
+                  }
+                  symbol={outputSymbol(tokenOut)}
+                />
               </button>
             ))}
           </div>

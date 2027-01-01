@@ -16,6 +16,7 @@ import {
 } from '../../transactions/tx-monitor-policy'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '@/config/fee'
 import { finalizeTxCatchUp, parseAccountKey } from '../../transactions/tx-sync'
+import { syncScheduler } from '../../sync/sync-scheduler'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import { isWalletSettlementComplete, needsReceiveBalanceRefresh } from '@/lib/wallet-settlement'
 import { loadTransactions } from '@/lib/indexed-db'
@@ -48,6 +49,7 @@ export interface PendingZcashTx extends AccountScope {
   type?: TransactionType
   startTime: number
   expiryHeight?: number
+  fromType?: TransactionDetail['fromType']
   settlementPending?: boolean
   requiredScanHeight?: number
   notificationPending?: boolean
@@ -153,19 +155,26 @@ export class ZcashTxMonitor {
       const balance = useAccountDataStore.getState().getBalance(network, walletId, currentAccountId)
       if (Number(balance?.bonsaiAccount?.pendingZats) > 0) return true
     }
+    const olderMonitors = new Map<string, Set<string>>()
     for (const tx of this.pendingTxs.values()) {
       if (
-        tx.walletId === walletId &&
-        accountIds.has(tx.accountId) &&
-        this.isCurrentNetworkTransaction(tx) &&
-        !tx.notificationPending
+        tx.walletId !== walletId ||
+        !accountIds.has(tx.accountId) ||
+        !this.isCurrentNetworkTransaction(tx) ||
+        tx.notificationPending
       )
-        return true
+        continue
+      if (now - tx.startTime < TIMEOUT_MS) return true
+      const ids = olderMonitors.get(tx.accountKey) ?? new Set<string>()
+      ids.add(tx.transactionId)
+      olderMonitors.set(tx.accountKey, ids)
     }
     for (const accountId of accountIds) {
       const accountKey = buildAccountKey(network, walletId, accountId)
-      if (!this.receiveTargets.has(accountKey)) {
+      const monitoredIds = olderMonitors.get(accountKey)
+      if (monitoredIds || !this.receiveTargets.has(accountKey)) {
         const history = await loadTransactions(accountKey)
+        if (monitoredIds && history.some(tx => monitoredIds.has(tx.id))) return true
         if (!this.receiveTargets.has(accountKey))
           this.observeReceives({ accountKey, walletId, accountId }, history)
       }
@@ -462,7 +471,9 @@ export class ZcashTxMonitor {
           isRecoverableZcashFailure(record) &&
           (tx.type == null || record.type === tx.type) &&
           (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
-        if (recoverable) {
+        const retryingExpiry =
+          tx.notificationPending && record.failureReason === 'expired' && tx.type === 'send'
+        if (recoverable && !retryingExpiry) {
           const lookup = await getStatus(rpc, tx.txHash)
           if (lookup.status === 'confirmed') {
             if (lookup.confirmations >= ZCASH_CONFIRMATIONS) {
@@ -527,6 +538,9 @@ export class ZcashTxMonitor {
         confirmedInDb
       })
 
+      if (action === 'expire' && record.type === 'send') {
+        tx = { ...tx, type: record.type, fromType: record.fromType, expiryHeight }
+      }
       await this.applyMonitorAction(tx, action, lookup, rpc)
     } catch (error) {
       logger.error(`${TAG} Transaction status check failed`, undefined, undefined, error)
@@ -747,13 +761,23 @@ export class ZcashTxMonitor {
         await this.removePersistedTask(tx)
         return
       }
-      if (status === 'failed' && tx.type === 'send' && !alreadyTerminal) {
-        void finalizeTxCatchUp(tx.accountKey).catch(() => {})
-      }
       if (shouldNotify && !tx.notificationPending) {
         tx.notificationPending = true
         this.pendingTxs.set(tx.txHash, tx)
         await this.saveToStorage()
+      }
+      if (
+        reason === 'expired' &&
+        tx.type === 'send' &&
+        tx.notificationPending &&
+        tx.expiryHeight != null
+      ) {
+        const height = tx.expiryHeight + EXPIRY_BUFFER_BLOCKS
+        const refreshed =
+          tx.fromType === 'bonsai'
+            ? await syncScheduler.settleExpiredBonsaiSend(tx.walletId, tx.accountId, height)
+            : await finalizeTxCatchUp(tx.accountKey, height)
+        if (!refreshed) return
       }
       let canNotify = false
       if (shouldNotify) {

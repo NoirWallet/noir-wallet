@@ -1,4 +1,4 @@
-const IDLE_MS = 5 * 60_000
+const IDLE_MS = 60_000
 const INPUT_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click']
 const listeners = new Set<() => void>()
 let idleTimer: ReturnType<typeof setTimeout> | undefined

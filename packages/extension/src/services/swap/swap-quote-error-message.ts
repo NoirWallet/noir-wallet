@@ -89,7 +89,7 @@ export function getSwapQuoteRetryLabel(
   reason: SwapQuoteReason | null | undefined,
   t: Translator
 ): string | undefined {
-  if (reason === 'expired') return t('swap.newQuote')
+  if (reason === 'expired' || reason === 'swap-simulation') return t('swap.newQuote')
   if (reason === 'provider-unavailable') return t('swap.findProviders')
   return undefined
 }

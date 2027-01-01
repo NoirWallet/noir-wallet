@@ -112,8 +112,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   balanceLoading: boolean
   isZecSource: boolean
   isZecDestination: boolean
-  providerName: string | undefined
-  routerName: string | undefined
   providerAlternatives: readonly SwapRouteOption[]
   maxDisabled: boolean
   sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
@@ -203,8 +201,6 @@ const initialState: SwapPageState = {
   balanceLoading: false,
   isZecSource: false,
   isZecDestination: false,
-  providerName: undefined,
-  routerName: undefined,
   providerAlternatives: [],
   maxDisabled: false,
   sourceNetworkFee: null,

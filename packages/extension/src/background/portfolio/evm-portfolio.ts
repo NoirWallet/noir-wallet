@@ -30,6 +30,6 @@ export function createBackgroundEvmPortfolioCoordinator(
     chainId: network.chainId,
     chains,
     assets,
-    rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+    rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network, 'portfolio')
   })
 }

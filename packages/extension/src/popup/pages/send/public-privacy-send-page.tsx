@@ -61,7 +61,7 @@ export function PublicPrivacySendPage() {
       approvalDetails={send.approvalDetails}
       quoteError={send.inputQuoteError}
       canGetQuote={send.canGetQuote}
-      providerName={quote?.router}
+      provider={quote ?? undefined}
       inputSourceBadge={send.inputSourceBadge}
       quoteFee={
         tokenIn && send.formAppFee ? (

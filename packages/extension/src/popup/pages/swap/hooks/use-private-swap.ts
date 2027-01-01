@@ -829,7 +829,6 @@ export function usePrivateSwap(
       destinationLoading: swap.isZecSource
         ? awaitingDestination
         : swap.destinationTokensLoading && swap.destinationTokens.length === 0,
-      providerName: nativeQuoteState.ready ? 'near-confidential' : undefined,
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? nativeDestinationRows : confidentialSourceRows,
       shieldPickerSelectedKey: picker === 'out' ? swap.tokenOut?.assetId : selectedZecSource?.key,
@@ -947,7 +946,6 @@ export function usePrivateSwap(
       catalogError: false,
       tokensLoading: catalogLoading && !fromToken,
       destinationLoading: catalogLoading && !toToken,
-      providerName: previewOutput ? 'near-confidential' : undefined,
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? confidentialDestinationRows : confidentialSourceRows,
       shieldPickerSelectedKey:

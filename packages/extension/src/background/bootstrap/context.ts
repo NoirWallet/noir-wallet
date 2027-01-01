@@ -7,6 +7,7 @@ import { credentialSession } from '../wallet/credential-session'
 import { registerZcashMempool } from '../chains/zcash/zcash-mempool'
 import { InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
+import { backgroundServices } from './services'
 
 export const walletStorageRepository = new IndexedDbStorageV2Repository()
 export const confidentialFundingStore = new ChromeConfidentialFundingStore()
@@ -20,7 +21,8 @@ export const evmSigningConformanceClient = __MULTICHAIN_CONFORMANCE_RPC_ENABLED_
   : null
 export const mempool = registerZcashMempool(
   runtimeNetworkReady,
-  () => backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+  () => backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
+  () => backgroundServices.balanceStore.hasVisibleConsumer()
 )
 export const BALANCE_SYNC_ALARM = 'wallet-balance-sync'
 export const BALANCE_SYNC_SCHEDULE_STATE_KEY = 'wallet-balance-sync-schedule'

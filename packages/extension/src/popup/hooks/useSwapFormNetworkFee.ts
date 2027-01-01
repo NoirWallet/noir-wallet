@@ -37,11 +37,13 @@ const waitingState = { ...idleState, loading: true, ready: false, required: true
 export function useSwapFormNetworkFee(
   input: SwapFeeInput & {
     readonly setDepositAddress: (address: string) => void
+    readonly onQuoteExpired?: (retry: boolean) => void
   }
 ): SwapFormNetworkFeeState {
   const { t } = useTranslation()
   const [state, setState] = useState<SwapFormNetworkFeeState & { feeKey?: string }>(idleState)
   const sequence = useRef(0)
+  const retriedRequest = useRef<string | null>(null)
   const prepared = useRef<SwapFeeResult | null>(null)
   const preparedKey = useRef<string | null>(null)
   const reviewCache = useRef<{ quoteKey: string; review: RheaSwapReviewView } | null>(null)
@@ -51,6 +53,7 @@ export function useSwapFormNetworkFee(
 
   useEffect(() => {
     const current = latest.current
+    if (retriedRequest.current !== current.liveQuoteKey) retriedRequest.current = null
     if (!current.purpose) return
     const quote = current.quote
     const { swapType, requestedAmount } = current
@@ -107,6 +110,7 @@ export function useSwapFormNetworkFee(
         discard()
         prepared.current = result
         preparedKey.current = feeKey
+        if (result.ready) retriedRequest.current = null
         reviewCache.current = { quoteKey, review }
         if (result.depositAddress) latest.current.setDepositAddress(result.depositAddress)
         setState({ ...result, feeKey, review, loading: false })
@@ -125,6 +129,16 @@ export function useSwapFormNetworkFee(
           current.purpose === 'wallet-swap' ? t : undefined
         )
         if (!issue) return
+        if (issue.reason === 'expired' && latest.current.quote?.quoteHandle !== quote.quoteHandle)
+          return
+        if (issue.reason === 'expired' && latest.current.onQuoteExpired) {
+          const retry = retriedRequest.current !== quoteKey
+          retriedRequest.current = quoteKey
+          reviewCache.current = null
+          setState(idleState)
+          latest.current.onQuoteExpired(retry)
+          return
+        }
         setState({
           ...idleState,
           feeKey,

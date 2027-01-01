@@ -3,6 +3,7 @@ import type { SyncJob } from '@/core/zcash/sync-job'
 
 export interface PeriodicSyncActivityState {
   isWalletLocked: boolean
+  hasActivePage: boolean
   hasPersistedSnapshot: boolean
   currentHeight: number
   job: Pick<SyncJob, 'status' | 'updatedAt' | 'targetHeight'> | null
@@ -31,7 +32,10 @@ export async function getPeriodicSyncGap(state: PeriodicSyncActivityState): Prom
   if (await state.hasActiveTransactions().catch(() => false)) return 1
 
   const { SYNC } = WALLET_CONFIG
-  const gap = isWalletLocked ? SYNC.LOCKED_MIN_GAP_BLOCKS : SYNC.BACKGROUND_MIN_GAP_BLOCKS
+  const gap =
+    !isWalletLocked && state.hasActivePage
+      ? SYNC.BACKGROUND_MIN_GAP_BLOCKS
+      : SYNC.INACTIVE_MIN_GAP_BLOCKS
   let observedAt = 0
   let height = currentHeight
   if (job?.status === 'completed') {
