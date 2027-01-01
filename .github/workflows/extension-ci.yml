@@ -19,6 +19,7 @@ on:
       - 'scripts/extension-preview-plan.mjs'
       - 'scripts/check-extension-boundaries.mjs'
       - 'scripts/lib/extension-boundaries.mjs'
+      - 'knip.json'
       - 'tests/architecture/**'
       - 'scripts/lib/extension-preview.mjs'
       - 'scripts/wasm-package.mjs'
@@ -105,6 +106,7 @@ jobs:
           pnpm lint:eslint packages/extension/src
           node --test tests/architecture/*.test.mjs
           pnpm lint:architecture
+          pnpm knip --workspace @noir-wallet/extension --production --include files,exports
   core:
     name: Core tests ${{ matrix.shard }}
     needs: plan
