@@ -58,6 +58,10 @@ interface LiveFeePickerProps {
   readonly fixedGasLimit?: boolean
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
   readonly presentation?: 'picker' | 'display'
+  /** Rendered above the speed options inside the fee dialog; hides in custom-gas mode. */
+  readonly header?: ReactNode
+  /** Names the fee payer next to the tier label in the row trigger. */
+  readonly labelSuffix?: ReactNode
 }
 
 interface ZcashFeePickerProps {
@@ -113,15 +117,31 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
     feeModel = 'eip1559',
     fixedGasLimit = false,
     loadTierPreviews,
-    presentation = 'picker'
+    presentation = 'picker',
+    header,
+    labelSuffix
   } = props
   const value = props.displayValue ?? <AmountDisplay value={amount} symbol={symbol} profile="fee" />
   const label = t(selection && selection.kind !== 'tier' ? 'send.customToken' : feeTierKeys[tier])
   if (presentation === 'display') {
-    return <FeePickerSummary value={value} label={label} layout={layout} disabled={disabled} />
+    return (
+      <FeePickerSummary
+        value={value}
+        label={label}
+        labelSuffix={labelSuffix}
+        layout={layout}
+        disabled={disabled}
+      />
+    )
   }
   return (
-    <FeePickerDialog value={value} label={label} layout={layout} disabled={disabled}>
+    <FeePickerDialog
+      value={value}
+      label={label}
+      labelSuffix={labelSuffix}
+      layout={layout}
+      disabled={disabled}
+    >
       {close => (
         <NetworkFeeTierEditContent
           chainFamily={chainFamily}
@@ -133,6 +153,7 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
           customDefaults={customDefaults}
           feeModel={feeModel}
           fixedGasLimit={fixedGasLimit}
+          header={header}
           onSelect={next => {
             if (onSelectionChange) return onSelectionChange(next)
             if (next.kind === 'tier') return onTierChange(next.tier)
@@ -167,11 +188,13 @@ function FeePickerChevron({ open }: { readonly open?: boolean }) {
 function FeePickerSummary({
   value,
   label,
+  labelSuffix,
   disabled,
   layout
 }: {
   readonly value: ReactNode
-  readonly label: string
+  readonly label: ReactNode
+  readonly labelSuffix?: ReactNode
   readonly disabled?: boolean
   readonly layout: 'stacked' | 'inline'
 }) {
@@ -185,6 +208,7 @@ function FeePickerSummary({
         )}
       >
         {label}
+        {labelSuffix}
         <FeePickerChevron />
       </span>
     </div>
@@ -194,12 +218,14 @@ function FeePickerSummary({
 function FeePickerDialog({
   value,
   label,
+  labelSuffix,
   disabled,
   layout,
   children
 }: {
   readonly value: ReactNode
-  readonly label: string
+  readonly label: ReactNode
+  readonly labelSuffix?: ReactNode
   readonly disabled?: boolean
   readonly layout: 'stacked' | 'inline'
   readonly children: (close: () => void) => ReactNode
@@ -218,6 +244,7 @@ function FeePickerDialog({
             aria-label={t('send.editFee')}
           >
             {label}
+            {labelSuffix}
             <FeePickerChevron open={open} />
           </button>
         </DialogTrigger>
@@ -351,6 +378,11 @@ function FeeOptionList<T extends NetworkFeeTier>({
                     <span className="text-[11px] @min-[252px]:block">
                       {formatSymbol(option.preview.symbol)}
                     </span>
+                    {option.preview.usd ? (
+                      <span className="block text-[11px] leading-4 text-muted">
+                        {option.preview.usd}
+                      </span>
+                    ) : null}
                   </>
                 ) : (
                   <span aria-label={t('send.feeUnavailable')}>&ndash;</span>
@@ -407,6 +439,7 @@ function NetworkFeeTierEditContent({
   customDefaults,
   feeModel,
   fixedGasLimit,
+  header,
   onSelect,
   close,
   startCustom = false
@@ -417,6 +450,7 @@ function NetworkFeeTierEditContent({
   readonly loadTierPreviews?: LiveFeePickerProps['loadTierPreviews']
   readonly allowCustom: boolean
   readonly details?: ReactNode
+  readonly header?: ReactNode
   readonly customDefaults?: EvmFeeDefaults | null
   readonly feeModel: NonNullable<LiveFeePickerProps['feeModel']>
   readonly fixedGasLimit: boolean
@@ -625,6 +659,7 @@ function NetworkFeeTierEditContent({
         </TransactionActionReview>
       ) : (
         <div className="space-y-3">
+          {header}
           <FeeAmountSummary
             label={t(
               liveFeePolicy[chainFamily].maximumFee ? 'send.maxNetworkFee' : 'send.networkFee'

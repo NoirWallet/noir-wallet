@@ -10,7 +10,9 @@ import {
 } from '@/infrastructure/chains/near'
 import {
   calculateNearActivationFunding,
+  calculateNearDAppGasFunding,
   calculateNearGasFunding,
+  nearDAppGasBudgetYocto,
   nearTransactionGasYocto
 } from '@/services/gas-station/requirement'
 import { rheaFeePurpose, type PrivateQuotePurpose } from '@/services/swap/rhea/rhea-swap-model'
@@ -68,6 +70,15 @@ interface NearGasStationFundingDependencies {
     readonly debit: NearTransferPrincipalDebit & { readonly maximumFeeRaw: string }
   } | null>
   readonly readConfidentialPlan: (planId: string) => Promise<ConfidentialFundingPlan>
+  /** Reads the reviewed dApp batch fee from its still-pending approval; the page never sets it. */
+  readonly readPendingDAppFunding?: (requestId: string) => Promise<{
+    readonly signerId: string
+    readonly depositsRaw: string
+    readonly storageReserveRaw: string
+    readonly maximumFeeRaw: string
+    readonly gasUnits: string
+    readonly requiredNativeRaw: string
+  } | null>
   readonly readEndpointSettings?: () => Promise<unknown>
 }
 
@@ -116,6 +127,12 @@ export function parseNearGasStationFundingAction(value: unknown): NearGasStation
       throw new Error('NEAR Gas Station funding action is invalid')
     }
     return Object.freeze({ kind: 'confidential-plan', planId: value.planId })
+  }
+  if (value.kind === 'dapp-transaction') {
+    if (typeof value.requestId !== 'string' || !SHORT_ID.test(value.requestId)) {
+      throw new Error('NEAR Gas Station funding action is invalid')
+    }
+    return Object.freeze({ kind: 'dapp-transaction', requestId: value.requestId })
   }
   throw new Error('NEAR Gas Station funding action is invalid')
 }
@@ -188,6 +205,10 @@ async function resolveActionPrincipal(
       maximumFee: pending.debit.maximumFeeRaw
     }
   }
+  if (action.kind !== 'confidential-plan') {
+    // dApp transactions resolve their numbers before this helper runs.
+    throw new Error('NEAR Gas Station funding is unavailable')
+  }
   const plan = await dependencies.readConfidentialPlan(action.planId)
   if (!plan.source.chainId.startsWith('near:')) {
     throw new Error('NEAR Gas Station plan is unavailable')
@@ -211,13 +232,36 @@ export async function readNearGasStationFunding(
   action: NearGasStationFundingAction,
   dependencies: NearGasStationFundingDependencies
 ): Promise<NearGasStationFundingResult> {
-  const { sender, nativePrincipal, spendsNative, transactionGas, maximumFee } =
-    await resolveActionPrincipal(action, dependencies)
   const settings = dependencies.readEndpointSettings
     ? await dependencies.readEndpointSettings()
     : undefined
   const network = resolveNearRuntimeNetworkConfig(dependencies.network, settings)
   const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+  if (action.kind === 'dapp-transaction') {
+    // The batch numbers come from the still-open approval the background prepared, never the page.
+    const pending = await dependencies.readPendingDAppFunding?.(action.requestId)
+    if (!pending) throw new Error('NEAR Gas Station funding is unavailable')
+    const account = await rpc.getAccount(parseNearAccountId(pending.signerId))
+    // dApp signers hold a full-access key, so the account exists; deposits are never funded.
+    if (!account || BigInt(account.amountRaw) < BigInt(pending.depositsRaw)) {
+      throw new Error('Insufficient native balance for transaction principal')
+    }
+    return Object.freeze({
+      sourceAddress: pending.signerId,
+      accountActive: true,
+      // The token tab prices the dApp's gas-unit ceiling at the wallet's Gas Station rate.
+      // The RPC-priced maximum remains authoritative for protocol prepayment checks.
+      gasAmountRaw: nearDAppGasBudgetYocto(pending.gasUnits),
+      amountRaw: calculateNearDAppGasFunding({
+        nativeBalance: account.amountRaw,
+        depositsRaw: pending.depositsRaw,
+        gasUnits: pending.gasUnits,
+        requiredNativeRaw: pending.requiredNativeRaw
+      })
+    })
+  }
+  const { sender, nativePrincipal, spendsNative, transactionGas, maximumFee } =
+    await resolveActionPrincipal(action, dependencies)
   const account = await rpc.getAccount(sender)
   // Gas Station never funds the native amount or wrap a transaction spends, only attached deposits.
   if (account && spendsNative && BigInt(account.amountRaw) < BigInt(nativePrincipal)) {

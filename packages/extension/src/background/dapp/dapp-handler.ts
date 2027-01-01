@@ -287,6 +287,8 @@ interface ExternalApprovalOptions {
   readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
   readonly onEvmFeeTierPreviews?: () => Promise<unknown>
   readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
+  /** Re-reads chain state and swaps in a fresh review; the page must confirm it again. */
+  readonly onReviewRefresh?: () => Promise<unknown>
   readonly cancelOnNetworkFeeTierChangeError?: boolean
   readonly shieldDeposit?: ShieldDepositApproval
   // Runs what the user confirmed in the window itself. A success approves the request and
@@ -2445,6 +2447,23 @@ export class DAppHandler {
               }
             }
 
+            /** Keep both timers on one fixed deadline so repeated requests never accumulate. */
+            const extendApprovalWindow = (updatedData?: unknown): number | null => {
+              if (
+                updatedData !== undefined &&
+                (updatedData === null ||
+                  typeof updatedData !== 'object' ||
+                  (updatedData as { stationPaysGas?: unknown }).stationPaysGas !== true)
+              ) {
+                return null
+              }
+              const deadline = pendingRequestsManager.extend(requestId)
+              if (deadline === null) return null
+              clearTimeout(timeoutId)
+              timeoutId = setTimeout(() => finish(false), Math.max(0, deadline - Date.now()))
+              return deadline
+            }
+
             const finish = (
               approved: boolean,
               extras?: {
@@ -2552,6 +2571,53 @@ export class DAppHandler {
                 typeof msg === 'object' &&
                 msg !== null &&
                 !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_APPROVAL_EXTEND' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                (action === 'evmTransaction' || action === 'nearTransaction')
+              ) {
+                sendResponse({ success: extendApprovalWindow() !== null })
+                return
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_APPROVAL_REFRESH' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                action === 'nearTransaction' &&
+                options?.onReviewRefresh
+              ) {
+                if (feeUpdateInFlight) {
+                  sendResponse({ error: 'Wait for the network fee update to complete' })
+                  return false
+                }
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onReviewRefresh?.())
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    // A refreshed Station review keeps its longer window.
+                    extendApprovalWindow(updatedData)
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Review refresh failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
                 Reflect.get(msg, 'type') === 'DAPP_NETWORK_FEE_TIER_CHANGE' &&
                 Reflect.get(msg, 'requestId') === requestId &&
                 (Reflect.get(msg, 'feeTier') === 'low' ||
@@ -2573,6 +2639,8 @@ export class DAppHandler {
                       sendResponse({ error: 'Approval request is no longer active' })
                       return
                     }
+                    // A review that became Station-paid needs the longer window.
+                    extendApprovalWindow(updatedData)
                     sendResponse({ data: updatedData })
                   })
                   .catch(error => {
@@ -2613,6 +2681,8 @@ export class DAppHandler {
                       sendResponse({ error: 'Approval request is no longer active' })
                       return
                     }
+                    // A review that became Station-paid needs the longer window.
+                    extendApprovalWindow(updatedData)
                     sendResponse({ data: updatedData })
                   })
                   .catch(error => {
@@ -2682,6 +2752,8 @@ export class DAppHandler {
                       sendResponse({ error: 'Approval request is no longer active' })
                       return
                     }
+                    // A review that became Station-paid needs the longer window.
+                    extendApprovalWindow(updatedData)
                     sendResponse({ data: updatedData })
                   })
                   .catch(error => {
@@ -2753,6 +2825,8 @@ export class DAppHandler {
                       sendResponse({ error: 'Approval request is no longer active' })
                       return
                     }
+                    // A review that became Station-paid needs the longer window.
+                    extendApprovalWindow(updatedData)
                     sendResponse({ data: updatedData })
                   })
                   .catch(error => {
@@ -2864,7 +2938,7 @@ export class DAppHandler {
               () => {
                 finish(false)
               },
-              longApprovalTimeoutMs(action) ?? APPROVAL_WINDOW_TIMEOUT_MS
+              longApprovalTimeoutMs(action, data) ?? APPROVAL_WINDOW_TIMEOUT_MS
             )
             sourceSignal?.addEventListener('abort', onSourceLeft, { once: true })
             if (sourceSignal?.aborted) finish(false)

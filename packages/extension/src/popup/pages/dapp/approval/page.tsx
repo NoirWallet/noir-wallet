@@ -24,6 +24,7 @@ import { LoadingState } from './components/loading-state'
 import { ZcashResult } from './components/zcash-result'
 import { useDecision } from './hooks/use-decision'
 import { useFees } from './hooks/use-fees'
+import { useGasStation } from './hooks/use-gas-station'
 import { usePalette } from './hooks/use-palette'
 import { usePrivacy } from './hooks/use-privacy'
 import { useRequest } from './hooks/use-request'
@@ -57,9 +58,16 @@ export function Approval() {
   const fees = useFees(requestState, flags, scope.currentNetwork, review)
   const privacy = usePrivacy(requestState, flags.isEvmTransaction, review.evmExecutionMode)
   const decision = useDecision(requestState, flags, fees, privacy)
+  const gasStation = useGasStation(requestState, flags, fees, decision, review)
   const onDecision = (approved: boolean) => void decision.handleDecision(approved)
   const onReject = () => onDecision(false)
-  const onConfirm = () => onDecision(true)
+  const onConfirm = () => {
+    // Station-paid confirms fund the fee first; token payers fall straight through.
+    // NEAR follow-ups have no choice but still refresh an expired review before confirming.
+    if (gasStation.active || gasStation.near.engaged) {
+      void gasStation.confirm(() => onDecision(true))
+    } else onDecision(true)
+  }
 
   if (requestState.error) {
     return (
@@ -108,6 +116,7 @@ export function Approval() {
     fees,
     privacy,
     decision,
+    gasStation,
     onReject,
     onConfirm
   })

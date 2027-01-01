@@ -179,7 +179,7 @@ export function useGasStationPayment(input: {
     readonly review: GasStationReview
     readonly feeKey: string
     readonly continuation: GasStationFundingContinuation
-    readonly activity: GasStationFundingActivityIntent
+    readonly activity?: GasStationFundingActivityIntent
     readonly expiresAt: number
     readonly continue: (task: GasStationFundingTask) => Promise<void>
     readonly describeError: (cause: unknown) => string

@@ -91,6 +91,12 @@ export type GasStationFundingContinuation =
       request: GasStationConfidentialFundingRequest
       planId: string
     }>
+  | Readonly<{
+      /** Funds the reviewed dApp transaction's gas only; signing stays with the approval. */
+      kind: 'dapp-transaction'
+      sourceAddress: string
+      requiredNativeRaw: string
+    }>
 
 export interface GasStationFundingActivityIntent {
   readonly kind: 'transfer' | 'swap' | 'shield' | 'withdraw'
@@ -119,12 +125,17 @@ export interface GasStationFundingTask {
   readonly transactionId: string
   readonly segmentId: string
   readonly continuation: GasStationFundingContinuation
-  readonly activity: GasStationFundingActivityIntent
+  /** Placeholder Activity record; dApp transactions keep the incoming top-up visible instead. */
+  readonly activity?: GasStationFundingActivityIntent
   readonly createdAt: number
   readonly updatedAt: number
   readonly status: GasStationFundingStatus
   readonly gasStatus: string | null
   readonly gasRequestId: string | null
+  /** Whether the gas request was already sent, so retries keep the idempotency key. */
+  readonly gasSubmission?: 'sent' | 'not-accepted' | null
+  /** Primary Station wallet recorded before the first send; retries must verify against it. */
+  readonly signerKeyDomainId?: string | null
   readonly gasTxHash?: string | null
   readonly error: string | null
   readonly result: GasStationFundingResult | null
@@ -157,6 +168,10 @@ export type GasStationFundingResult =
       kind: 'awaiting-signature'
       transactionId: string
       family: 'evm'
+    }>
+  | Readonly<{
+      kind: 'dapp-transaction'
+      status: 'funded'
     }>
 
 export function gasStationFundingReference(taskId: string): string {
@@ -268,6 +283,7 @@ export function gasStationFundingIncomingHashes(
   const hashes: { chainId: string; hash: string }[] = []
   for (const task of tasks) {
     if (
+      task.continuation.kind === 'dapp-transaction' ||
       task.keyDomainId !== scope.keyDomainId ||
       task.accountId !== scope.accountId ||
       !HIDDEN_GAS_FUNDING_STATUSES.has(task.status) ||
@@ -284,6 +300,9 @@ export function gasStationFundingIncomingHashes(
 export function isGasStationFundingTask(value: unknown): value is GasStationFundingTask {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const task = value as Partial<GasStationFundingTask>
+  const continuation = task.continuation as { kind?: unknown } | null | undefined
+  const isDappTransaction =
+    !!continuation && typeof continuation === 'object' && continuation.kind === 'dapp-transaction'
   return (
     typeof task.id === 'string' &&
     typeof task.idempotencyKey === 'string' &&
@@ -301,8 +320,15 @@ export function isGasStationFundingTask(value: unknown): value is GasStationFund
     typeof task.segmentId === 'string' &&
     !!task.continuation &&
     typeof task.continuation === 'object' &&
-    !!task.activity &&
-    typeof task.activity === 'object' &&
+    // Only dApp transactions may skip their placeholder Activity record.
+    (isDappTransaction || (!!task.activity && typeof task.activity === 'object')) &&
+    (task.gasSubmission === undefined ||
+      task.gasSubmission === null ||
+      task.gasSubmission === 'sent' ||
+      task.gasSubmission === 'not-accepted') &&
+    (task.signerKeyDomainId === undefined ||
+      task.signerKeyDomainId === null ||
+      typeof task.signerKeyDomainId === 'string') &&
     typeof task.createdAt === 'number' &&
     typeof task.updatedAt === 'number' &&
     (task.gasTxHash === undefined ||
@@ -324,13 +350,15 @@ export interface GasStationFundingStartInput {
   readonly intentKey: string
   readonly expiresAt: number
   readonly continuation: GasStationFundingContinuation
-  readonly activity: GasStationFundingActivityIntent
+  /** Placeholder Activity record; omitted by dApp transactions. */
+  readonly activity?: GasStationFundingActivityIntent
 }
 
 export type NearGasStationFundingAction =
   | Readonly<{ kind: 'rhea-swap'; quoteHandle: string }>
   | Readonly<{ kind: 'near-transfer'; transactionId: string }>
   | Readonly<{ kind: 'confidential-plan'; planId: string }>
+  | Readonly<{ kind: 'dapp-transaction'; requestId: string }>
 
 export interface NearGasStationFundingResult {
   readonly amountRaw: string

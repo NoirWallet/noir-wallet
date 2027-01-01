@@ -1516,6 +1516,429 @@ test.describe('Background EVM dApp handler', () => {
     })
   })
 
+  const stationReviewFields = from => ({
+    from,
+    to: '0x2222222222222222222222222222222222222222',
+    nonce: '7',
+    valueWei: '1',
+    gasLimit: '21000',
+    maximumFeeWei: '3000',
+    gasPriceWei: null,
+    maxFeePerGasWei: '150',
+    maxPriorityFeePerGasWei: '30',
+    accessList: [],
+    calldata: { encoding: 'hex', value: '0x', byteLength: 0, sha256: '00'.repeat(32) },
+    methodSelector: null,
+    transactionType: 'eip1559'
+  })
+
+  const stationShortage = Object.freeze({
+    requiredNativeBalanceRaw: '10',
+    availableNativeBalanceRaw: '2',
+    shortfallRaw: '8',
+    maximumGasCostRaw: '9',
+    transactionValueRaw: '1'
+  })
+
+  test('a gas shortfall retries with Gas Station and re-checks the balance before signing', async () => {
+    const prepareCalls = []
+    const approveCalls = []
+    const { handler, approvalCalls, rejectedTransfers } = harness({
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000', l1FeeWei: '100' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(account.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, fingerprint, authorize) {
+          approveCalls.push([transactionId, fingerprint])
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject(transactionId) {
+          rejectedTransfers.push(transactionId)
+        }
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        { pageUrl: 'https://dapp.example/send' }
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(prepareCalls).toHaveLength(2)
+    expect(prepareCalls[0][11]).toBe(false)
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(approveCalls).toHaveLength(1)
+    // The approved transaction stays the Station-prepared review, fingerprint unchanged.
+    expect(approveCalls[0]).toEqual(['transaction:evm:station', '44'.repeat(32)])
+    expect(approvalCalls.at(-1).data).toMatchObject({
+      stationPaysGas: true,
+      nativeBalanceRaw: '5000',
+      feeQuote: { l1FeeWei: '100', standardFeeAmountRaw: '3000' }
+    })
+    expect(rejectedTransfers).toHaveLength(0)
+  })
+
+  test('a principal shortfall does not retry with Gas Station', async () => {
+    const prepareCalls = []
+    let availableCalls = 0
+    const { handler } = harness({
+      gasStation: {
+        available: async () => {
+          availableCalls += 1
+          return true
+        },
+        coversNetworkFee: async () => true
+      },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          throw new EvmTransactionError(
+            'insufficient-funds',
+            'EVM account needs 5 more wei for transaction value and maximum Gas',
+            Object.freeze({
+              requiredNativeBalanceRaw: '5',
+              availableNativeBalanceRaw: '0',
+              shortfallRaw: '5',
+              maximumGasCostRaw: '4',
+              transactionValueRaw: '1'
+            })
+          )
+        },
+        async approveForDApp() {
+          throw new Error('must not sign')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls).toHaveLength(1)
+    expect(availableCalls).toBe(0)
+  })
+
+  test('a failed Gas Station retry reports the first preparation error', async () => {
+    const prepareCalls = []
+    const { handler } = harness({
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          throw new EvmTransactionError('nonce-queue-unavailable', 'Send queue unavailable')
+        },
+        async approveForDApp() {
+          throw new Error('must not sign')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls).toHaveLength(2)
+  })
+
+  test('a Station-paid transaction is not signed when the funded balance is still short', async () => {
+    const prepareCalls = []
+    const approveCalls = []
+    const { handler, rejectedTransfers } = harness({
+      rpc: { getNativeBalance: async () => '5' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000', l1FeeWei: '100' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(account.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp() {
+          approveCalls.push('called')
+          throw new Error('must not sign')
+        },
+        async reject(transactionId) {
+          rejectedTransfers.push(transactionId)
+        }
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(approveCalls).toHaveLength(0)
+    expect(rejectedTransfers).toEqual(['transaction:evm:station'])
+  })
+
+  test('Incognito picks the Gas Station review when its balance covers the fee', async () => {
+    const prepareCalls = []
+    const coversCalls = []
+    let identity = { mode: 'main', address: account.chainAccount.identity.value }
+    const { handler, approvalCalls } = harness({
+      resolveExecutionIdentity: async () => identity,
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: {
+        available: async () => true,
+        coversNetworkFee: async input => {
+          coversCalls.push(input)
+          return true
+        }
+      },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'Private Execution Address needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(privateExecutionAddress)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, _fingerprint, authorize) {
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    identity = { mode: 'private', address: privateExecutionAddress }
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: privateExecutionAddress,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(approvalCalls.map(call => call.action)).toEqual(['evmConnect', 'evmTransaction'])
+    expect(prepareCalls).toHaveLength(2)
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(coversCalls).toEqual([{ feeRaw: '9', standardFeeRaw: '9' }])
+  })
+
+  test('Incognito keeps the Confidential funding flow when the Station cannot cover the fee', async () => {
+    const prepareCalls = []
+    const { handler, approvalCalls } = harness({
+      resolveExecutionIdentity: async () => ({
+        mode: 'private',
+        address: privateExecutionAddress
+      }),
+      gasStation: {
+        available: async () => true,
+        coversNetworkFee: async () => false
+      },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (prepareCalls.length === 1) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'Private Execution Address needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:direct' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(privateExecutionAddress)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, _fingerprint, authorize) {
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: privateExecutionAddress,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(approvalCalls.map(call => call.action)).toEqual([
+      'evmConnect',
+      'evmGasFunding',
+      'evmTransaction'
+    ])
+    expect(prepareCalls.map(call => call[11])).toEqual([false, false])
+  })
+
   test('re-prepares the immutable EVM review when the user changes the fee tier', async () => {
     const prepareCalls = []
     const estimateCalls = []
@@ -1597,9 +2020,12 @@ test.describe('Background EVM dApp handler', () => {
     )
 
     expect(prepareCalls).toHaveLength(2)
+    // standard: the Station fee quote; low/standard/fast: tier previews; fast: the refreshed quote.
     expect(estimateCalls).toEqual([
+      { kind: 'tier', tier: 'standard' },
       { kind: 'tier', tier: 'low' },
       { kind: 'tier', tier: 'standard' },
+      { kind: 'tier', tier: 'fast' },
       { kind: 'tier', tier: 'fast' }
     ])
     expect(prepareCalls[1][2]).toEqual({ kind: 'tier', tier: 'fast' })
@@ -2211,5 +2637,77 @@ test.describe('Background EVM dApp handler', () => {
         data: [account.chainAccount.identity.value]
       }
     ])
+  })
+  test('a Station OP Stack review without an L1 quote is refused instead of under-counted', async () => {
+    const shortage = Object.freeze({
+      requiredNativeBalanceRaw: '10',
+      availableNativeBalanceRaw: '2',
+      shortfallRaw: '8',
+      maximumGasCostRaw: '9',
+      transactionValueRaw: '1'
+    })
+    const base = BUILTIN_EVM_NETWORKS.mainnet.find(network => network.chainId === 'eip155:8453')
+    const baseAccount = {
+      ...account,
+      chainAccount: {
+        ...account.chainAccount,
+        scope: { ...account.chainAccount.scope, chainId: base.chainId }
+      }
+    }
+    const { handler } = harness({
+      network: base,
+      loadActiveContext: async () => baseAccount,
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        // The quote never carries an L1 component, so the pre-sign total is unknown.
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000' }
+        },
+        async prepare(...args) {
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              shortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: base.chainId,
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(baseAccount.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp() {
+          throw new Error('must not sign with an unknown L1 fee')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: baseAccount.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        { pageUrl: 'https://dapp.example/send' }
+      )
+    ).rejects.toThrow('network fee could not be verified')
   })
 })

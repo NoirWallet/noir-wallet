@@ -192,6 +192,33 @@ const bitcoinProviderEnabled = enabledChainFeatureFlags.includes('chain.bitcoin'
 const solanaProviderEnabled = enabledChainFeatureFlags.includes('chain.solana')
 const nearProviderEnabled = enabledChainFeatureFlags.includes('chain.near')
 const REQUEST_TIMEOUT_MS = 300_000
+// Send-method approvals may wait on Gas Station settlement in a 10-minute window; the page
+// promise must outlive it, or a dApp retry after the visible 4900 could double-spend.
+const SENDING_REQUEST_TIMEOUT_MS = 720_000
+
+const extendedTimeoutMethods: Readonly<Record<string, readonly string[]>> = {
+  evm: ['eth_sendTransaction'],
+  near: ['signAndSendTransaction', 'signAndSendTransactions']
+}
+
+function requestTimeoutMs(chainId: ProviderChain, payload: ProviderRequestArguments): number {
+  if (extendedTimeoutMethods[chainId]?.includes(payload.method)) {
+    return SENDING_REQUEST_TIMEOUT_MS
+  }
+  if (chainId === 'multichain' && payload.method === 'wallet_invokeMethod') {
+    // CAIP-27 invoke: { scope, request: { method } }. Missing fields keep the default.
+    const params = payload.params
+    if (params === null || typeof params !== 'object' || Array.isArray(params)) {
+      return REQUEST_TIMEOUT_MS
+    }
+    const scope = (params as { scope?: unknown }).scope
+    const method = (params as { request?: { method?: unknown } }).request?.method
+    if (typeof scope !== 'string' || typeof method !== 'string') return REQUEST_TIMEOUT_MS
+    const family = scope.split(':')[0] === 'eip155' ? 'evm' : scope.split(':')[0]
+    if (extendedTimeoutMethods[family]?.includes(method)) return SENDING_REQUEST_TIMEOUT_MS
+  }
+  return REQUEST_TIMEOUT_MS
+}
 const bridgeReady = new Promise<void>(resolve => {
   window.addEventListener('noirwallet#bridgeReady', () => resolve(), { once: true })
   window.dispatchEvent(new Event('noirwallet#requestBridgeReady'))
@@ -283,11 +310,16 @@ function requestBridge(
   return new Promise<unknown>((resolve, reject) => {
     const requestId = generateRequestId()
     let settled = false
-    const timeoutHandle = window.setTimeout(() => {
-      settled = true
-      window.removeEventListener('message', responseHandler)
-      reject(new ProviderRpcError({ code: 4900, message: 'Noir Wallet request timed out.' }))
-    }, REQUEST_TIMEOUT_MS)
+    const timeoutHandle = window.setTimeout(
+      () => {
+        settled = true
+        window.removeEventListener('message', responseHandler)
+        reject(new ProviderRpcError({ code: 4900, message: 'Noir Wallet request timed out.' }))
+      },
+      message.type === 'NOIR_REQUEST'
+        ? requestTimeoutMs(message.chainId, message.payload)
+        : REQUEST_TIMEOUT_MS
+    )
 
     const responseHandler = (event: MessageEvent) => {
       if (event.source !== window) return

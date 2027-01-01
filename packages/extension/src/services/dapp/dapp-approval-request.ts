@@ -147,6 +147,30 @@ export async function updateApprovalReview(
   return response.data
 }
 
+/** Ask the active approval window to adopt the Gas Station deadline before charging. */
+export async function extendApprovalWindow(requestId: string): Promise<boolean> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'DAPP_APPROVAL_EXTEND',
+    requestId
+  })
+  return isRecord(response) && response.success === true
+}
+
+/** Rebuild an expired review; the window adopts the refreshed data for another confirmation. */
+export async function refreshDAppApproval(
+  requestId: string,
+  messages: Readonly<{ failed: string; invalid: string }>
+): Promise<Record<string, unknown>> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'DAPP_APPROVAL_REFRESH',
+    requestId
+  })
+  if (!isRecord(response)) throw new Error(messages.failed)
+  if (typeof response.error === 'string') throw new Error(response.error)
+  if (!isRecord(response.data)) throw new Error(messages.invalid)
+  return response.data
+}
+
 export function readZcashApprovalFeePolicy(
   data: Readonly<{
     fundingSource?: unknown
@@ -231,25 +255,35 @@ export async function recheckTieredApprovalFee(
   return { marginalFeeZats, feeQuoteId, feeTier, feeZats }
 }
 
-export async function loadEvmApprovalFeeTierPreviews(
+export async function loadEvmApprovalRawFeeTierPreviews(
   requestId: string,
-  currency: Readonly<{ symbol: string; decimals: number }>,
-  selection: EvmFeeSelection,
   messages: Readonly<{ unavailable: string; invalid: string }>
-) {
+): Promise<Partial<Record<NetworkFeeTier, string>>> {
   const response: unknown = await chrome.runtime.sendMessage({
     type: 'DAPP_EVM_FEE_TIER_PREVIEWS',
     requestId
   })
   if (!isRecord(response)) throw new Error(messages.unavailable)
   if (typeof response.error === 'string') throw new Error(response.error)
-  const { previews } = response
-  if (!isRecord(previews)) throw new Error(messages.invalid)
-  return estimateNetworkFeeTierPreviews(
-    async tier => {
+  if (!isRecord(response.previews)) throw new Error(messages.invalid)
+  const previews = response.previews
+  return Object.fromEntries(
+    (['low', 'standard', 'fast'] as const).flatMap(tier => {
       const raw = previews[tier]
-      return typeof raw === 'string' && /^(0|[1-9]\d{0,77})$/.test(raw) ? raw : null
-    },
+      return typeof raw === 'string' && /^(0|[1-9]\d{0,77})$/.test(raw) ? [[tier, raw]] : []
+    })
+  )
+}
+
+export async function loadEvmApprovalFeeTierPreviews(
+  requestId: string,
+  currency: Readonly<{ symbol: string; decimals: number }>,
+  selection: EvmFeeSelection,
+  messages: Readonly<{ unavailable: string; invalid: string }>
+) {
+  const previews = await loadEvmApprovalRawFeeTierPreviews(requestId, messages)
+  return estimateNetworkFeeTierPreviews(
+    async tier => previews[tier] ?? null,
     currency,
     selection.kind === 'tier' ? selection.tier : undefined
   )

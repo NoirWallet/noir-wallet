@@ -126,7 +126,8 @@ export interface NativeDAppSigningOptions<
   readonly requestApproval: (
     origin: string,
     action: Action,
-    data: unknown
+    data: unknown,
+    options?: { readonly onReviewRefresh?: () => Promise<unknown> }
   ) => ReturnType<DAppHandler['requestExternalApproval']>
   readonly runActiveOperation: BackgroundNativeTransferDAppHandlerOptions['runActiveOperation']
   readonly signer: {
@@ -183,61 +184,119 @@ export async function confirmNativeDAppSigning<Action extends string>(
     matchesSigner: boolean
     inActiveOperation?: boolean
     executionMode?: DAppExecutionMode
+    /** Extra approval data derived from the current command; refresh recomputes it. */
+    approvalData?: (command: PreparedSigningCommand) => Record<string, unknown>
+    /** Rebuilds the command from fresh chain state; enables review refresh while it is set. */
+    reprepare?: () => Promise<PreparedSigningCommand>
+    /** Commits flow state behind a refresh only after its replacement is displayed. */
+    commitReview?: () => void | Promise<void>
+    /** Batch invariants re-checked inside the locked confirm, before and after signing. */
+    assertReady?: () => Promise<void>
+    /** Notified as soon as the window decides, so batch state can update before signing. */
+    onDecided?: (decision: {
+      readonly approved: boolean
+      readonly requestId: string
+    }) => Promise<void>
   }
 ) {
   const { walletId } = active.reference
   const { origin, tabInfo, action } = request
-  const { chainId, operation, summary, payloadFingerprint, expiresAt, commandId } = prepared
-  const validate = async () => {
+  // A refresh replaces the command, so everything below reads it through `current`.
+  let current = prepared
+  const validateCommand = async (command: PreparedSigningCommand) => {
     assertNativeAuthorization(active, await options.loadAuthorizedAccount(origin))
     await tabInfo.sourceDocument?.check()
+    const { expiresAt } = command
     if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt)
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
+  const validate = () => validateCommand(current)
+  const assertReady = async () => {
+    await validate()
+    await request.assertReady?.()
+  }
+  const approvalData = () => ({
+    chainName: options.network.displayName,
+    review: {
+      chainId: current.chainId,
+      operation: current.operation,
+      summary: current.summary,
+      payloadFingerprint: current.payloadFingerprint,
+      expiresAt: current.expiresAt
+    },
+    ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
+    ...dappApprovalMetadata(tabInfo),
+    ...(request.approvalData ? request.approvalData(current) : {})
+  })
   let confirmed = false
   let finishInlinePrompt: (() => void) | undefined
   try {
     if (
       !request.matchesSigner ||
-      chainId !== options.network.chainId ||
-      chainId !== active.context.chainAccount.scope.chainId ||
-      summary.review.level === 'blocked' ||
-      summary.chainId !== chainId ||
-      summary.operation !== operation
+      current.chainId !== options.network.chainId ||
+      current.chainId !== active.context.chainAccount.scope.chainId ||
+      current.summary.review.level === 'blocked' ||
+      current.summary.chainId !== current.chainId ||
+      current.summary.operation !== current.operation
     )
       throw new NativeTransferProviderError(
         4100,
         'The signing review does not match the active account or chain.'
       )
     await validate()
-    const decision = await options.requestApproval(origin, action, {
-      chainName: options.network.displayName,
-      review: { chainId, operation, summary, payloadFingerprint, expiresAt },
-      ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
-      ...dappApprovalMetadata(tabInfo)
+    const decision = await options.requestApproval(
+      origin,
+      action,
+      approvalData(),
+      request.reprepare === undefined
+        ? undefined
+        : {
+            // The displayed review stays current until its replacement passes the
+            // same checks; a failed refresh cancels the unseen replacement instead.
+            onReviewRefresh: async () => {
+              const replacement = await request.reprepare!()
+              try {
+                await validateCommand(replacement)
+              } catch (error) {
+                await options.signer.cancel(walletId, replacement.commandId).catch(() => {})
+                throw error
+              }
+              const replaced = current
+              current = replacement
+              // Flow state commits only once its replacement is the displayed review;
+              // a failed prepare or validation above leaves the old state untouched.
+              await request.commitReview?.()
+              await options.signer.cancel(walletId, replaced.commandId).catch(() => {})
+              return approvalData()
+            }
+          }
+    )
+    await request.onDecided?.({
+      approved: decision.approved,
+      requestId: decision.requestId
     })
     if (!decision.approved)
-      throw new NativeTransferProviderError(4001, `User rejected the ${operation} request.`)
+      throw new NativeTransferProviderError(4001, `User rejected the ${current.operation} request.`)
     finishInlinePrompt = decision.finishInlinePrompt
     const confirm = async () => {
       try {
-        await validate()
+        await assertReady()
       } catch (error) {
         await decision.reportSigningFailure?.(error)
         throw error
       }
-      const result = await options.signer.confirm(walletId, commandId, undefined, {
+      const result = await options.signer.confirm(walletId, current.commandId, undefined, {
         origin,
         ...decision.signingHost,
-        validate
+        validate: request.assertReady === undefined ? validate : assertReady
       })
       confirmed = true
-      await validate()
+      await assertReady()
       return result
     }
     return await (request.inActiveOperation ? confirm() : options.runActiveOperation(confirm))
   } finally {
-    if (!confirmed) await options.signer.cancel(walletId, commandId).catch(() => {})
+    if (!confirmed) await options.signer.cancel(walletId, current.commandId).catch(() => {})
     finishInlinePrompt?.()
   }
 }

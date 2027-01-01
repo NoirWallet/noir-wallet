@@ -15,7 +15,7 @@ export interface PendingRequest {
 
 interface PendingRequestEntry {
   readonly request: PendingRequest
-  readonly expiryTimer: ReturnType<typeof setTimeout>
+  expiryTimer: ReturnType<typeof setTimeout>
   cancelListener?: () => void
 }
 
@@ -26,10 +26,25 @@ const TASK_KEY_EXPORT_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000
 /** How long an approval window stays open before it closes as declined. */
 export const APPROVAL_WINDOW_TIMEOUT_MS = 2 * 60 * 1000
 
+/** Gas Station reviews stay open long enough to deposit and settle a gas request. */
+export const EXTENDED_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000
+
 /** How long a window that takes the user some time stays open; undefined for others. */
-export function longApprovalTimeoutMs(action: string): number | undefined {
+export function longApprovalTimeoutMs(action: string, data?: unknown): number | undefined {
   if (action === 'evmGasFunding') return EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS
   if (action === 'taskKeyExport') return TASK_KEY_EXPORT_APPROVAL_TIMEOUT_MS
+  if (data === null || typeof data !== 'object') return undefined
+  const review = data as { stationPaysGas?: unknown; batchDeadlineAt?: unknown }
+  if (review.stationPaysGas !== true) return undefined
+  if (action === 'evmTransaction') return EXTENDED_APPROVAL_TIMEOUT_MS
+  // A Station NEAR batch shares one clock: later windows never restart it.
+  if (action === 'nearTransaction') {
+    const remaining =
+      typeof review.batchDeadlineAt === 'number' && Number.isSafeInteger(review.batchDeadlineAt)
+        ? review.batchDeadlineAt - Date.now()
+        : EXTENDED_APPROVAL_TIMEOUT_MS
+    return Math.max(0, Math.min(EXTENDED_APPROVAL_TIMEOUT_MS, remaining))
+  }
   return undefined
 }
 
@@ -70,11 +85,33 @@ export class PendingRequestsManager {
 
     const expiryTimer = setTimeout(
       () => this.cancel(id),
-      longApprovalTimeoutMs(action) ?? 5 * 60 * 1000
+      longApprovalTimeoutMs(action, data) ?? 5 * 60 * 1000
     )
     this.requests.set(id, { request, expiryTimer })
 
     return id
+  }
+
+  /**
+   * Re-arm a pending request's expiry to a fixed deadline counted from its creation,
+   * so repeated extension requests never accumulate. A NEAR Station batch caps the
+   * deadline at the batch clock carried on the request data.
+   */
+  extend(id: string, timeoutMs: number = EXTENDED_APPROVAL_TIMEOUT_MS): number | null {
+    const entry = this.requests.get(id)
+    if (!entry) return null
+    const batchDeadlineAt = entry.request.data?.batchDeadlineAt
+    const deadline = Math.min(
+      entry.request.timestamp + timeoutMs,
+      ...(typeof batchDeadlineAt === 'number' && Number.isSafeInteger(batchDeadlineAt)
+        ? [batchDeadlineAt]
+        : [])
+    )
+    const delay = deadline - Date.now()
+    if (delay <= 0) return null
+    clearTimeout(entry.expiryTimer)
+    entry.expiryTimer = setTimeout(() => this.cancel(id), delay)
+    return deadline
   }
 
   /**

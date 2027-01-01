@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useSettingsStore } from '@/store/settings-store'
@@ -38,6 +38,7 @@ export function useFees(
   const nativeCurrency = readNativeCurrency(input.data, catalogCurrency)
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
+  const [feeReviewUpdating, setFeeReviewUpdating] = useState(false)
   const shieldFeeSubscription = useRef<AbortController | null>(null)
   const shieldFeeDeadline = readShieldDepositFeeDeadline(input.request, input.data)
   const hasShieldDepositFee = shieldFeeDeadline !== null
@@ -125,9 +126,11 @@ export function useFees(
   const updateFeeReview = async (...args: Parameters<ApprovalRequestState['updateReview']>) => {
     if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
     input.setIsLoading(true)
+    setFeeReviewUpdating(true)
     try {
       await input.updateReview(...args)
     } finally {
+      setFeeReviewUpdating(false)
       input.setIsLoading(false)
     }
   }
@@ -178,6 +181,7 @@ export function useFees(
 
   return {
     nativeCurrency,
+    feeReviewUpdating,
     feeTier,
     setFeeTier,
     hasShieldDepositFee,

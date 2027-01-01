@@ -17,7 +17,13 @@ import {
   parseDisplayUnitAmount
 } from '@/lib/number-format'
 
-export type NetworkFeePreview = Readonly<{ amount: string; symbol: string; approximate?: boolean }>
+export type NetworkFeePreview = Readonly<{
+  amount: string
+  symbol: string
+  approximate?: boolean
+  /** Formatted USD estimate for the tier, when a price is available. */
+  usd?: string | null
+}>
 export type NetworkFeePreviews = Partial<Record<NetworkFeeTier, NetworkFeePreview>>
 
 export function displayedEvmMaximumFeeWei(

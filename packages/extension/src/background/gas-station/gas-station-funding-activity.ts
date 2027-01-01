@@ -23,6 +23,8 @@ export function createGasStationFundingActivityGraph(
   >,
   now: number
 ): TransactionGraph {
+  // dApp transactions never create a placeholder; callers gate on the continuation kind.
+  if (!task.activity) throw new Error('Gas Station funding activity intent is unavailable')
   const chainId = parseChainId(task.chainId)
   const assetId = parseAssetId(task.activity.assetId)
   const feeAssetId = parseAssetId(task.activity.feeAssetId)

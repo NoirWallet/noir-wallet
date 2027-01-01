@@ -11,9 +11,11 @@ import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/
 import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { ApprovalActionFlags } from '../utils/actions'
 import { evmReviewLocalAccountsFromCatalog } from '@/services/hardware/signing-review'
+import { NetworkFee } from '@/popup/pages/gas-station/gas-panel/network-fee'
 import type { parseApprovalReview } from '../utils/review'
 import type { useDecision } from '../hooks/use-decision'
 import type { useFees } from '../hooks/use-fees'
+import type { useGasStation } from '../hooks/use-gas-station'
 import type { usePrivacy } from '../hooks/use-privacy'
 import type { ApprovalRequestState } from '../hooks/use-request'
 import type { useScope } from '../hooks/use-scope'
@@ -32,6 +34,7 @@ export function renderSigningRequest({
   fees,
   privacy,
   decision,
+  gasStation,
   onReject,
   onConfirm
 }: {
@@ -44,6 +47,7 @@ export function renderSigningRequest({
   readonly fees: ReturnType<typeof useFees>
   readonly privacy: ReturnType<typeof usePrivacy>
   readonly decision: ReturnType<typeof useDecision>
+  readonly gasStation: ReturnType<typeof useGasStation>
   readonly onReject: () => void
   readonly onConfirm: () => void
 }) {
@@ -101,7 +105,7 @@ export function renderSigningRequest({
     <PrivacyControl
       privacyTransferAvailable={privacy.privacyTransferAvailable}
       sendPrivately={privacy.sendPrivately}
-      isLoading={isLoading}
+      isLoading={isLoading || gasStation.fundingActive}
       privacyUpdateError={privacy.privacyUpdateError}
       privacyError={privacy.privacyError}
       privacyRetryEnabled={privacy.privacyRetryEnabled}
@@ -132,6 +136,23 @@ export function renderSigningRequest({
       review.evmTransactionSummary.fields.maximumFeeWei,
       nativeDecimals
     )
+    const feeControlPicker = (
+      <NetworkFeeTierPicker
+        chainFamily="evm"
+        tier={fees.dappEvmFeeSelection.kind === 'tier' ? fees.dappEvmFeeSelection.tier : 'standard'}
+        selection={fees.dappEvmFeeSelection}
+        feeModel={
+          review.evmTransactionSummary.fields.transactionType === 'legacy' ? 'legacy' : 'eip1559'
+        }
+        customDefaults={review.evmTransactionSummary.fields}
+        amount={feeAmount}
+        symbol={nativeSymbol}
+        onTierChange={fees.handleNetworkFeeTierChange}
+        onSelectionChange={fees.handleEvmFeeSelectionChange}
+        loadTierPreviews={fees.loadEvmFeeTierPreviews}
+        disabled={feeDisabled}
+      />
+    )
     return renderSigningReview(
       <SigningSummaryReview
         {...summaryProps}
@@ -142,39 +163,62 @@ export function renderSigningRequest({
           typeof data.iconChain === 'string' ? data.iconChain : undefined
         )}
         accountAddress={review.evmTransactionSummary.fields.from}
-        confirmDisabled={!!privacy.privacyUpdateError || !privacy.privacyRevisionReady}
-        notice={evmPrivacyControl}
+        confirmDisabled={
+          !!privacy.privacyUpdateError ||
+          !privacy.privacyRevisionReady ||
+          Boolean(gasStation.stationNotice) ||
+          gasStation.fundingActive
+        }
+        confirmLoading={gasStation.fundingActive}
+        notice={
+          <>
+            {evmPrivacyControl}
+            {gasStation.stationNotice ? (
+              <p className="px-1 text-xs leading-5 text-muted-foreground">
+                {gasStation.stationNotice}
+              </p>
+            ) : null}
+            {gasStation.stationError ? (
+              <p className="px-1 text-xs leading-5 text-destructive">{gasStation.stationError}</p>
+            ) : null}
+          </>
+        }
+        footerNote={
+          gasStation.fundingActive
+            ? `${gasStation.stationProgress ? `${gasStation.stationProgress} ` : ''}${t('dapp.rejectKeepsGas')}`
+            : undefined
+        }
         evmPresentation={{
           ...evmPresentation,
           directContract: data.privacyRoute === 'direct-contract'
         }}
         siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
         onEditSpendingCap={
-          decision.inlineSigningActive ? undefined : fees.handleEvmApprovalAmountChange
+          decision.inlineSigningActive || gasStation.fundingActive
+            ? undefined
+            : fees.handleEvmApprovalAmountChange
         }
         feeControl={
           data.feeEditingAvailable ? (
-            <NetworkFeeTierPicker
-              chainFamily="evm"
-              tier={
-                fees.dappEvmFeeSelection.kind === 'tier'
-                  ? fees.dappEvmFeeSelection.tier
-                  : 'standard'
-              }
-              selection={fees.dappEvmFeeSelection}
-              feeModel={
-                review.evmTransactionSummary.fields.transactionType === 'legacy'
-                  ? 'legacy'
-                  : 'eip1559'
-              }
-              customDefaults={review.evmTransactionSummary.fields}
-              amount={feeAmount}
-              symbol={nativeSymbol}
-              onTierChange={fees.handleNetworkFeeTierChange}
-              onSelectionChange={fees.handleEvmFeeSelectionChange}
-              loadTierPreviews={fees.loadEvmFeeTierPreviews}
-              disabled={feeDisabled}
-            />
+            gasStation.active ? (
+              <NetworkFee
+                ref={gasStation.networkFeeRef}
+                transaction={gasStation.transaction ?? undefined}
+                fee={gasStation.fee}
+                feeSelection={fees.dappEvmFeeSelection}
+                onFeeSelectionChange={fees.handleEvmFeeSelectionChange}
+                loading={fees.feeReviewUpdating}
+                interactionDisabled={isLoading || gasStation.fundingActive}
+                onStateChange={gasStation.handleStateChange}
+                loadTierPreviews={fees.loadEvmFeeTierPreviews}
+                onDeposit={gasStation.openDepositTab}
+                appearance="approval"
+                tierAmounts={gasStation.tierAmounts}
+                fallback={feeControlPicker}
+              />
+            ) : (
+              feeControlPicker
+            )
           ) : undefined
         }
       />
@@ -223,6 +267,8 @@ export function renderSigningRequest({
 
   if (review.nativeSigningSummary) {
     const solana = review.nativeSigningSummary.schema.startsWith('solana.')
+    const near = review.nativeSigningSummary.schema.startsWith('near.')
+    const nearStation = near && gasStation.near.engaged
     const address =
       review.nativeSigningSummary.schema === 'solana.transaction.v1'
         ? review.nativeSigningSummary.fields.feePayer
@@ -235,6 +281,51 @@ export function renderSigningRequest({
         summary={review.nativeSigningSummary}
         chainName={solana ? 'Solana' : 'NEAR'}
         accountAddress={address}
+        confirmDisabled={
+          nearStation ? Boolean(gasStation.stationNotice) || gasStation.fundingActive : undefined
+        }
+        confirmLoading={nearStation ? gasStation.fundingActive : undefined}
+        notice={
+          nearStation ? (
+            <>
+              {gasStation.stationNotice ? (
+                <p className="px-1 text-xs leading-5 text-muted-foreground">
+                  {gasStation.stationNotice}
+                </p>
+              ) : null}
+              {gasStation.stationError ? (
+                <p className="px-1 text-xs leading-5 text-destructive">{gasStation.stationError}</p>
+              ) : null}
+            </>
+          ) : undefined
+        }
+        footerNote={
+          nearStation && gasStation.fundingActive
+            ? `${gasStation.stationProgress ? `${gasStation.stationProgress} ` : ''}${t('dapp.rejectKeepsGas')}`
+            : gasStation.near.stationArrived
+              ? t('dapp.gasArrived')
+              : undefined
+        }
+        feeControl={
+          near && gasStation.near.active ? (
+            <div>
+              <NetworkFee
+                ref={gasStation.networkFeeRef}
+                transaction={gasStation.transaction ?? undefined}
+                fee={gasStation.fee}
+                interactionDisabled={isLoading || gasStation.fundingActive}
+                onStateChange={gasStation.handleStateChange}
+                onDeposit={gasStation.openDepositTab}
+                appearance="approval"
+              />
+              {gasStation.near.transactionCount > 1 ? (
+                <p className="mt-1 px-1 text-xs leading-5 text-muted-foreground">
+                  {t('dapp.feeCoversBatch', { count: gasStation.near.transactionCount })}
+                </p>
+              ) : null}
+            </div>
+          ) : undefined
+        }
       />
     )
   }

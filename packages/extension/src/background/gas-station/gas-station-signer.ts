@@ -627,6 +627,8 @@ export async function signGasStationGasRequest(input: {
   readonly chain: string
   readonly amount: string
   readonly recipient: string
+  /** Wallet that resolved when the funding task was first sent; a different primary must not sign. */
+  readonly expectedKeyDomainId?: string | null
 }): Promise<{
   readonly time: number
   readonly signature: string
@@ -636,6 +638,15 @@ export async function signGasStationGasRequest(input: {
   readonly nonce?: string
 }> {
   const primary = await resolvePrimaryGasStationSigner(input.network)
+  if (
+    typeof input.expectedKeyDomainId === 'string' &&
+    primary.keyDomainId !== input.expectedKeyDomainId
+  ) {
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'The Gas Station signing wallet changed. Start the payment again.'
+    )
+  }
   const binding = await credentialSession.getCredentialBinding(primary.keyDomainId)
   const time = Date.now()
   const proof = await signGasStationIdentity({

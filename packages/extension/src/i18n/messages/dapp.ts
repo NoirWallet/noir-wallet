@@ -65,6 +65,36 @@ export const dappMessages = {
     '승인 요청을 불러올 수 없습니다',
     '無法取得核准請求'
   ],
+  gasReadyRetry: [
+    'Gas arrived but the transaction was not submitted. Try again.',
+    'Gas가 도착했지만 트랜잭션이 제출되지 않았습니다. 다시 시도하세요.',
+    'Gas 已到帳，但交易尚未提交，請再試一次。'
+  ],
+  reviewUpdatedConfirmAgain: [
+    'The review was updated. Confirm it again.',
+    '審核內容已更新，請再次確認。',
+    '审核内容已更新，请再次确认。'
+  ],
+  gasInsufficientAfterFunding: [
+    'The current fee is higher than the gas that arrived. Lower the fee, or reject and try again from the dApp.',
+    '현재 수수료가 도착한 Gas보다 높습니다. 수수료를 낮추거나 거부 후 dApp에서 다시 시도하세요.',
+    '目前手續費高於已到帳的 Gas。請降低手續費，或拒絕後從 dApp 重新發起。'
+  ],
+  rejectKeepsGas: [
+    'Rejecting only cancels the transaction; the requested gas is still sent to your address.',
+    '거부하면 트랜잭션만 취소되며, 요청된 Gas는 여전히 주소로 전송됩니다.',
+    '拒絕只會取消交易，已請求的 Gas 仍會發送到你的地址。'
+  ],
+  feeCoversBatch: [
+    'The fee covers all {count} transactions in this request',
+    '이 수수료는 요청의 {count}개 트랜잭션 모두를 포함합니다',
+    '費用包含本次請求的 {count} 筆交易'
+  ],
+  gasArrived: [
+    'Gas has arrived. Confirm to continue this transaction.',
+    'Gas가 도착했습니다. 이 트랜잭션을 계속하려면 확인하세요.',
+    'Gas 已到帳，確認後繼續本次交易。'
+  ],
   feeEstimateFailed: ['Fee estimation failed', '수수료를 추정하지 못했습니다', '無法預估手續費'],
   feePreviewUnavailable: [
     'Fee preview is unavailable',

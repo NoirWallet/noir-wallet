@@ -52,17 +52,34 @@ function nearCostConfig() {
 
 function harness({
   approved = true,
+  approvals,
   executionIdentity,
   nativeAccounts,
   onApproval,
   accountAmountRaw = '1000000000000000000000000000000',
+  accountAmounts,
   accountMissing = false,
+  accessKeyNonces,
+  authorizationReadFailures,
+  costConfigErrors,
+  prepareErrors,
+  gasStationAvailable,
+  fundingTaskStatus,
   broadcastError,
   finishInlinePrompt,
-  failConfirm = false
+  failConfirm = false,
+  lock
 } = {}) {
   const calls = []
   let authorized = true
+  const pendingApprovals = approvals ? [...approvals] : null
+  const pendingAuthorizationFailures = authorizationReadFailures
+    ? [...authorizationReadFailures]
+    : null
+  const pendingCostConfigErrors = costConfigErrors ? [...costConfigErrors] : null
+  const pendingPrepareErrors = prepareErrors ? [...prepareErrors] : null
+  let approvalCount = 0
+  const fundingTaskIntents = []
   const active = {
     context: {
       chainAccount: {
@@ -81,7 +98,8 @@ function harness({
   const preparedPayloads = new Map()
   const signer = {
     async prepare(keyDomainId, payload) {
-      calls.push(['prepare', keyDomainId, payload])
+      const prepareError = pendingPrepareErrors?.shift()
+      if (prepareError) throw prepareError
       const message = payload.kind === 'near-nep413-message' || payload.kind === 'pea-near-message'
       const delegate = payload.kind === 'near-delegate-action'
       const signerId = message
@@ -89,7 +107,8 @@ function harness({
         : delegate
           ? payload.delegateAction.signerId
           : payload.transaction.signerId
-      const commandId = `signing-command:near:${message ? 'message' : delegate ? 'delegate' : 'transaction'}:${calls.length}`
+      const commandId = `signing-command:near:${message ? 'message' : delegate ? 'delegate' : 'transaction'}:${calls.length + 1}`
+      calls.push(['prepare', keyDomainId, payload, commandId])
       preparedPayloads.set(commandId, payload)
       return {
         commandId,
@@ -177,20 +196,36 @@ function harness({
     },
     network: { chainId, displayName: 'NEAR Testnet' },
     loadAuthorizedAccount: async () => {
+      if (pendingAuthorizationFailures && pendingAuthorizationFailures.shift()) {
+        throw new Error('Site connection was revoked')
+      }
       if (!authorized) throw new Error('Site connection was revoked')
       return { ...active, authorizationRevision: 1 }
     },
     ...(executionIdentity === undefined ? {} : { resolveExecutionIdentity: executionIdentity }),
-    requestApproval: async (_origin, action, data) => {
-      calls.push(['approval', action, data])
+    ...(gasStationAvailable === undefined
+      ? {}
+      : { gasStation: { available: async () => gasStationAvailable } }),
+    ...(fundingTaskStatus === undefined
+      ? {}
+      : {
+          readDAppFundingTask: async intentKey => {
+            fundingTaskIntents.push(intentKey)
+            return { status: fundingTaskStatus }
+          }
+        }),
+    requestApproval: async (_origin, action, data, options) => {
+      calls.push(['approval', action, data, options])
       if (onApproval) await onApproval()
+      approvalCount += 1
+      const decided = pendingApprovals ? pendingApprovals.shift() : { approved }
       return {
-        approved,
-        requestId: 'approval:1',
+        approved: decided?.approved ?? false,
+        requestId: `approval:${approvalCount}`,
         ...(finishInlinePrompt === undefined ? {} : { finishInlinePrompt })
       }
     },
-    runActiveOperation: operation => operation(),
+    runActiveOperation: lock ?? (operation => operation()),
     signer,
     rpc: {
       async assertExpectedChain() {
@@ -198,8 +233,9 @@ function harness({
       },
       async getAccessKey() {
         calls.push(['accessKey', ...arguments])
+        const nonce = accessKeyNonces ? accessKeyNonces.shift() : '7'
         return {
-          nonce: '7',
+          nonce: nonce ?? '7',
           blockHash: '11111111111111111111111111111111',
           permission: { kind: 'full-access' }
         }
@@ -218,7 +254,7 @@ function harness({
         if (accountMissing) return null
         return {
           accountId: address,
-          amountRaw: accountAmountRaw,
+          amountRaw: accountAmounts ? (accountAmounts.shift() ?? accountAmountRaw) : accountAmountRaw,
           lockedRaw: '0',
           storageUsage: 1000,
           codeHash: '11111111111111111111111111111111',
@@ -232,6 +268,9 @@ function harness({
       },
       async getNativeTransferCostConfig() {
         calls.push(['costs'])
+        if (pendingCostConfigErrors && pendingCostConfigErrors.shift()) {
+          throw new Error('NEAR cost config unavailable')
+        }
         return nearCostConfig()
       },
       async broadcastSignedTransactionAndWait(transaction) {
@@ -241,7 +280,13 @@ function harness({
       }
     }
   })
-  return { handler, calls, signer, revoke: () => (authorized = false) }
+  return {
+    handler,
+    calls,
+    signer,
+    fundingTaskIntents,
+    revoke: () => (authorized = false)
+  }
 }
 
 test('returns the active NEAR chain without authorization', async () => {
@@ -879,4 +924,372 @@ test('failed PEA derivation rejects without signing as the public NEAR account',
   ).rejects.toThrow('Incognito NEAR identity is unavailable')
   expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
   expect(state.calls.some(call => call[0] === 'accessKey')).toBe(false)
+})
+
+const fundedBalance = '10000000000000000000000000'
+const transferRequest = {
+  method: 'signAndSendTransaction',
+  params: [
+    { signerId: address, receiverId: 'recipient.testnet', actions: [{ type: 'Transfer', params: { deposit: '1' } }] }
+  ]
+}
+const batchRequest = (deposit = '0') => ({
+  method: 'signAndSendTransactions',
+  params: [
+    {
+      transactions: [
+        { receiverId: 'one.testnet', actions: [{ methodName: 'one', args: {}, gas: '1', deposit }] },
+        { receiverId: 'two.testnet', actions: [{ methodName: 'two', args: {}, gas: '2', deposit }] }
+      ]
+    }
+  ]
+})
+
+test('opens a Station-marked NEAR review when only the fee is short', async () => {
+  // Deposits are covered, the balance only lacks storage and prepaid gas.
+  const state = harness({
+    gasStationAvailable: true,
+    accountAmountRaw: '1',
+    accountAmounts: ['1', fundedBalance, fundedBalance]
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).resolves.toEqual(
+    { transaction: { hash: 'hash' }, status: { SuccessValue: '' } }
+  )
+  const approval = state.calls.find(call => call[0] === 'approval')
+  expect(approval[2]).toMatchObject({ stationPaysGas: true })
+  expect(approval[2].nearFee).toMatchObject({
+    depositsRaw: '1',
+    transactionCount: 1
+  })
+  expect(approval[2].nearFee.requiredNativeRaw).toMatch(/^(0|[1-9]\d*)$/)
+  expect(approval[2].selectable).toBeUndefined()
+})
+
+test('rejects a NEAR batch whose deposits exceed the balance even with the Station', async () => {
+  const state = harness({ gasStationAvailable: true, accountAmountRaw: '0' })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).rejects.toMatchObject(
+    { code: -32603 }
+  )
+  expect(state.calls.some(call => call[0] === 'approval')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('offers the payer choice once per batch and marks settled Station batches', async () => {
+  const state = harness({ gasStationAvailable: true, fundingTaskStatus: 'completed' })
+  await expect(
+    state.handler.request(batchRequest(), 'https://dapp.example', {})
+  ).resolves.toHaveLength(2)
+  const approvals = state.calls.filter(call => call[0] === 'approval')
+  expect(approvals).toHaveLength(2)
+  expect(approvals[0][2].nearFee).toMatchObject({ transactionCount: 2 })
+  expect(approvals[0][2].stationPaysGas).toBeUndefined()
+  expect(approvals[0][2].selectable).toBeUndefined()
+  expect(state.fundingTaskIntents).toEqual(['dapp:approval:1'])
+  expect(approvals[1][2]).toMatchObject({
+    selectable: false,
+    stationPaysGas: true
+  })
+  expect(approvals[1][2].nearFee).toMatchObject({ transactionCount: 2 })
+  expect(approvals[1][2].batchDeadlineAt).toBeLessThanOrEqual(Date.now() + 10 * 60_000)
+  expect(approvals[1][2].batchDeadlineAt).toBeGreaterThan(Date.now())
+  expect(state.calls.filter(call => call[0] === 'broadcast')).toHaveLength(2)
+})
+
+test('Gas Token batch follow-ups show the fee without Station window state', async () => {
+  const state = harness({ gasStationAvailable: true, fundingTaskStatus: 'failed' })
+  await expect(
+    state.handler.request(batchRequest(), 'https://dapp.example', {})
+  ).resolves.toHaveLength(2)
+  const approvals = state.calls.filter(call => call[0] === 'approval')
+  expect(approvals[1][2].selectable).toBe(false)
+  expect(approvals[1][2].stationPaysGas).toBeUndefined()
+  expect(approvals[1][2].batchDeadlineAt).toBeUndefined()
+})
+
+test('does not broadcast any batch transaction after a mid-batch rejection', async () => {
+  const state = harness({ approvals: [{ approved: true }, { approved: false }] })
+  await expect(state.handler.request(batchRequest(), 'https://dapp.example', {})).rejects.toMatchObject(
+    { code: 4001 }
+  )
+  expect(state.calls.filter(call => call[0] === 'confirm')).toHaveLength(1)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('refuses to sign or broadcast when the access-key nonce moved', async () => {
+  const atConfirm = harness({ accessKeyNonces: ['7', '9'] })
+  await expect(
+    atConfirm.handler.request(transferRequest, 'https://dapp.example', {})
+  ).rejects.toMatchObject({ code: 4100 })
+  expect(atConfirm.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(atConfirm.calls.some(call => call[0] === 'broadcast')).toBe(false)
+  expect(atConfirm.calls.some(call => call[0] === 'cancel')).toBe(true)
+
+  const atBroadcast = harness({ accessKeyNonces: ['7', '7', '7', '9'] })
+  await expect(
+    atBroadcast.handler.request(transferRequest, 'https://dapp.example', {})
+  ).rejects.toMatchObject({ code: 4100 })
+  expect(atBroadcast.calls.some(call => call[0] === 'confirm')).toBe(true)
+  expect(atBroadcast.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('refuses to sign when the balance is still short after Station funding', async () => {
+  const state = harness({ gasStationAvailable: true, accountAmountRaw: '1' })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).rejects.toMatchObject({
+    code: -32603
+  })
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'cancel')).toBe(true)
+})
+
+test('does not sign after the account changes while the approval is open', async () => {
+  const state = harness({
+    onApproval: () => {
+      state.revoke()
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).rejects.toThrow(
+    'Site connection was revoked'
+  )
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('a review refresh re-bases the batch nonce and only signs the replacement', async () => {
+  let refreshed = null
+  const state = harness({
+    gasStationAvailable: true,
+    accessKeyNonces: ['7', '20', '20', '20', '20'],
+    onApproval: async () => {
+      const options = state.calls.find(call => call[0] === 'approval')[3]
+      refreshed = await options.onReviewRefresh()
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).resolves.toMatchObject(
+    { transaction: { hash: 'hash' } }
+  )
+  const prepared = state.calls.filter(call => call[0] === 'prepare')
+  expect(prepared.map(call => call[2].transaction.nonce)).toEqual(['8', '21'])
+  expect(state.calls.filter(call => call[0] === 'cancel').map(call => call[2])).toEqual([
+    prepared[0][3]
+  ])
+  expect(state.calls.find(call => call[0] === 'confirm')[2]).toBe(prepared[1][3])
+  expect(refreshed.review.expiresAt).toBeGreaterThan(Date.now())
+  expect(refreshed.nearFee).toMatchObject({ transactionCount: 1 })
+})
+
+test('a refresh after the first signature keeps nonces and rejects a moved chain nonce', async () => {
+  let seenApprovals = 0
+  const kept = harness({
+    approvals: [{ approved: true }, { approved: true }],
+    accessKeyNonces: ['7', '7', '7', '7'],
+    onApproval: async () => {
+      seenApprovals += 1
+      if (seenApprovals === 2) {
+        const options = stateKept.calls.filter(call => call[0] === 'approval').at(-1)[3]
+        await options.onReviewRefresh()
+      }
+    }
+  })
+  const stateKept = kept
+  await expect(kept.handler.request(batchRequest(), 'https://dapp.example', {})).resolves.toHaveLength(2)
+  expect(
+    kept.calls.filter(call => call[0] === 'prepare').map(call => call[2].transaction.nonce)
+  ).toEqual(['8', '9', '9'])
+  expect(kept.calls.filter(call => call[0] === 'broadcast')).toHaveLength(2)
+
+  let refreshError = null
+  let approvalsSeen = 0
+  const moved = harness({
+    approvals: [{ approved: true }, { approved: false }],
+    accessKeyNonces: ['7', '7', '7', '9'],
+    onApproval: async () => {
+      approvalsSeen += 1
+      if (approvalsSeen === 2) {
+        const options = moved.calls.filter(call => call[0] === 'approval').at(-1)[3]
+        try {
+          await options.onReviewRefresh()
+        } catch (error) {
+          refreshError = error
+        }
+      }
+    }
+  })
+  await expect(moved.handler.request(batchRequest(), 'https://dapp.example', {})).rejects.toMatchObject({
+    code: 4001
+  })
+  expect(refreshError).toMatchObject({ code: 4100 })
+  expect(moved.calls.filter(call => call[0] === 'confirm')).toHaveLength(1)
+  expect(moved.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('approvals wait outside the account lock and re-acquire it to sign', async () => {
+  let chain = Promise.resolve()
+  const runActiveOperation = operation => {
+    const run = chain.then(operation)
+    chain = run.then(
+      () => {},
+      () => {}
+    )
+    return run
+  }
+  let concurrentOutcome = null
+  const state = harness({
+    lock: runActiveOperation,
+    onApproval: async () => {
+      // Deadlocks if the survey still holds the account lock while the window is open.
+      concurrentOutcome = await Promise.race([
+        runActiveOperation(async () => 'account-switched').then(() => 'switched'),
+        new Promise(resolve => setTimeout(() => resolve('stuck'), 200))
+      ])
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).resolves.toMatchObject(
+    { transaction: { hash: 'hash' } }
+  )
+  expect(concurrentOutcome).toBe('switched')
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(true)
+})
+
+test('NEAR Station approval windows share one batch clock', async () => {
+  const { longApprovalTimeoutMs, EXTENDED_APPROVAL_TIMEOUT_MS, PendingRequestsManager } = await import(
+    '../../../src/background/surface/pending-requests.ts'
+  )
+  expect(longApprovalTimeoutMs('evmTransaction', { stationPaysGas: true })).toBe(
+    EXTENDED_APPROVAL_TIMEOUT_MS
+  )
+  expect(longApprovalTimeoutMs('nearTransaction', { stationPaysGas: false })).toBeUndefined()
+  expect(longApprovalTimeoutMs('nearTransaction', { stationPaysGas: true })).toBe(
+    EXTENDED_APPROVAL_TIMEOUT_MS
+  )
+  const remaining = 60_000
+  const bounded = longApprovalTimeoutMs('nearTransaction', {
+    stationPaysGas: true,
+    batchDeadlineAt: Date.now() + remaining
+  })
+  expect(bounded).toBeGreaterThan(remaining - 2_000)
+  expect(bounded).toBeLessThanOrEqual(remaining)
+
+  const manager = new PendingRequestsManager()
+  const batchDeadlineAt = Date.now() + remaining
+  const stationId = manager.create(
+    'https://dapp.example',
+    'nearTransaction',
+    { stationPaysGas: true, batchDeadlineAt },
+    'wallet',
+    'account',
+    'mainnet',
+    0
+  )
+  const stationDeadline = manager.extend(stationId)
+  const gasTokenWindow = manager.create(
+    'https://dapp.example',
+    'nearTransaction',
+    {},
+    'wallet',
+    'account',
+    'mainnet',
+    0
+  )
+  const gasTokenEntry = manager.get(gasTokenWindow)
+  const gasTokenDeadline = manager.extend(gasTokenWindow)
+  manager.cancel(stationId)
+  manager.cancel(gasTokenWindow)
+  expect(stationDeadline).toBeLessThanOrEqual(batchDeadlineAt)
+  // Without the batch clock, an extension still lands on the fixed ten-minute deadline.
+  expect(gasTokenDeadline).toBe(gasTokenEntry.timestamp + EXTENDED_APPROVAL_TIMEOUT_MS)
+})
+
+test('sign-and-send reviews show the batch fee even without the Station', async () => {
+  const state = harness({ gasStationAvailable: false })
+  await expect(
+    state.handler.request(batchRequest(), 'https://dapp.example', {})
+  ).resolves.toHaveLength(2)
+  const approvals = state.calls.filter(call => call[0] === 'approval')
+  expect(approvals[0][2].nearFee).toMatchObject({ transactionCount: 2 })
+  expect(approvals[0][2].stationPaysGas).toBeUndefined()
+  expect(approvals[0][2].selectable).toBeUndefined()
+  expect(approvals[1][2].nearFee).toMatchObject({ transactionCount: 2 })
+  expect(approvals[1][2]).toMatchObject({ selectable: false })
+  expect(approvals[1][2].stationPaysGas).toBeUndefined()
+  expect(state.calls.filter(call => call[0] === 'broadcast')).toHaveLength(2)
+})
+
+
+test('a failed review refresh discards the unseen replacement before signing', async () => {
+  let refreshError = null
+  const state = harness({
+    // The refresh prepares its replacement, then authorization fails on re-validation.
+    authorizationReadFailures: [false, false, false, true],
+    onApproval: async () => {
+      const options = state.calls.find(call => call[0] === 'approval')[3]
+      try {
+        await options.onReviewRefresh()
+      } catch (error) {
+        refreshError = error
+      }
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).resolves.toMatchObject(
+    { transaction: { hash: 'hash' } }
+  )
+  expect(refreshError).toMatchObject({ message: 'Site connection was revoked' })
+  const prepared = state.calls.filter(call => call[0] === 'prepare')
+  expect(prepared).toHaveLength(2)
+  // The page never showed the replacement, so it is cancelled and never signed.
+  expect(state.calls.filter(call => call[0] === 'cancel').map(call => call[2])).toContain(
+    prepared[1][3]
+  )
+  expect(state.calls.find(call => call[0] === 'confirm')[2]).toBe(prepared[0][3])
+})
+
+test('a failed batch refresh leaves the reviewed nonce state untouched', async () => {
+  let refreshError = null
+  const state = harness({
+    // The chain nonce moved and the refreshed fee read fails; nothing may commit.
+    accessKeyNonces: ['7', '20', '20', '20'],
+    costConfigErrors: [false, true],
+    onApproval: async () => {
+      const options = state.calls.find(call => call[0] === 'approval')[3]
+      try {
+        await options.onReviewRefresh()
+      } catch (error) {
+        refreshError = error
+      }
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).rejects.toMatchObject(
+    { code: 4100 }
+  )
+  expect(refreshError).toBeTruthy()
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('a replacement command that fails to prepare never commits the staged refresh', async () => {
+  let refreshError = null
+  const state = harness({
+    // The staged nonce is 20, but the Worker cannot prepare the replacement command;
+    // the still-displayed review keeps the original nonce state, so the moved chain
+    // nonce fails the confirm re-check instead of signing a stale command.
+    accessKeyNonces: ['7', '20', '20', '20'],
+    prepareErrors: [false, new Error('NEAR signing worker unavailable')],
+    onApproval: async () => {
+      const options = state.calls.find(call => call[0] === 'approval')[3]
+      try {
+        await options.onReviewRefresh()
+      } catch (error) {
+        refreshError = error
+      }
+    }
+  })
+  await expect(state.handler.request(transferRequest, 'https://dapp.example', {})).rejects.toMatchObject(
+    { code: 4100 }
+  )
+  expect(refreshError).toMatchObject({ message: 'NEAR signing worker unavailable' })
+  // Only the original command was ever prepared, and nothing was signed or sent.
+  expect(state.calls.filter(call => call[0] === 'prepare')).toHaveLength(1)
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
 })

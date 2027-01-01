@@ -93,6 +93,37 @@ export function calculateNearGasFunding(input: NearGasFundingRequirement): strin
   return (shortfall + parseNativeAmount(input.transactionGas)).toString()
 }
 
+export interface NearDAppGasFundingRequirement {
+  readonly nativeBalance: string
+  /** Attached deposits only; storage is covered by `requiredNativeRaw`. */
+  readonly depositsRaw: string
+  /** Total gas units the batch may burn, protocol and attached combined. */
+  readonly gasUnits: string
+  /** deposits + storage reserve + maximum fee, as the broadcast balance check uses. */
+  readonly requiredNativeRaw: string
+}
+
+export function nearDAppGasBudgetYocto(gasUnits: string): string {
+  return (parseNativeAmount(gasUnits) * (NEAR_TGAS_YOCTO / 1_000_000_000_000n)).toString()
+}
+
+/**
+ * dApp batch funding: the wallet's reserve-plus-gas rule, but never below what the protocol's
+ * prepayment check still lacks. Unused prepaid gas refunds to the user's address in NEAR.
+ */
+export function calculateNearDAppGasFunding(input: NearDAppGasFundingRequirement): string {
+  const gasBudget = nearDAppGasBudgetYocto(input.gasUnits)
+  const wallet = BigInt(
+    calculateNearGasFunding({
+      nativeBalance: input.nativeBalance,
+      nativePrincipal: input.depositsRaw,
+      transactionGas: gasBudget
+    })
+  )
+  const prepay = parseNativeAmount(input.requiredNativeRaw) - parseNativeAmount(input.nativeBalance)
+  return (wallet > prepay ? wallet : prepay < 0n ? 0n : prepay).toString()
+}
+
 /**
  * NEAR needed to create an inactive implicit account and run its first transaction. The account
  * has nothing else to spend, so this covers the attached deposits and never falls below the gas

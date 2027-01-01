@@ -33,17 +33,19 @@ export async function confirmWithGasStation(input: {
     readonly review: GasStationReview
     readonly feeKey: string
     readonly continuation: GasStationFundingContinuation
-    readonly activity: GasStationFundingActivityIntent
+    readonly activity?: GasStationFundingActivityIntent
     readonly expiresAt: number
     readonly continue: (task: GasStationFundingTask) => Promise<void>
     readonly describeError: (cause: unknown) => string
+    readonly describeCompletedError?: (cause: unknown) => string
   }) => Promise<{ error: string | null; resumable?: boolean } | undefined>
   readonly feeKey: string
   readonly continuation: GasStationFundingContinuation
-  readonly activity: GasStationFundingActivityIntent
+  readonly activity?: GasStationFundingActivityIntent
   readonly expiresAt: number
   readonly continue: (task?: GasStationFundingTask) => Promise<void>
   readonly describeError: (cause: unknown) => string
+  readonly describeCompletedError?: (cause: unknown) => string
   readonly t?: Translator
 }): Promise<{ error: string | null }> {
   const t = input.t ?? english
@@ -85,7 +87,8 @@ export async function confirmWithGasStation(input: {
     activity: input.activity,
     expiresAt: input.expiresAt,
     continue: input.continue,
-    describeError: input.describeError
+    describeError: input.describeError,
+    describeCompletedError: input.describeCompletedError
   })
   return settle(result)
 }

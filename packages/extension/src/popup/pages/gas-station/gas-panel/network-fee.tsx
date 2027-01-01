@@ -101,12 +101,14 @@ export interface NetworkFeeConfirmInput {
   readonly payWithWallet: () => Promise<void>
   readonly station?: {
     readonly continuation: GasStationFundingContinuation
-    readonly activity: GasStationFundingActivityIntent
+    /** Omitted by dApp transactions, which keep their Activity visible. */
+    readonly activity?: GasStationFundingActivityIntent
     readonly expiresAt: number
     readonly beforeFund?: () => Promise<void>
     readonly onFundFailed?: () => void
     readonly onComplete?: (task?: GasStationFundingTask) => Promise<void>
     readonly describeError?: (cause: unknown) => string
+    readonly describeCompletedError?: (cause: unknown) => string
   }
 }
 
@@ -121,8 +123,14 @@ export type NetworkFeeProps = {
   readonly feeSelection?: EvmFeeSelection
   readonly onFeeSelectionChange?: (selection: EvmFeeSelection) => void | Promise<void>
   readonly loading?: boolean
+  /** Disable fee edits during submission without hiding the last reviewed quote. */
+  readonly interactionDisabled?: boolean
   readonly onStateChange?: (state: NetworkFeeState) => void
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
+  /** Replaces the in-window Deposit navigation; approval pages open a wallet tab instead. */
+  readonly onDeposit?: () => void
+  readonly appearance?: 'wallet' | 'approval'
+  readonly tierAmounts?: Partial<Record<'low' | 'standard' | 'fast', string>>
   readonly fallback?: ReactNode
 }
 
@@ -147,8 +155,12 @@ const ManagedNetworkFee = forwardRef<
     feeSelection = DEFAULT_FEE_SELECTION,
     onFeeSelectionChange,
     loading = false,
+    interactionDisabled = false,
     onStateChange,
     loadTierPreviews,
+    onDeposit,
+    appearance,
+    tierAmounts,
     fallback
   },
   ref
@@ -435,10 +447,11 @@ const ManagedNetworkFee = forwardRef<
     readonly review: GasStationReview
     readonly feeKey: string
     readonly continuation: GasStationFundingContinuation
-    readonly activity: GasStationFundingActivityIntent
+    readonly activity?: GasStationFundingActivityIntent
     readonly expiresAt: number
     readonly continue: (task: GasStationFundingTask) => Promise<void>
     readonly describeError: (cause: unknown) => string
+    readonly describeCompletedError?: (cause: unknown) => string
   }) => {
     if (request.review.feeKey !== request.feeKey) {
       return { error: t('gasStation.quoteRefresh') }
@@ -457,6 +470,7 @@ const ManagedNetworkFee = forwardRef<
       },
       continue: request.continue,
       describeError: request.describeError,
+      describeCompletedError: request.describeCompletedError,
       t
     })
   }
@@ -508,6 +522,9 @@ const ManagedNetworkFee = forwardRef<
       const describeError =
         input.station.describeError ??
         ((cause: unknown) => gasStationFeedback(cause, t, t('gasStation.gasRequestIncomplete')))
+      const describeCompletedError =
+        input.station.describeCompletedError ??
+        ((cause: unknown) => (cause instanceof Error ? cause.message : t('dapp.gasReadyRetry')))
       // Show the submission view before preparing funding, which can wait on the network.
       // A kept task already has its amount; otherwise drop one left by an earlier attempt.
       setNetworkFeeFunding(sessionKey, {
@@ -522,7 +539,14 @@ const ManagedNetworkFee = forwardRef<
           walletSource: walletSourceRef.current,
           review: current.review,
           resume: resuming
-            ? () => runGasStationFunding({ sessionKey, continue: continueTask, describeError, t })
+            ? () =>
+                runGasStationFunding({
+                  sessionKey,
+                  continue: continueTask,
+                  describeError,
+                  describeCompletedError,
+                  t
+                })
             : undefined,
           openReview: async () => openReview(),
           draft,
@@ -535,6 +559,7 @@ const ManagedNetworkFee = forwardRef<
           expiresAt: input.station.expiresAt,
           continue: continueTask,
           describeError,
+          describeCompletedError,
           t
         })
       } finally {
@@ -557,7 +582,9 @@ const ManagedNetworkFee = forwardRef<
         fundingAmountRaw: nearChain ? nearFunding.amountRaw : undefined,
         tokenAmountRaw: tokenFeeRaw,
         loading: loading || nearFunding.loading,
-        details: fee.details ?? null
+        details: fee.details
+          ? { ...fee.details, tierMaximumFeeWei: tierAmounts, l1FeeWei: fee.l1FeeWei }
+          : null
       },
       nativeDecimals,
       nativeSymbol,
@@ -577,6 +604,7 @@ const ManagedNetworkFee = forwardRef<
         preview={preview}
         usd={stationFee.displayUsd}
         loading={loading || nearFunding.loading}
+        disabled={interactionDisabled}
         amount={formatBaseUnitAmount(fee.raw, fee.decimals)}
         symbol={formatSymbol(fee.symbol)}
         feeSelection={feeSelection}
@@ -584,6 +612,8 @@ const ManagedNetworkFee = forwardRef<
         onTierChange={tier => void onFeeSelectionChange?.({ kind: 'tier', tier })}
         onSelectionChange={onFeeSelectionChange}
         loadTierPreviews={loadTierPreviews}
+        onDeposit={onDeposit}
+        appearance={appearance}
       />
     )
   }

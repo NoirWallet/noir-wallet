@@ -31,6 +31,14 @@ export class GasStationFundingLockedError extends Error {
   }
 }
 
+/** The gas payment settled but the funded balance is not visible on-chain yet. */
+export class GasStationFundingPendingError extends Error {
+  constructor() {
+    super('Gas Station funding is waiting for the funded balance')
+    this.name = 'GasStationFundingPendingError'
+  }
+}
+
 export interface GasStationFundingContinuationDeps {
   readonly now: () => number
   readonly isUnlocked: () => Promise<boolean>
@@ -48,6 +56,8 @@ export interface GasStationFundingContinuationDeps {
   readonly openHardwareSignTab: (transactionId: string) => Promise<void>
   /** Resolves once the funded account can sign, which takes a moment when funding created it. */
   readonly waitForNearAccount: (accountId: string) => Promise<void>
+  /** Reads a native balance in base units for the task's chain family; null when the RPC cannot answer. */
+  readonly readNativeBalance: (chainId: string, address: string) => Promise<string | null>
 }
 
 function originHash(graph: {
@@ -60,6 +70,20 @@ async function assertContinuationScope(
   task: GasStationFundingTask,
   deps: GasStationFundingContinuationDeps
 ): Promise<void> {
+  await assertUnlockedContinuationScope(task, deps)
+  const now = deps.now()
+  if (!(task.expiresAt > now)) {
+    throw new GasStationReviewExpiredError('The reviewed transaction expired. Review it again.')
+  }
+  if (task.continuation.kind === 'swap' && !(task.continuation.binding.expiresAt > now)) {
+    throw new GasStationReviewExpiredError('The swap quote expired. Get a new quote.')
+  }
+}
+
+async function assertUnlockedContinuationScope(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<void> {
   if (!(await deps.isUnlocked())) throw new GasStationFundingLockedError()
   const active = await deps.readActiveScope()
   if (
@@ -69,13 +93,6 @@ async function assertContinuationScope(
     active.accountId !== task.accountId
   ) {
     throw new GasStationFundingLockedError()
-  }
-  const now = deps.now()
-  if (!(task.expiresAt > now)) {
-    throw new GasStationReviewExpiredError('The reviewed transaction expired. Review it again.')
-  }
-  if (task.continuation.kind === 'swap' && !(task.continuation.binding.expiresAt > now)) {
-    throw new GasStationReviewExpiredError('The swap quote expired. Get a new quote.')
   }
 }
 
@@ -581,11 +598,37 @@ async function continueSwap(
   return submitSwap()
 }
 
+export class GasStationFundingExpiredError extends Error {
+  constructor() {
+    super('Gas was sent but has not arrived yet. The transaction was not signed.')
+    this.name = 'GasStationFundingExpiredError'
+  }
+}
+
+async function continueDappTransaction(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<GasStationFundingResult> {
+  if (task.continuation.kind !== 'dapp-transaction') {
+    throw new Error('Invalid dApp transaction continuation')
+  }
+  await assertUnlockedContinuationScope(task, deps)
+  const balance = await deps.readNativeBalance(task.chainId, task.continuation.sourceAddress)
+  // Completion wins over expiry: the approval page refreshes an expired review and reuses the task.
+  if (balance !== null && BigInt(balance) >= BigInt(task.continuation.requiredNativeRaw)) {
+    return { kind: 'dapp-transaction', status: 'funded' }
+  }
+  if (task.expiresAt > deps.now()) throw new GasStationFundingPendingError()
+  throw new GasStationFundingExpiredError()
+}
+
 export async function continueGasStationFunding(
   task: GasStationFundingTask,
   deps: GasStationFundingContinuationDeps,
   checkpointApproval: (approvalId: string) => Promise<void>
 ): Promise<GasStationFundingResult> {
+  // dApp transactions only wait for the funded balance; expiry is decided inside the branch.
+  if (task.continuation.kind === 'dapp-transaction') return continueDappTransaction(task, deps)
   await assertContinuationScope(task, deps)
   const { continuation } = task
   if (continuation.kind === 'swap' && continuation.approvalMode === 'combined' && deps.combined) {

@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import {
   calculateGasFunding,
   calculateNearGasFunding,
+  nearDAppGasBudgetYocto,
   nearTransactionGasYocto,
   remainingNativeRaw,
   resolveNativePrincipalRaw,
@@ -158,10 +159,7 @@ test('fee payer balance notices distinguish native gas from Gas Station funding'
   )
   // A token send reads the native balance from the portfolio, which can still be loading when
   // the review opens. Unknown must not be reported as a shortfall on the Gas Token tab.
-  assert.equal(
-    resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: null }),
-    null
-  )
+  assert.equal(resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: null }), null)
   assert.equal(
     resolveGasPayerBalanceNotice({
       ...base,
@@ -1702,6 +1700,7 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
       }
     }),
     signGasRequest: signedGasRequest,
+    readSignerKeyDomainId: async () => 'wallet',
     now: () => 1_000,
     createId: () => `task-${++createdIds}`,
     storage,
@@ -1807,6 +1806,7 @@ test('Request gas signs an unbound recipient instead of checking or binding the 
       assert.equal(input.chain, 'eth')
       return { time: 1, signature: 'unbound-sig' }
     },
+    readSignerKeyDomainId: async () => 'wallet',
     now: () => 1_000,
     createId: () => crypto.randomUUID(),
     storage,
@@ -1865,6 +1865,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
       gasRequest: async () => ({ id: 'gas-2', status: 'RELEASED', error: null })
     }),
     signGasRequest: signedGasRequest,
+    readSignerKeyDomainId: async () => 'wallet',
     continueTask: async () => {
       continued = true
       assert.fail('Released gas must not continue the transaction')
@@ -2211,6 +2212,7 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
       })
     }),
     signGasRequest: signedGasRequest,
+    readSignerKeyDomainId: async () => 'wallet',
     now: () => 1_000,
     createId: () => 'task-near',
     storage,
@@ -2410,6 +2412,7 @@ test('NEAR Gas Station swap retires the Activity placeholder after the swap comp
       })
     }),
     signGasRequest: signedGasRequest,
+    readSignerKeyDomainId: async () => 'wallet',
     now: () => 1_000,
     createId: () => 'task-near-swap',
     storage,
@@ -2560,10 +2563,462 @@ test('Completed Gas Station funding retires leftover created placeholders on res
       }
     }),
     signGasRequest: signedGasRequest,
+    readSignerKeyDomainId: async () => 'wallet',
     now: () => 2_000,
     storage
   })
   assert.equal((await repository.get(activityScope, leftover.transactionId)).root.status, 'created')
   await coordinator.resume()
   assert.equal(await repository.get(activityScope, leftover.transactionId), null)
+})
+
+async function dappFundingFixture() {
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
+  const { continueGasStationFunding } =
+    await import('../../../src/background/gas-station/gas-station-funding-continuation.ts')
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      if (state.storageWriteFailures > 0) {
+        state.storageWriteFailures--
+        throw new Error('storage unavailable')
+      }
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const submittedKeys = []
+  const polled = []
+  const signedExpected = []
+  const repositoryCalls = []
+  const repository = {
+    async get(...args) {
+      repositoryCalls.push(['get', ...args])
+      return null
+    },
+    async list(...args) {
+      repositoryCalls.push(['list', ...args])
+      return []
+    }
+  }
+  const state = {
+    balance: '0',
+    now: 1_000,
+    createError: null,
+    signError: null,
+    signerWallet: 'wallet',
+    storageWriteFailures: 0
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const deps = {
+    now: () => state.now,
+    isUnlocked: async () => true,
+    readActiveScope: async () => scope,
+    router: () => null,
+    near: () => null,
+    rhea: null,
+    rheaActions: () => null,
+    combined: null,
+    confidential: () => null,
+    openHardwareSignTab: async () => {},
+    waitForNearAccount: async () => {},
+    readNativeBalance: async () => state.balance
+  }
+  let created = 0
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async request => {
+        if (state.createError) throw state.createError
+        submittedKeys.push(request.idempotency_key)
+        return { id: `gas-${submittedKeys.length}`, status: 'SETTLED' }
+      },
+      gasRequest: async id => {
+        polled.push(id)
+        return { id, status: 'SETTLED', error: null, tx_hash: `0x${'a'.repeat(64)}` }
+      }
+    }),
+    signGasRequest: async (request, expectedKeyDomainId) => {
+      if (state.signError) throw state.signError
+      signedExpected.push(expectedKeyDomainId)
+      return { time: state.now, signature: 'sig' }
+    },
+    readSignerKeyDomainId: async () => state.signerWallet,
+    now: () => state.now,
+    createId: () => `task-${++created}`,
+    storage,
+    continueTask: (task, checkpointApproval) =>
+      continueGasStationFunding(task, deps, checkpointApproval)
+  })
+  const address = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd'
+  const input = (expiresAt = 2_000) => ({
+    chainId: 'eip155:1',
+    chain: 'eth',
+    recipient: address,
+    amount: '24',
+    intentKey: 'dapp:request-1',
+    expiresAt,
+    continuation: { kind: 'dapp-transaction', sourceAddress: address, requiredNativeRaw: '30' }
+  })
+  const seedTask = (patch = {}) => ({
+    id: 'task-seed',
+    idempotencyKey: 'key-seed',
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    unlockEpoch: 'epoch',
+    chainId: 'eip155:1',
+    chain: 'eth',
+    recipient: address,
+    amount: '24',
+    intentKey: 'dapp:request-1',
+    expiresAt: 2_000,
+    transactionId: 'transaction:evm:seed',
+    segmentId: 'segment:evm:seed',
+    continuation: { kind: 'dapp-transaction', sourceAddress: address, requiredNativeRaw: '30' },
+    createdAt: 900,
+    updatedAt: 900,
+    status: 'failed',
+    gasStatus: 'REJECTED',
+    gasRequestId: 'gas-9',
+    gasSubmission: null,
+    gasTxHash: null,
+    error: 'stopped',
+    result: null,
+    ...patch
+  })
+  const seed = patch => {
+    stored.set('gas_station_funding_tasks_v1', [seedTask(patch)])
+  }
+  return {
+    coordinator,
+    state,
+    submittedKeys,
+    polled,
+    signedExpected,
+    repositoryCalls,
+    input,
+    seed,
+    stored
+  }
+}
+
+test('dApp funding waits for the on-chain balance and completes without signing', async () => {
+  const { coordinator, state, submittedKeys, repositoryCalls, input } = await dappFundingFixture()
+  const task = await coordinator.start(input())
+  assert.equal(task.status, 'funding')
+  assert.equal(task.activity, undefined)
+  await coordinator.resume()
+  let current = await coordinator.get(task.id)
+  assert.equal(current.status, 'submitting')
+  assert.equal(current.gasStatus, 'SETTLED')
+  assert.deepEqual(submittedKeys, [current.idempotencyKey])
+  // A missing balance keeps the task waiting instead of failing it.
+  await coordinator.resume()
+  assert.equal((await coordinator.get(task.id)).status, 'submitting')
+  state.balance = '30'
+  await coordinator.resume()
+  current = await coordinator.get(task.id)
+  assert.equal(current.status, 'completed')
+  assert.equal(current.result.kind, 'dapp-transaction')
+  assert.equal(current.result.status, 'funded')
+  assert.equal(submittedKeys.length, 1)
+  // Restarting the same review reuses the completed task without paying again.
+  const again = await coordinator.start(input(3_000))
+  assert.equal(again.id, task.id)
+  assert.equal(again.status, 'completed')
+  await coordinator.resume()
+  assert.equal(submittedKeys.length, 1)
+  // dApp tasks never create an Activity placeholder; only null-probing retire reads appear.
+  assert.ok(repositoryCalls.length > 0)
+  assert.ok(repositoryCalls.every(call => call[0] === 'get'))
+})
+
+test('dApp funding fails only when the balance never arrives before expiry', async () => {
+  const { coordinator, state, input } = await dappFundingFixture()
+  const task = await coordinator.start(input())
+  await coordinator.resume()
+  assert.equal((await coordinator.get(task.id)).status, 'submitting')
+  state.now = 2_500
+  await coordinator.resume()
+  const failed = await coordinator.get(task.id)
+  assert.equal(failed.status, 'failed')
+  // Background persists the message key; the session localizes it for the active language.
+  assert.equal(failed.error, 'gasStation.gasSentNotArrived')
+})
+
+test('a settled-but-failed dApp task is restored to the balance check', async () => {
+  const { coordinator, state, submittedKeys, input, seed } = await dappFundingFixture()
+  seed({ status: 'failed', gasStatus: 'SETTLED', error: 'continuation broke' })
+  const restored = await coordinator.start(input(4_000))
+  assert.equal(restored.id, 'task-seed')
+  assert.equal(restored.status, 'submitting')
+  assert.equal(restored.expiresAt, 4_000)
+  state.balance = '30'
+  await coordinator.resume()
+  const completed = await coordinator.get('task-seed')
+  assert.equal(completed.status, 'completed')
+  // No new gas request: the payment had already settled.
+  assert.deepEqual(submittedKeys, [])
+})
+
+test('REJECTED releases the idempotency key while FAILED re-queries the same request', async () => {
+  {
+    const { coordinator, state, submittedKeys, input, seed } = await dappFundingFixture()
+    seed({ gasStatus: 'REJECTED' })
+    const fresh = await coordinator.start(input())
+    assert.notEqual(fresh.id, 'task-seed')
+    state.balance = '30'
+    await coordinator.resume()
+    assert.equal((await coordinator.get(fresh.id)).status, 'completed')
+    assert.equal(submittedKeys.length, 1)
+    assert.notEqual(submittedKeys[0], 'key-seed')
+  }
+  {
+    const { coordinator, state, submittedKeys, polled, input, seed } = await dappFundingFixture()
+    seed({ gasStatus: 'FAILED' })
+    const restored = await coordinator.start(input())
+    assert.equal(restored.id, 'task-seed')
+    assert.equal(restored.gasStatus, 'PENDING')
+    state.balance = '30'
+    await coordinator.resume()
+    assert.equal((await coordinator.get('task-seed')).status, 'completed')
+    // The possibly-charged request is only re-queried, never re-created.
+    assert.deepEqual(polled.filter(id => id === 'gas-9').length > 0, true)
+    assert.deepEqual(submittedKeys, [])
+  }
+})
+
+test('an unknown create outcome keeps the idempotency key; a rejection releases it', async () => {
+  const { NoirApiError } = await import('../../../src/services/api/noir-api-client.ts')
+  {
+    const { coordinator, state, submittedKeys, input } = await dappFundingFixture()
+    state.createError = new NoirApiError('Noir API network request failed', null, null)
+    const first = await coordinator.start(input())
+    await coordinator.resume()
+    const failed = await coordinator.get(first.id)
+    assert.equal(failed.status, 'failed')
+    assert.equal(failed.gasSubmission, 'sent')
+    state.createError = null
+    state.balance = '30'
+    // The same task and the same key retry the request.
+    const retried = await coordinator.start(input())
+    assert.equal(retried.id, first.id)
+    await coordinator.resume()
+    assert.equal((await coordinator.get(first.id)).status, 'completed')
+    assert.deepEqual(submittedKeys, [first.idempotencyKey])
+  }
+  {
+    const { coordinator, state, submittedKeys, input } = await dappFundingFixture()
+    state.createError = new NoirApiError(
+      'A new Gas Station submission requires a new attempt.',
+      400,
+      2004
+    )
+    const first = await coordinator.start(input())
+    await coordinator.resume()
+    const failed = await coordinator.get(first.id)
+    assert.equal(failed.status, 'failed')
+    assert.equal(failed.gasSubmission, 'not-accepted')
+    state.createError = null
+    state.balance = '30'
+    const fresh = await coordinator.start(input())
+    assert.notEqual(fresh.id, first.id)
+    await coordinator.resume()
+    assert.equal((await coordinator.get(fresh.id)).status, 'completed')
+    assert.deepEqual(submittedKeys, [fresh.idempotencyKey])
+  }
+})
+
+test('funding pins the Station signing wallet before the first send and reuses it on retries', async () => {
+  const { coordinator, state, submittedKeys, signedExpected, input } = await dappFundingFixture()
+  state.createError = new Error('network down')
+  const first = await coordinator.start(input())
+  await coordinator.resume()
+  const failed = await coordinator.get(first.id)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.gasSubmission, 'sent')
+  assert.equal(failed.signerKeyDomainId, 'wallet')
+  assert.deepEqual(signedExpected, ['wallet'])
+  // The primary wallet changes mid-task; the retry must still sign as the recorded wallet.
+  state.signerWallet = 'wallet-other'
+  state.createError = null
+  state.balance = '30'
+  const retried = await coordinator.start(input())
+  assert.equal(retried.id, first.id)
+  await coordinator.resume()
+  assert.equal((await coordinator.get(first.id)).status, 'completed')
+  assert.deepEqual(signedExpected, ['wallet', 'wallet'])
+  assert.deepEqual(submittedKeys, [first.idempotencyKey])
+})
+
+test('a signing-wallet pin that cannot be persisted stops the gas request', async () => {
+  const { coordinator, state, submittedKeys, signedExpected, input } = await dappFundingFixture()
+  const task = await coordinator.start(input())
+  state.storageWriteFailures = 1
+  await coordinator.resume()
+  const waiting = await coordinator.get(task.id)
+  // Nothing was signed or sent while the pin was only in memory.
+  assert.equal(waiting.status, 'funding')
+  assert.equal(waiting.signerKeyDomainId, undefined)
+  assert.deepEqual(signedExpected, [])
+  assert.deepEqual(submittedKeys, [])
+  // The next advance records the pin and proceeds.
+  state.balance = '30'
+  await coordinator.resume()
+  const completed = await coordinator.get(task.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.signerKeyDomainId, 'wallet')
+  assert.deepEqual(signedExpected, ['wallet'])
+  assert.deepEqual(submittedKeys, [task.idempotencyKey])
+})
+
+test('other continuation kinds still require an activity intent', async () => {
+  const { coordinator, input } = await dappFundingFixture()
+  await assert.rejects(
+    coordinator.start({
+      ...input(),
+      continuation: {
+        kind: 'public-send',
+        assetId: 'eip155:1/slip44:60',
+        recipient: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
+        amountRaw: '1',
+        sourceAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd'
+      }
+    }),
+    /Gas Station funding request is invalid/
+  )
+})
+
+test('a completed dApp task reports its continuation failure through the page copy', async () => {
+  const sessionKey = 'dapp-completed-session'
+  const outcome = await runGasStationFunding(
+    {
+      sessionKey,
+      start: {},
+      continue: async () => {
+        throw new Error('review stale')
+      },
+      describeError: cause => cause.message,
+      describeCompletedError: cause => `custom:${cause.message}`,
+      t: english
+    },
+    {
+      start: async () => ({ id: 'task-1' }),
+      wait: async () => ({ id: 'task-1', status: 'completed', gasStatus: 'SETTLED' })
+    }
+  )
+  assert.deepEqual(outcome, { error: 'custom:review stale', resumable: true })
+  assert.equal(readNetworkFeeSession(sessionKey).fundingTaskId, 'task-1')
+})
+
+test('dApp funding start validates the signer address by chain', async () => {
+  const { coordinator, state } = await dappFundingFixture()
+  const nearInput = (sourceAddress, recipient = sourceAddress) => ({
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient,
+    amount: '24',
+    intentKey: 'dapp:request-near',
+    expiresAt: 2_000,
+    continuation: { kind: 'dapp-transaction', sourceAddress, requiredNativeRaw: '30' }
+  })
+  const task = await coordinator.start(nearInput('alice.near'))
+  assert.equal(task.status, 'funding')
+  assert.equal(task.chainId, 'near:mainnet')
+  await assert.rejects(coordinator.start(nearInput('not an account!')), /invalid/)
+  // NEAR account IDs are canonical, so a different case is a different (invalid) address.
+  await assert.rejects(coordinator.start(nearInput('Alice.near')), /invalid/)
+  await assert.rejects(coordinator.start(nearInput('alice.near', 'bob.near')), /invalid/)
+  // Settle the task so the coordinator's poll timer stops keeping the runner alive.
+  state.balance = '30'
+  await coordinator.resume()
+  assert.equal((await coordinator.get(task.id)).status, 'completed')
+})
+
+test('NEAR dApp funding reads the pending review and covers protocol prepayment', async t => {
+  const near = getNearNetworkConfigs().find(network => network.chainId === 'near:mainnet')
+  let amount = '1000000000000000000000000'
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { id, method, params } = JSON.parse(init.body)
+    const reply = body => Response.json({ jsonrpc: '2.0', id, ...body })
+    if (method === 'status') {
+      return reply({
+        result: {
+          chain_id: near.network,
+          sync_info: { latest_block_hash: '11111111111111111111111111111111' }
+        }
+      })
+    }
+    if (method === 'genesis_config') {
+      return reply({
+        result: {
+          chain_id: near.network,
+          genesis_height: near.genesisHeight,
+          genesis_time: near.genesisTime
+        }
+      })
+    }
+    if (method === 'block') {
+      return reply({ result: { header: { height: near.genesisHeight, hash: near.genesisHash } } })
+    }
+    assert.equal(params.request_type, 'view_account')
+    return reply({
+      result: {
+        amount,
+        locked: '0',
+        code_hash: '11111111111111111111111111111111',
+        storage_usage: 182,
+        storage_paid_at: 0,
+        block_height: 1,
+        block_hash: '11111111111111111111111111111111'
+      }
+    })
+  })
+  const pending = {
+    signerId: 'alice.near',
+    depositsRaw: '1000000000000000000000000',
+    storageReserveRaw: '2000000000000000000000000',
+    maximumFeeRaw: '223182562500000000000',
+    gasUnits: '223182562500',
+    requiredNativeRaw: '3223182562500000000000000'
+  }
+  const deps = overrides => ({
+    network: 'mainnet',
+    isUnavailable: () => false,
+    readQuote: async () => assert.fail('not a swap'),
+    readPendingSwapFunding: async () => null,
+    readPendingNearTransfer: async () => null,
+    readConfidentialPlan: async () => assert.fail('not a confidential plan'),
+    readPendingDAppFunding: async requestId => ({ requestId, ...pending, ...overrides })
+  })
+  const action = { kind: 'dapp-transaction', requestId: 'approval:9' }
+
+  // A low balance funds whatever the protocol prepayment still lacks.
+  assert.deepEqual(await readNearGasStationFunding(action, deps()), {
+    sourceAddress: 'alice.near',
+    accountActive: true,
+    gasAmountRaw: nearDAppGasBudgetYocto(pending.gasUnits),
+    amountRaw: '2223182562500000000000000'
+  })
+  assert.equal(nearDAppGasBudgetYocto('100000000000000'), (10n ** 22n).toString())
+  // Once balance covers the RPC-priced prepayment, the same gas budget still sets the top-up.
+  amount = '5000000000000000000000000'
+  assert.equal((await readNearGasStationFunding(action, deps())).amountRaw, '22318256250000000000')
+  // Deposits are principal and never funded.
+  amount = '1'
+  await assert.rejects(readNearGasStationFunding(action, deps()), /principal/)
+  // Without the still-open review there is nothing to compute from.
+  await assert.rejects(
+    readNearGasStationFunding(action, { ...deps(), readPendingDAppFunding: async () => null }),
+    /unavailable/
+  )
 })

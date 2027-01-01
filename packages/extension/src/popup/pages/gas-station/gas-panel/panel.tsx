@@ -39,7 +39,8 @@ export function GasStationPanel({
   payer,
   stationOnly = false,
   onPayerChange,
-  onDeposit
+  onDeposit,
+  appearance = 'wallet'
 }: {
   operation: GasStationQuoteTarget
   balanceScope: string | null
@@ -48,6 +49,7 @@ export function GasStationPanel({
   stationOnly?: boolean
   onPayerChange: (payer: 'token' | 'station') => void
   onDeposit: () => void
+  appearance?: 'wallet' | 'approval'
 }) {
   const { t } = useTranslation()
   const {
@@ -172,18 +174,26 @@ export function GasStationPanel({
 
   return (
     <div
-      className={`flex w-[254px] flex-col rounded-lg bg-[#313141] p-1 text-white shadow-xl ${
-        nearChain ? 'h-auto' : 'h-[260px]'
-      }`}
+      className={`flex w-[254px] flex-col rounded-lg p-1 shadow-xl ${
+        appearance === 'approval'
+          ? 'border border-border bg-card text-foreground'
+          : 'bg-[#313141] text-white'
+      } ${nearChain ? 'h-auto' : 'h-[260px]'}`}
       aria-label={t('gasStation.gasOptions')}
     >
-      <GasStationPanelTabs selected={payer} stationOnly={stationOnly} onSelect={onPayerChange} />
+      <GasStationPanelTabs
+        selected={payer}
+        stationOnly={stationOnly}
+        onSelect={onPayerChange}
+        appearance={appearance}
+      />
       {payer === 'station' ? (
         <div className="flex flex-1 flex-col">
           {noneAffordable ? (
             <>
               <GasStationPanelEmpty
                 onDeposit={onDeposit}
+                appearance={appearance}
                 message={
                   available === '0'
                     ? t('gasStation.noStationBalance')
@@ -203,6 +213,7 @@ export function GasStationPanel({
                   customFee={customFee}
                   insufficient={insufficient}
                   speeds={nearChain || insufficient ? [] : ['custom']}
+                  appearance={appearance}
                 />
               )}
             </>
@@ -219,11 +230,22 @@ export function GasStationPanel({
               customFee={customFee}
               insufficient={insufficient}
               speeds={nearChain ? visibleTiers : noStationBalance ? tiers : undefined}
+              appearance={appearance}
             />
           )}
-          {error && <p className="px-2 text-xs text-[#BCBCC8]">{error}</p>}
+          {error && (
+            <p
+              className={`px-2 text-xs ${appearance === 'approval' ? 'text-muted' : 'text-[#BCBCC8]'}`}
+            >
+              {error}
+            </p>
+          )}
           {!resolvedOperation.supported && (
-            <p className="px-2 text-xs text-[#BCBCC8]">{t('gasStation.unavailableOnChain')}</p>
+            <p
+              className={`px-2 text-xs ${appearance === 'approval' ? 'text-muted' : 'text-[#BCBCC8]'}`}
+            >
+              {t('gasStation.unavailableOnChain')}
+            </p>
           )}
         </div>
       ) : (
@@ -238,6 +260,7 @@ export function GasStationPanel({
           stationCosts={{ ...tokenCosts, ...(customCost ? { custom: customCost } : {}) }}
           customFee={customFee}
           speeds={nearChain ? visibleTiers : undefined}
+          appearance={appearance}
         />
       )}
     </div>

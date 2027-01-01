@@ -17,7 +17,8 @@ export function GasStationPanelRates({
   tierRates,
   customFee,
   insufficient,
-  speeds = defaultSpeeds
+  speeds = defaultSpeeds,
+  appearance = 'wallet'
 }: {
   selected: GasSpeed
   loading: boolean
@@ -30,6 +31,7 @@ export function GasStationPanelRates({
   customFee: boolean
   insufficient?: Partial<Record<GasSpeed, boolean>>
   speeds?: readonly GasSpeed[]
+  appearance?: 'wallet' | 'approval'
 }) {
   const { t } = useTranslation()
   const speedLabel = {
@@ -71,17 +73,21 @@ export function GasStationPanelRates({
                 if (speed === 'custom') onEditCustom()
                 else void onSelect(speed)
               }}
-              className={`flex h-12 w-full items-center justify-between rounded-md px-2 text-left text-sm text-white hover:bg-[#3E3E4F] disabled:pointer-events-none disabled:cursor-default disabled:opacity-60 ${selected === speed ? 'bg-[#3E3E4F]' : ''}`}
+              className={`flex h-12 w-full items-center justify-between rounded-md px-2 text-left text-sm hover:bg-foreground/5 disabled:pointer-events-none disabled:cursor-default disabled:opacity-60 ${appearance === 'approval' ? `text-foreground ${selected === speed ? 'bg-foreground/5' : ''}` : `text-white hover:bg-[#3E3E4F] ${selected === speed ? 'bg-[#3E3E4F]' : ''}`}`}
             >
               <span className="flex min-w-0 items-center gap-1">
                 <span className="font-medium">{speedLabel[speed]}</span>
                 {displayedRate && (
-                  <span className="whitespace-nowrap text-xs text-[#8B8E93]">{displayedRate}</span>
+                  <span
+                    className={`whitespace-nowrap text-xs ${appearance === 'approval' ? 'text-muted' : 'text-[#8B8E93]'}`}
+                  >
+                    {displayedRate}
+                  </span>
                 )}
                 {selected === speed && <SelectedIcon />}
               </span>
               <span
-                className="flex min-w-0 shrink-0 items-center gap-1 text-xs text-white"
+                className={`flex min-w-0 shrink-0 items-center gap-1 text-xs ${appearance === 'approval' ? 'text-foreground' : 'text-white'}`}
                 title={customUnset ? undefined : displayedCost}
               >
                 {customUnset ? (

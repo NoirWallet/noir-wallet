@@ -67,7 +67,8 @@ export function createEvmGasStationPreview(input: {
       tierAmounts: tiers ?? {},
       tierRateAmounts: rateTiers,
       gasLimit: input.feePreview.details?.gasLimit ?? null,
-      selectedFeePerGasWei: input.feePreview.details?.maxFeePerGasWei ?? null,
+      selectedFeePerGasWei:
+        input.feePreview.details?.maxFeePerGasWei ?? input.feePreview.details?.gasPriceWei ?? null,
       nativeDecimals: input.nativeDecimals,
       customFee: input.feeSelection.kind !== 'tier',
       canEditCustom: input.feePreview.details != null || input.feeSelection.kind !== 'tier',

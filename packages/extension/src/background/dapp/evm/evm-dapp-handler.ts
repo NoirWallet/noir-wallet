@@ -9,6 +9,7 @@ import { bundledTrustedErc20Metadata } from '@/core/chains/evm/trusted-erc20-met
 import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
 import { evmDisplayTokenContracts } from '@/infrastructure/chains/evm/evm-display-token-contracts'
 import { readErc20DisplayMetadataBatch } from '@/infrastructure/chains/evm/evm-erc20-metadata-reader'
+import { isOpStackEvmChain } from '@/infrastructure/chains/evm/evm-op-stack-fee'
 import {
   EvmRpcError,
   EvmTransactionError,
@@ -85,6 +86,16 @@ export interface EvmDAppApprovalPort {
 
 export interface BackgroundEvmDAppHandlerOptions {
   readonly network: EvmNetworkConfig
+  /** Gas Station entry rules; injected so this handler stays importable from Node tests. */
+  readonly gasStation?: {
+    /** Mainnet + Station-enabled chain + signing-capable account; read failures are unavailable. */
+    readonly available: (walletSource: unknown) => Promise<boolean>
+    /** Incognito entry rule: the Station balance must cover this network fee. */
+    readonly coversNetworkFee: (input: {
+      readonly feeRaw: string
+      readonly standardFeeRaw: string | null
+    }) => Promise<boolean>
+  }
   readonly manager: Pick<
     DAppManager,
     | 'getAllConnections'
@@ -134,6 +145,21 @@ export interface EvmDAppExecutionIdentity {
 
 function isSendQueueUnavailable(error: unknown): boolean {
   return error instanceof EvmTransactionError && error.code === 'nonce-queue-unavailable'
+}
+
+interface EvmNativeShortage {
+  readonly availableNativeBalanceRaw: string
+  readonly transactionValueRaw: string
+  readonly maximumGasCostRaw: string
+}
+
+/** Gas Station pays the fee, never the transaction principal. */
+function isEvmPrincipalShortage(funding: EvmNativeShortage): boolean {
+  try {
+    return BigInt(funding.availableNativeBalanceRaw) < BigInt(funding.transactionValueRaw)
+  } catch {
+    return true
+  }
 }
 
 export function mapEvmTransactionPreparationError(error: unknown): unknown {
@@ -915,20 +941,100 @@ export class BackgroundEvmDAppHandler {
         return recovered
       }
     }
-    const prepareTransaction = () =>
+    const prepareDirect = (stationPaysGas: boolean) =>
       isContractCall
         ? transferController.prepareContractCall(
             parsed.intent,
             undefined,
             undefined,
             undefined,
-            active.executionMode
+            active.executionMode,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            stationPaysGas
           )
-        : transferController.prepare(parsed.intent, undefined, undefined, active.executionMode)
-    let prepared: Awaited<ReturnType<typeof prepareTransaction>>
+        : transferController.prepare(
+            parsed.intent,
+            undefined,
+            undefined,
+            active.executionMode,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            stationPaysGas
+          )
+    let stationPrepared = false
+    let nativeBalanceRaw: string | null = null
+    // A missing or failing balance read is "unknown", never a hard failure here.
+    const readNativeBalance = async (address: string): Promise<string | null> => {
+      try {
+        return await this.options.rpc.getNativeBalance(address)
+      } catch {
+        return null
+      }
+    }
+    let feeQuote: { l1FeeWei: string | null; standardFeeAmountRaw: string | null } = {
+      l1FeeWei: null,
+      standardFeeAmountRaw: null
+    }
+    let stationAvailability: Promise<boolean> | null = null
+    const stationAvailable = () => {
+      if (!this.options.gasStation) return Promise.resolve(false)
+      stationAvailability ??= this.options.gasStation
+        .available(active.context.keyDomainSource)
+        .catch(() => false)
+      return stationAvailability
+    }
+    const stationCoversNetworkFee = (funding: EvmNativeShortage): Promise<boolean> => {
+      if (!this.options.gasStation) return Promise.resolve(false)
+      return this.options.gasStation
+        .coversNetworkFee({
+          feeRaw: funding.maximumGasCostRaw,
+          standardFeeRaw: funding.maximumGasCostRaw
+        })
+        .catch(() => false)
+    }
+    /**
+     * Prepare with the Gas Station fallback. Only a fee shortfall retries Station-paid; the
+     * Station never covers principal, and a failed retry reports the first (reviewed) error.
+     */
+    const prepareWithStationFallback = async <T>(
+      prepare: (stationPaysGas: boolean) => Promise<T>
+    ): Promise<{ result: T; stationPaysGas: boolean }> => {
+      try {
+        return { result: await prepare(false), stationPaysGas: false }
+      } catch (error) {
+        const funding = error instanceof EvmTransactionError ? error.insufficientFunds : undefined
+        if (
+          !funding ||
+          isEvmPrincipalShortage(funding) ||
+          !(await stationAvailable()) ||
+          (active.executionMode === 'private' && !(await stationCoversNetworkFee(funding)))
+        ) {
+          throw error
+        }
+        try {
+          return { result: await prepare(true), stationPaysGas: true }
+        } catch {
+          throw error
+        }
+      }
+    }
+    let prepared: Awaited<ReturnType<typeof prepareDirect>>
     while (true) {
       try {
-        prepared = await prepareTransaction()
+        const outcome = await prepareWithStationFallback(station => prepareDirect(station))
+        prepared = outcome.result
+        stationPrepared = outcome.stationPaysGas
+        nativeBalanceRaw = await readNativeBalance(active.address)
         break
       } catch (error) {
         const funding = error instanceof EvmTransactionError ? error.insufficientFunds : undefined
@@ -1035,6 +1141,9 @@ export class BackgroundEvmDAppHandler {
         feeSelection,
         ...(feeSelection.kind === 'tier' ? { feeTier: feeSelection.tier } : {}),
         feeEditingAvailable: !sendPrivately,
+        stationPaysGas: stationPrepared,
+        nativeBalanceRaw,
+        feeQuote,
         ...dappApprovalMetadata(tabInfo)
       })
       const contractIntent = (calldata: string) => {
@@ -1054,10 +1163,40 @@ export class BackgroundEvmDAppHandler {
         }
         return selectedCalldata
       }
+      /** Refreshes the Station quote inputs for the approval data; failures keep the previous value. */
+      const refreshFeeQuote = async (feeSelection: EvmFeeSelection) => {
+        try {
+          const estimate = isContractCall
+            ? await transferController.estimateContractCallFee(
+                contractIntent(requireSelectedCalldata()),
+                feeSelection,
+                active.executionMode,
+                undefined,
+                stationPrepared
+              )
+            : await transferController.estimateTransferFee(
+                parsed.intent,
+                feeSelection,
+                active.executionMode,
+                undefined,
+                stationPrepared
+              )
+          feeQuote = {
+            l1FeeWei: estimate.l1FeeWei ?? null,
+            standardFeeAmountRaw:
+              feeSelection.kind === 'tier' && feeSelection.tier === 'standard'
+                ? estimate.maximumFeeWei
+                : feeQuote.standardFeeAmountRaw
+          }
+        } catch {
+          // The quote only scales the Station freeze; keep the previous value when unavailable.
+        }
+      }
       const adoptReplacement = async (
         replacement: Awaited<ReturnType<typeof transferController.prepareContractCall>>,
         feeSelection: EvmFeeSelection,
-        calldata: string | null
+        calldata: string | null,
+        stationPaysGas: boolean
       ) => {
         let adopted = false
         try {
@@ -1076,8 +1215,11 @@ export class BackgroundEvmDAppHandler {
           prepared = replacement
           directPrepared = true
           selectedFee = feeSelection
+          stationPrepared = stationPaysGas
           if (calldata !== null) selectedCalldata = calldata
           if (privateTransferInput) transferPrivacyRevision += 1
+          nativeBalanceRaw = await readNativeBalance(active.address)
+          await refreshFeeQuote(feeSelection)
           adopted = true
           return approvalData(replacement.review, feeSelection)
         } finally {
@@ -1091,31 +1233,43 @@ export class BackgroundEvmDAppHandler {
         if (sendPrivately) throw new Error('Switch to direct transfer before changing its fee.')
         const replacedTransactionId = prepared.graph.root.id
         await this.requireUnchangedExecutionIdentity(origin, active)
-        if (isContractCall) {
-          const calldata = requireSelectedCalldata()
-          const replacement = await transferController.prepareContractCall(
-            contractIntent(calldata),
-            feeSelection,
-            undefined,
-            undefined,
-            active.executionMode,
-            undefined,
-            undefined,
-            replacedTransactionId
-          )
-          return adoptReplacement(replacement, feeSelection, calldata)
-        }
-        const replacement = await transferController.prepare(
-          parsed.intent,
-          undefined,
-          feeSelection,
-          active.executionMode,
-          undefined,
-          undefined,
-          undefined,
-          replacedTransactionId
+        const outcome = await prepareWithStationFallback(stationPaysGas =>
+          isContractCall
+            ? transferController.prepareContractCall(
+                contractIntent(requireSelectedCalldata()),
+                feeSelection,
+                undefined,
+                undefined,
+                active.executionMode,
+                undefined,
+                undefined,
+                replacedTransactionId,
+                undefined,
+                undefined,
+                undefined,
+                stationPaysGas
+              )
+            : transferController.prepare(
+                parsed.intent,
+                undefined,
+                feeSelection,
+                active.executionMode,
+                undefined,
+                undefined,
+                undefined,
+                replacedTransactionId,
+                undefined,
+                undefined,
+                undefined,
+                stationPaysGas
+              )
         )
-        return adoptReplacement(replacement, feeSelection, null)
+        return adoptReplacement(
+          outcome.result,
+          feeSelection,
+          isContractCall ? requireSelectedCalldata() : null,
+          outcome.stationPaysGas
+        )
       }
       const changeApprovalAmount = async (amountRaw: string) => {
         if (!isContractCall || sendPrivately) {
@@ -1129,16 +1283,23 @@ export class BackgroundEvmDAppHandler {
         const nextCalldata = replaceErc20ApproveAmount(calldata, amountRaw)
         const replacedTransactionId = prepared.graph.root.id
         await this.requireUnchangedExecutionIdentity(origin, active)
-        const replacement = await transferController.prepareContractCall(
-          contractIntent(nextCalldata),
-          selectedFee,
-          undefined,
-          undefined,
-          active.executionMode,
-          undefined,
-          undefined,
-          replacedTransactionId
+        const outcome = await prepareWithStationFallback(stationPaysGas =>
+          transferController.prepareContractCall(
+            contractIntent(nextCalldata),
+            selectedFee,
+            undefined,
+            undefined,
+            active.executionMode,
+            undefined,
+            undefined,
+            replacedTransactionId,
+            undefined,
+            undefined,
+            undefined,
+            stationPaysGas
+          )
         )
+        const replacement = outcome.result
         const summary = replacement.review.summary
         const preparedApprove =
           summary.schema === 'evm.transaction.v1'
@@ -1154,7 +1315,7 @@ export class BackgroundEvmDAppHandler {
           await this.options.operationStore.delete(replacement.graph.root.id).catch(() => {})
           throw new Error('The prepared spending cap does not match the requested amount.')
         }
-        return adoptReplacement(replacement, selectedFee, nextCalldata)
+        return adoptReplacement(replacement, selectedFee, nextCalldata, outcome.stationPaysGas)
       }
       const estimateFeeTierPreviews = async () => {
         if (!approvalActive || sendPrivately) throw new Error('Fee preview is unavailable')
@@ -1166,12 +1327,16 @@ export class BackgroundEvmDAppHandler {
               ? transferController.estimateContractCallFee(
                   contractIntent(requireSelectedCalldata()),
                   { kind: 'tier', tier },
-                  active.executionMode
+                  active.executionMode,
+                  undefined,
+                  stationPrepared
                 )
               : transferController.estimateTransferFee(
                   parsed.intent,
                   { kind: 'tier', tier },
-                  active.executionMode
+                  active.executionMode,
+                  undefined,
+                  stationPrepared
                 )
           )
         )
@@ -1232,6 +1397,7 @@ export class BackgroundEvmDAppHandler {
         return approvalData(prepared.review, selectedFee)
       }
       let decision: Awaited<ReturnType<typeof this.options.approval.requestExternalApproval>>
+      await refreshFeeQuote(selectedFee)
       try {
         decision = await this.options.approval.requestExternalApproval(
           origin,
@@ -1279,6 +1445,33 @@ export class BackgroundEvmDAppHandler {
         throw new Eip1193ProviderError(-32000, 'Review the direct transfer again before sending.')
       }
       reportSigningFailure = undefined
+      if (stationPrepared) {
+        // Station-paid preparations skipped the builder's balance check; re-verify before signing.
+        const summary = prepared.review.summary
+        if (summary.schema !== 'evm.transaction.v1') {
+          throw new Eip1193ProviderError(-32000, 'Unable to verify the reviewed EVM transfer.')
+        }
+        const fields = summary.fields
+        const balanceRaw = await readNativeBalance(fields.from)
+        // A missing L1 quote is only "zero" on chains without an L1 component; on OP
+        // Stack it means estimation failed and the real requirement is unknown.
+        const l1FeeWei =
+          feeQuote.l1FeeWei ?? (isOpStackEvmChain(prepared.review.chainId) ? null : '0')
+        if (balanceRaw === null || l1FeeWei === null) {
+          throw new Eip1193ProviderError(
+            -32000,
+            'The network fee could not be verified. Review the transaction again.'
+          )
+        }
+        const requiredNative =
+          BigInt(fields.valueWei) + BigInt(fields.maximumFeeWei) + BigInt(l1FeeWei)
+        if (BigInt(balanceRaw) < requiredNative) {
+          throw new Eip1193ProviderError(
+            -32000,
+            'Insufficient funds for the transaction and network fee.'
+          )
+        }
+      }
       const submission = await getTrustedChainAdapter({
         family: 'evm',
         capability: 'dappTransaction',

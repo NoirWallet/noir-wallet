@@ -34,6 +34,7 @@ import type { RheaOrderExecution } from '../../swap/rhea/rhea-swap-order'
 import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
 import { EVM_TRANSACTION_MONITOR_ALARM } from '../../chains/evm/evm-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from '../../swap/near-intents-transaction-monitor'
+import { createDappGasStationEntry } from '../dapp-gas-station-entry'
 
 async function notifySendQueueBlocked(): Promise<void> {
   await chrome.notifications.create(SEND_QUEUE_NOTIFICATION_ID, {
@@ -84,6 +85,11 @@ export function createBackgroundEvmDAppHandler(
     signatureCoordinator: RheaOrderExecution
   }>
 ): BackgroundEvmDAppHandler {
+  const dappGasStationEntry = createDappGasStationEntry({
+    networkMode: network.networkMode,
+    chainId: network.chainId,
+    nativeDecimals: network.nativeCurrency.decimals
+  })
   const storageRepository = new IndexedDbStorageV2Repository()
   const privateTransfer =
     transferController && rhea && network.networkMode === 'mainnet'
@@ -99,6 +105,7 @@ export function createBackgroundEvmDAppHandler(
       : undefined
   return new BackgroundEvmDAppHandler({
     network,
+    ...(dappGasStationEntry === undefined ? {} : { gasStation: dappGasStationEntry }),
     manager: dappManager,
     approval: dappHandler,
     loadActiveContext: async () =>

@@ -359,6 +359,16 @@ export const gasStationMessages = {
     '새 Gas Station 제출에는 새 시도가 필요합니다.',
     '新的 Gas Station 提交需要重新嘗試。'
   ],
+  newAttemptRequiredShort: [
+    'A new Gas Station submission requires a new attempt',
+    '새 Gas Station 제출에는 새 시도가 필요합니다',
+    '新的 Gas Station 提交需要重新嘗試'
+  ],
+  gasSentNotArrived: [
+    'Gas was sent but has not arrived yet. The transaction was not signed.',
+    'Gas가 전송되었지만 아직 도착하지 않았습니다. 트랜잭션이 서명되지 않았습니다.',
+    'Gas 已送出但尚未到帳，交易尚未簽署。'
+  ],
   gasRequestReleased: [
     'The gas request was not completed and the reserved balance was released.',
     '가스 요청이 완료되지 않아 예약된 잔액이 해제되었습니다.',

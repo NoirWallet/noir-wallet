@@ -14,11 +14,16 @@ import {
   GAS_STATION_FUNDING_ALARM,
   GasStationFundingCoordinator
 } from './gas-station-funding-coordinator'
-import { signGasStationGasRequest } from './gas-station-signer'
+import { resolvePrimaryGasStationSigner, signGasStationGasRequest } from './gas-station-signer'
 import {
   continueGasStationFunding,
   type GasStationFundingContinuationDeps
 } from './gas-station-funding-continuation'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 
 export function createGasStationFundingCoordinator(): GasStationFundingCoordinator {
   const gasStationFundingRepository = new IndexedDbTransactionRepository()
@@ -43,6 +48,33 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
     openHardwareSignTab: async transactionId => {
       const request = await evmState.router?.getExternalSigningRequest(transactionId)
       await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
+    },
+    readNativeBalance: async (chainId, address) => {
+      try {
+        if (chainId.startsWith('near:')) {
+          const config = resolveNearRuntimeNetworkConfig(
+            DEFAULT_NETWORK,
+            await chainEndpointSettingsCoordinator.read()
+          )
+          if (config.chainId !== chainId) return null
+          const account = await createConfiguredNearRpcClient({
+            chainId: config.chainId,
+            rpcUrl: config.rpcUrl
+          }).getAccount(address)
+          return account ? account.amountRaw : null
+        }
+        const network = resolveEvmNetworkCatalog(
+          DEFAULT_NETWORK,
+          getActiveChainEndpointSettings()
+        ).find(entry => entry.chainId === chainId)
+        if (!network) return null
+        return await createConfiguredEvmRpcClient(DEFAULT_NETWORK, network).getNativeBalance(
+          address
+        )
+      } catch {
+        // A missing answer keeps the task waiting, matching an unarrived top-up.
+        return null
+      }
     }
   }
   return new GasStationFundingCoordinator({
@@ -55,7 +87,10 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
     isUnavailable: () =>
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
     apiFor: scopedGasStationApi,
-    signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
+    readSignerKeyDomainId: async () =>
+      (await resolvePrimaryGasStationSigner(DEFAULT_NETWORK)).keyDomainId,
+    signGasRequest: (request, expectedKeyDomainId) =>
+      signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request, expectedKeyDomainId }),
     continueTask: (task, checkpointApproval) =>
       continueGasStationFunding(task, continuation, checkpointApproval),
     scheduleAlarm: async () => {

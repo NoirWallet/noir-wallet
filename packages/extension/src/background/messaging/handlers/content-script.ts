@@ -35,6 +35,7 @@ import { selectGasStationWithdrawAddresses } from '@/core/gas-station/withdrawal
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import { isExplicitMultichainConnectRequest } from '../../dapp/dapp-unlock-policy'
 import { dappManager } from '../../dapp/dapp-runtime'
+import { pendingRequestsManager } from '../../surface/pending-requests'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
@@ -306,6 +307,39 @@ export const contentScriptHandlers: RuntimeHandlerMap = {
         backgroundState.swapActions?.readNearPendingFunding(quoteHandle) ?? null,
       readPendingNearTransfer: async transactionId =>
         chainRuntimes.near.controller()?.getPendingApproval(transactionId) ?? null,
+      readPendingDAppFunding: async requestId => {
+        const request = pendingRequestsManager.get(requestId)
+        if (request?.action !== 'nearTransaction') return null
+        const data = request.data as Record<string, unknown> | undefined
+        const nearFee =
+          data?.nearFee !== null && typeof data?.nearFee === 'object'
+            ? (data.nearFee as Record<string, unknown>)
+            : null
+        const signerId = (
+          data?.review as { summary?: { fields?: Record<string, unknown> } } | undefined
+        )?.summary?.fields?.signerId
+        if (
+          !nearFee ||
+          typeof signerId !== 'string' ||
+          ![
+            'depositsRaw',
+            'storageReserveRaw',
+            'maximumFeeRaw',
+            'gasUnits',
+            'requiredNativeRaw'
+          ].every(key => typeof nearFee[key] === 'string')
+        ) {
+          return null
+        }
+        return {
+          signerId,
+          depositsRaw: nearFee.depositsRaw as string,
+          storageReserveRaw: nearFee.storageReserveRaw as string,
+          maximumFeeRaw: nearFee.maximumFeeRaw as string,
+          gasUnits: nearFee.gasUnits as string,
+          requiredNativeRaw: nearFee.requiredNativeRaw as string
+        }
+      },
       readConfidentialPlan: async planId => {
         const coordinator = backgroundState.confidentialFundingCoordinator
         if (!coordinator) throw new Error('Shield funding is unavailable')

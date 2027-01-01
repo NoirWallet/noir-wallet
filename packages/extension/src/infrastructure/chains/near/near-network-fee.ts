@@ -96,6 +96,71 @@ function signedBatchActionGas(cost: NearProtocolGasCost, senderIsReceiver: boole
   return (senderIsReceiver ? cost.sendSirGas : cost.sendNotSirGas) + cost.executionGas
 }
 
+/** Split of what a signed NEAR batch needs, so funding can price gas separately from principal. */
+export interface NearBatchNativeCost {
+  /** Every action's deposit, including native transfer amounts. */
+  readonly depositsRaw: string
+  /** Storage the sender must keep staked. */
+  readonly storageReserveRaw: string
+  /** Protocol plus attached gas, priced for prepayment. */
+  readonly maximumFeeRaw: string
+  /** Total gas units the batch may burn, protocol and attached combined. */
+  readonly gasUnits: string
+}
+
+export function nearSignedBatchNativeCost(input: {
+  readonly signerId: string
+  readonly transactions: readonly Readonly<{
+    receiverId: string
+    actions: readonly NearSignedBatchAction[]
+  }>[]
+  readonly gasPriceYocto: bigint
+  readonly costs: NearNativeTransferCostConfig
+  readonly extraExecutionGas: bigint
+  readonly storageReserveYocto: bigint
+}): NearBatchNativeCost {
+  if (input.gasPriceYocto < 0n || input.extraExecutionGas < 0n || input.storageReserveYocto < 0n) {
+    throw new Error('NEAR signed batch gas price is invalid')
+  }
+  const costs = nearProtocolFeeCosts(input.costs)
+  const gasPriceYocto =
+    input.gasPriceYocto > costs.minimumGasPurchasePriceYocto
+      ? input.gasPriceYocto
+      : costs.minimumGasPurchasePriceYocto
+  let deposits = 0n
+  let maximumFee = 0n
+  let gasUnits = 0n
+  for (const transaction of input.transactions) {
+    gasUnits += input.extraExecutionGas
+    maximumFee += input.extraExecutionGas * gasPriceYocto
+    const senderIsReceiver = input.signerId === transaction.receiverId
+    const receiptGas = signedBatchActionGas(costs.actionReceiptCreation, senderIsReceiver)
+    gasUnits += receiptGas
+    maximumFee += receiptGas * gasPriceYocto
+    for (const action of transaction.actions) {
+      deposits += parseGas(action.deposit, 'NEAR attached deposit')
+      if (action.type === 'transfer') {
+        const transferGas = signedBatchActionGas(costs.transfer, senderIsReceiver)
+        gasUnits += transferGas
+        maximumFee += transferGas * gasPriceYocto
+        continue
+      }
+      const bytes = BigInt(nearFunctionCallArgBytes(action.methodName, action.args))
+      const callGas = signedBatchActionGas(costs.functionCall, senderIsReceiver)
+      const byteGas = signedBatchActionGas(costs.functionCallPerByte, senderIsReceiver) * bytes
+      const attachedGas = parseGas(action.gas, 'NEAR attached gas')
+      gasUnits += callGas + byteGas + attachedGas
+      maximumFee += (callGas + byteGas + attachedGas) * gasPriceYocto
+    }
+  }
+  return Object.freeze({
+    depositsRaw: deposits.toString(),
+    storageReserveRaw: input.storageReserveYocto.toString(),
+    maximumFeeRaw: maximumFee.toString(),
+    gasUnits: gasUnits.toString()
+  })
+}
+
 export function nearSignedBatchNativeRequiredYocto(input: {
   readonly signerId: string
   readonly transactions: readonly Readonly<{
@@ -107,31 +172,6 @@ export function nearSignedBatchNativeRequiredYocto(input: {
   readonly extraExecutionGas: bigint
   readonly storageReserveYocto: bigint
 }): bigint {
-  if (input.gasPriceYocto < 0n || input.extraExecutionGas < 0n || input.storageReserveYocto < 0n) {
-    throw new Error('NEAR signed batch gas price is invalid')
-  }
-  const costs = nearProtocolFeeCosts(input.costs)
-  const gasPriceYocto =
-    input.gasPriceYocto > costs.minimumGasPurchasePriceYocto
-      ? input.gasPriceYocto
-      : costs.minimumGasPurchasePriceYocto
-  let required = input.storageReserveYocto
-  for (const transaction of input.transactions) {
-    required += input.extraExecutionGas * gasPriceYocto
-    const senderIsReceiver = input.signerId === transaction.receiverId
-    required += signedBatchActionGas(costs.actionReceiptCreation, senderIsReceiver) * gasPriceYocto
-    for (const action of transaction.actions) {
-      required += parseGas(action.deposit, 'NEAR attached deposit')
-      if (action.type === 'transfer') {
-        required += signedBatchActionGas(costs.transfer, senderIsReceiver) * gasPriceYocto
-        continue
-      }
-      const bytes = BigInt(nearFunctionCallArgBytes(action.methodName, action.args))
-      required += signedBatchActionGas(costs.functionCall, senderIsReceiver) * gasPriceYocto
-      required +=
-        signedBatchActionGas(costs.functionCallPerByte, senderIsReceiver) * bytes * gasPriceYocto
-      required += parseGas(action.gas, 'NEAR attached gas') * gasPriceYocto
-    }
-  }
-  return required
+  const cost = nearSignedBatchNativeCost(input)
+  return BigInt(cost.depositsRaw) + BigInt(cost.storageReserveRaw) + BigInt(cost.maximumFeeRaw)
 }

@@ -6,6 +6,7 @@ import {
   startGasStationFunding,
   waitForGasStationFundingTask
 } from './funding-client'
+import { isGasStationMessageKey } from './errors'
 import {
   readNetworkFeeSession,
   setNetworkFeeFunding
@@ -29,6 +30,8 @@ export async function runGasStationFunding(
     readonly start?: GasStationFundingStartInput
     readonly continue: (task: GasStationFundingTask) => Promise<void>
     readonly describeError: (cause: unknown) => string
+    /** Replaces the "check Activity" copy when a completed task's continuation fails. */
+    readonly describeCompletedError?: (cause: unknown) => string
     readonly t: Translator
   },
   client = { start: startGasStationFunding, wait: waitForGasStationFundingTask }
@@ -64,7 +67,9 @@ export async function runGasStationFunding(
     if (finished.status === 'failed') {
       release()
       return {
-        error: finished.error || t('gasStation.gasRequestIncomplete')
+        error: isGasStationMessageKey(finished.error)
+          ? t(finished.error)
+          : finished.error || t('gasStation.gasRequestIncomplete')
       }
     }
     await input.continue(finished)
@@ -78,7 +83,11 @@ export async function runGasStationFunding(
     // Unfreeze the page but keep the task: it may have funded or submitted the transaction.
     setNetworkFeeFunding(sessionKey, { phase: null, status: null })
     return {
-      error: finished ? t('transaction.checkActivity') : input.describeError(cause),
+      error: finished
+        ? input.describeCompletedError
+          ? input.describeCompletedError(cause)
+          : t('transaction.checkActivity')
+        : input.describeError(cause),
       resumable: true
     }
   }

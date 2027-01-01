@@ -30,6 +30,10 @@ export interface GasStationPanelPreviewModel {
 }
 
 interface GasStationPanelPreviewProps extends GasStationPanelPreviewModel {
+  /** Replaces the in-window Deposit navigation; dApp approvals open a wallet tab instead. */
+  readonly onDeposit?: () => void
+  /** Approval windows use the review surface instead of the wallet's dark popover. */
+  readonly appearance?: 'wallet' | 'approval'
   readonly children: ReactNode
 }
 
@@ -41,12 +45,20 @@ export function GasStationPanelPreview({
   payer,
   stationOnly,
   onPayerChange,
-  customGas
+  customGas,
+  onDeposit,
+  appearance = 'wallet'
 }: GasStationPanelPreviewProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [customGasOpen, setCustomGasOpen] = useState(false)
   const navigate = useNavigate()
+  const deposit =
+    onDeposit ??
+    (() => {
+      setOpen(false)
+      navigate.navigate('/gas-station')
+    })
 
   return (
     <>
@@ -87,10 +99,8 @@ export function GasStationPanelPreview({
               payer={payer}
               stationOnly={stationOnly}
               onPayerChange={onPayerChange}
-              onDeposit={() => {
-                setOpen(false)
-                navigate.navigate('/gas-station')
-              }}
+              onDeposit={deposit}
+              appearance={appearance}
             />
           </PopoverPrimitive.Content>
         </PopoverPrimitive.Portal>
