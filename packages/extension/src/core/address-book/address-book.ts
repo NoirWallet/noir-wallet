@@ -216,7 +216,15 @@ export function parseAddressBookContacts(value: unknown): readonly AddressBookCo
   if (!Array.isArray(value) || value.length > ADDRESS_BOOK_MAX_CONTACTS) {
     throw new Error('Invalid address book contact list')
   }
-  const contacts = value.map(parseAddressBookContact)
+  const contacts = value.flatMap(entry => {
+    try {
+      return [parseAddressBookContact(entry)]
+    } catch {
+      // One unreadable entry must not discard the rest of the address book.
+      console.error('[AddressBook] Skipping invalid persisted contact')
+      return []
+    }
+  })
   if (new Set(contacts.map(contact => contact.id)).size !== contacts.length) {
     throw new Error('Duplicate address book contact')
   }
