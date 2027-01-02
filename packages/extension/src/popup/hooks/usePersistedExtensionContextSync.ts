@@ -3,7 +3,11 @@ import { SETTINGS_STORAGE_KEY, useSettingsStore } from '@/store/settings-store'
 import { SWAP_PREFERENCES_STORAGE_KEY, useSwapPreferences } from '@/store/swap-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
-import { initializeAddressBook } from '@/store/address-book-store'
+import {
+  ADDRESS_BOOK_STORAGE_KEY,
+  initializeAddressBook,
+  refreshAddressBook
+} from '@/store/address-book-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
@@ -78,7 +82,12 @@ export function usePersistedExtensionContextSync(): void {
         changes,
         SWAP_PREFERENCES_STORAGE_KEY
       )
-      if (!walletChanged && !settingsChanged && !swapPreferencesChanged) return
+      const addressBookChanged = Object.prototype.hasOwnProperty.call(
+        changes,
+        ADDRESS_BOOK_STORAGE_KEY
+      )
+      if (!walletChanged && !settingsChanged && !swapPreferencesChanged && !addressBookChanged)
+        return
 
       queue = queue
         .catch(() => {})
@@ -87,6 +96,7 @@ export function usePersistedExtensionContextSync(): void {
           if (walletChanged) await rehydrateWalletStore()
           if (settingsChanged) await useSettingsStore.persist.rehydrate()
           if (swapPreferencesChanged) await useSwapPreferences.persist.rehydrate()
+          if (addressBookChanged) await refreshAddressBook()
 
           if (walletChanged && readWalletScope() !== previousWalletScope) {
             useTransactionResultStore.getState().clear()

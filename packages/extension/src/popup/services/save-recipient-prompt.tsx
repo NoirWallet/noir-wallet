@@ -37,9 +37,13 @@ function SaveRecipientForm({
   const [name, setName] = useState(context.znsName ?? '')
   const [error, setError] = useState<string | null>(null)
 
-  const save = () => {
+  const save = async () => {
     try {
-      const contact = useAddressBookStore.getState().addContact({ ...context, name })
+      const contact = await useAddressBookStore.getState().addContact({ ...context, name })
+      if (!contact) {
+        setError(t('settings.addressAlreadySaved'))
+        return
+      }
       onResolve(contact)
     } catch (saveError) {
       setError(contactSaveErrorMessage(saveError, t, 'settings.contactSaveFailed'))

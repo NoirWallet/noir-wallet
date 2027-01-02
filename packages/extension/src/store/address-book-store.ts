@@ -27,9 +27,9 @@ interface LegacyMigrationState {
 interface AddressBookStore {
   readonly contacts: readonly AddressBookContact[]
   readonly legacyMigration: LegacyMigrationState | null
-  addContact: (input: CreateAddressBookContactInput) => AddressBookContact
-  renameContact: (id: string, name: string) => void
-  removeContact: (id: string) => void
+  addContact: (input: CreateAddressBookContactInput) => Promise<AddressBookContact | null>
+  renameContact: (id: string, name: string) => Promise<void>
+  removeContact: (id: string) => Promise<void>
   getContact: (chainId: string, address: string) => AddressBookContact | undefined
   getExactContact: (chainId: string, address: string) => AddressBookContact | undefined
   getContactsForChain: (chainId: string) => readonly AddressBookContact[]
@@ -37,7 +37,7 @@ interface AddressBookStore {
     contacts: readonly AddressBookContact[],
     skippedCount: number,
     completedAt?: number
-  ) => void
+  ) => Promise<void>
 }
 
 function mergeContact(
@@ -81,36 +81,26 @@ export const useAddressBookStore = create<AddressBookStore>()(
       contacts: [],
       legacyMigration: null,
 
-      addContact: input => {
-        const current = get().getExactContact(input.chainId, input.address)
-        const contact = createAddressBookContact({
-          ...input,
-          ...(current
-            ? {
-                addedAt: current.addedAt,
-                updatedAt: Date.now(),
-                znsName: input.znsName ?? current.znsName
-              }
-            : {})
-        })
-        set({ contacts: mergeContact(get().contacts, contact) })
-        return contact
-      },
+      addContact: input =>
+        updateAddressBook(async () => {
+          if (get().getExactContact(input.chainId, input.address)) return null
+          const contact = createAddressBookContact(input)
+          await set({ contacts: mergeContact(get().contacts, contact) })
+          return contact
+        }),
 
-      renameContact: (id, name) => {
-        const current = get().contacts.find(contact => contact.id === id)
-        if (!current) return
-        const renamed = createAddressBookContact({
-          ...current,
-          name,
-          updatedAt: Date.now()
-        })
-        set({ contacts: mergeContact(get().contacts, renamed) })
-      },
+      renameContact: (id, name) =>
+        updateAddressBook(async () => {
+          const current = get().contacts.find(contact => contact.id === id)
+          if (!current) return
+          const renamed = createAddressBookContact({ ...current, name, updatedAt: Date.now() })
+          await set({ contacts: mergeContact(get().contacts, renamed) })
+        }),
 
-      removeContact: id => {
-        set({ contacts: get().contacts.filter(contact => contact.id !== id) })
-      },
+      removeContact: id =>
+        updateAddressBook(async () => {
+          await set({ contacts: get().contacts.filter(contact => contact.id !== id) })
+        }),
 
       getContact: (chainId, address) => {
         const normalized = normalizeAddressBookAddress(
@@ -136,7 +126,7 @@ export const useAddressBookStore = create<AddressBookStore>()(
           (left, right) => left.name.localeCompare(right.name)
         ),
 
-      importLegacyContacts: (contacts, skippedCount, completedAt = Date.now()) => {
+      importLegacyContacts: async (contacts, skippedCount, completedAt = Date.now()) => {
         if (get().legacyMigration) return
         let next = get().contacts
         let importedCount = 0
@@ -144,7 +134,7 @@ export const useAddressBookStore = create<AddressBookStore>()(
           if (!next.some(existing => existing.id === contact.id)) importedCount += 1
           next = mergeContact(next, contact)
         }
-        set({
+        await set({
           contacts: next,
           legacyMigration: { completedAt, importedCount, skippedCount }
         })
@@ -184,18 +174,42 @@ export const useAddressBookStore = create<AddressBookStore>()(
 
 let initialization: Promise<void> | null = null
 
+async function readAddressBook(): Promise<void> {
+  hydrationFailure = null
+  await useAddressBookStore.persist.rehydrate()
+  if (hydrationFailure) throw hydrationFailure
+}
+
+export async function refreshAddressBook(): Promise<void> {
+  return navigator.locks.request(ADDRESS_BOOK_STORAGE_KEY, readAddressBook)
+}
+
+// Storage events can arrive after another window starts writing. Read, edit and
+// finish persisting the whole list under the same lock, including during migration.
+async function updateAddressBook<T>(operation: () => Promise<T>): Promise<T> {
+  return navigator.locks.request(ADDRESS_BOOK_STORAGE_KEY, async () => {
+    await readAddressBook()
+    try {
+      return await operation()
+    } catch (error) {
+      // Zustand applies the in-memory edit before the storage promise settles.
+      await readAddressBook()
+      throw error
+    }
+  })
+}
+
 export function initializeAddressBook(): Promise<void> {
   if (initialization) return initialization
-  initialization = (async () => {
-    hydrationFailure = null
-    await useAddressBookStore.persist.rehydrate()
-    if (hydrationFailure) throw hydrationFailure
+  initialization = updateAddressBook(async () => {
     if (useAddressBookStore.getState().legacyMigration) return
     const stored = await chrome.storage.local.get(LEGACY_CONTACTS_STORAGE_KEY)
     const legacyContacts = readLegacyContactsStorage(stored[LEGACY_CONTACTS_STORAGE_KEY])
     const migration = migrateLegacyContacts(legacyContacts)
-    useAddressBookStore.getState().importLegacyContacts(migration.contacts, migration.skippedCount)
-  })().catch(error => {
+    await useAddressBookStore
+      .getState()
+      .importLegacyContacts(migration.contacts, migration.skippedCount)
+  }).catch(error => {
     initialization = null
     console.error('[AddressBook] V1 contact migration failed:', error)
     throw error

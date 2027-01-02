@@ -38,7 +38,6 @@ export function AddAddressDialog({
 }) {
   const { t } = useTranslation()
   const addContact = useAddressBookStore(state => state.addContact)
-  const getExactContact = useAddressBookStore(state => state.getExactContact)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -84,14 +83,10 @@ export function AddAddressDialog({
     setEvmChainId(ALL_EVM_NETWORKS_CHOICE.chainId)
   }, [open, initialChainId])
 
-  const save = () => {
+  const save = async () => {
     if (!network || !name.trim() || !address.trim()) return
     try {
-      if (getExactContact(network.chainId, address)) {
-        setError(t('settings.addressAlreadySaved'))
-        return
-      }
-      addContact({
+      const saved = await addContact({
         chainId: network.chainId,
         chainFamily: network.family,
         network: DEFAULT_NETWORK,
@@ -99,6 +94,10 @@ export function AddAddressDialog({
         address: address.trim(),
         name: name.trim()
       })
+      if (!saved) {
+        setError(t('settings.addressAlreadySaved'))
+        return
+      }
       onOpenChange(false)
     } catch (cause) {
       setError(contactSaveErrorMessage(cause, t, 'settings.addressSaveFailed'))
