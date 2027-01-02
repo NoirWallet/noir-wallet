@@ -31,7 +31,8 @@ const MAXIMUM_CACHE_ENTRIES = 100
 const REMOTE_ID_PATTERN = /^[-._:a-zA-Z0-9]{1,256}$/
 const EVM_CONTRACT_PATTERN = /^0x[0-9a-fA-F]{40}$/
 const EVM_CHAIN_ID_PATTERN = /^eip155:([1-9][0-9]*)$/
-const CONTRACT_HISTORY_RANGES: readonly AssetMarketHistoryRange[] = Object.freeze(
+// Keyless CoinGecko requests cannot reach past the last 365 days.
+const COIN_GECKO_HISTORY_RANGES: readonly AssetMarketHistoryRange[] = Object.freeze(
   ASSET_MARKET_HISTORY_RANGES.filter(range => range !== 'all')
 )
 const EMPTY_HISTORY_RANGES: readonly AssetMarketHistoryRange[] = Object.freeze([])
@@ -263,9 +264,9 @@ export class AssetMarketHistoryService {
   getAvailableRanges(assetId: string): readonly AssetMarketHistoryRange[] {
     const mapping = this.mappingByAssetId.get(parseAssetId(assetId).id)
     if (!mapping) return EMPTY_HISTORY_RANGES
-    return mapping.fallback.source === 'coingecko-contract'
-      ? CONTRACT_HISTORY_RANGES
-      : ASSET_MARKET_HISTORY_RANGES
+    return mapping.fallback.source === 'coinmarketcap'
+      ? ASSET_MARKET_HISTORY_RANGES
+      : COIN_GECKO_HISTORY_RANGES
   }
 
   async readCached(
