@@ -16,7 +16,7 @@ const contentScriptSource = readFileSync(
   'utf-8'
 )
 const executableContentScriptSource = contentScriptSource.replace(
-  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/runtime-message-security)'\s*/g,
+  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/(?:page-payment|runtime-message-security))'\s*/g,
   ''
 )
 const compiledContentScript = ts.transpileModule(executableContentScriptSource, {

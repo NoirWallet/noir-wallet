@@ -23,6 +23,7 @@ const SUPPORTED_APPROVAL_ACTIONS = [
   'evmTransaction',
   'evmPrivateTransfer',
   'evmGasFunding',
+  'evmZcashPayment',
   'evmMessage',
   'bitcoinConnect',
   'bitcoinTransaction',

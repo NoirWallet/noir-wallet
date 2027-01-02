@@ -539,6 +539,17 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   GET_CONNECTED_DAPPS: {},
   GET_CURRENT_TAB_DAPP: {},
   GET_CURRENT_DAPP_EVM_NETWORKS: {},
+  READ_PAGE_PAYMENT: {},
+  PAY_PAGE_WITH_ZEC: {
+    required: {
+      origin: isShortString,
+      chainId: value => typeof value === 'string' && /^eip155:[1-9][0-9]*$/.test(value),
+      tokenContract: value =>
+        value === null || (typeof value === 'string' && /^0x[0-9a-f]{40}$/.test(value)),
+      recipient: value => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value),
+      amountRaw: value => typeof value === 'string' && /^[1-9][0-9]{0,77}$/.test(value)
+    }
+  },
   SET_CURRENT_DAPP_EVM_NETWORK: {
     required: {
       chainId: value => typeof value === 'string' && /^eip155:[1-9][0-9]*$/.test(value),
@@ -1240,6 +1251,8 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_CONNECTED_DAPPS: ['extension-page'],
     GET_CURRENT_TAB_DAPP: ['extension-page'],
     GET_CURRENT_DAPP_EVM_NETWORKS: ['extension-page'],
+    READ_PAGE_PAYMENT: ['extension-page'],
+    PAY_PAGE_WITH_ZEC: ['extension-page'],
     SET_CURRENT_DAPP_EVM_NETWORK: ['extension-page'],
     CONNECT_CURRENT_ACCOUNT_TO_DAPP: ['extension-page'],
     DISCONNECT_DAPP: ['extension-page'],

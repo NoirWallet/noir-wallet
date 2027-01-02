@@ -29,7 +29,7 @@ export async function fetchQuote(
 ): Promise<QuoteResult> {
   assertMainnetProtocolFeature('Swap')
   try {
-    const requestBody = createOneClickQuoteRequest({
+    const quoteRequest = createOneClickQuoteRequest({
       originAsset: params.originAsset,
       destinationAsset: params.destinationAsset,
       amount: params.amount,
@@ -42,13 +42,16 @@ export async function fetchQuote(
           }
         : {}),
       dry: false,
-      swapType: 'EXACT_INPUT',
+      swapType: params.swapType ?? 'EXACT_INPUT',
       refundType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
       depositType: 'ORIGIN_CHAIN',
       referral: NOIR_SWAP_REFERRAL,
       slippageTolerance: params.slippageTolerance ?? 50
     })
+    // A payment is on screen while this waits, and more time hardly improves its price.
+    const requestBody =
+      params.swapType === 'EXACT_OUTPUT' ? { ...quoteRequest, quoteWaitingTimeMs: 0 } : quoteRequest
 
     const data = await requestOneClickQuote(
       requestBody,

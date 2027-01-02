@@ -28,6 +28,11 @@ export function isExtensionPromptOpen(): boolean {
   return activePromptId !== null
 }
 
+/** Closing the open prompt leads home instead of back to the page that opened it. */
+export function returnHomeAfterPrompt(): void {
+  returnPath = '/'
+}
+
 function isPromptPath(path: string): boolean {
   return isExtensionPromptPath(path)
 }

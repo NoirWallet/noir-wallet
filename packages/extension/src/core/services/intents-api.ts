@@ -23,7 +23,9 @@ export function resolveSwapTokenIconUrl(token: SwapToken): string | undefined {
 export interface QuoteParams {
   originAsset: string
   destinationAsset: string
+  // The amount sent, or the amount received when `swapType` is EXACT_OUTPUT.
   amount: string
+  swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   refundTo: string
   recipient: string
   gasDepositsChainFamily?: 'evm' | 'solana' | 'near' | 'zec'

@@ -1,3 +1,4 @@
+import { isZecPaymentSource, type ZecPaymentSource } from './zec-payment-sources'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -176,6 +177,7 @@ const APPROVAL_ACTION_PREFIXES = Object.freeze({
     'evmTransaction',
     'evmPrivateTransfer',
     'evmGasFunding',
+    'evmZcashPayment',
     'evmMessage',
     'evmNetwork'
   ]),
@@ -268,6 +270,7 @@ interface ExternalApprovalOptions {
   readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
   readonly onEvmFeeTierPreviews?: () => Promise<unknown>
   readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
+  readonly onZecSourceChange?: (source: ZecPaymentSource) => Promise<unknown>
   readonly cancelOnNetworkFeeTierChangeError?: boolean
   readonly shieldDeposit?: ShieldDepositApproval
   // Runs what the user confirmed in the window itself. A success approves the request and
@@ -2515,6 +2518,43 @@ export class DAppHandler {
                     }
                     sendResponse({
                       error: error instanceof Error ? error.message : 'Network fee update failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_ZEC_SOURCE_CHANGE' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                options?.onZecSourceChange
+              ) {
+                const source = Reflect.get(msg, 'source')
+                if (!isZecPaymentSource(source)) {
+                  sendResponse({ error: 'Invalid ZEC source' })
+                  return false
+                }
+                if (feeUpdateInFlight || submitInFlight) {
+                  sendResponse({ error: 'Wait for the request in progress to finish' })
+                  return false
+                }
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onZecSourceChange?.(source))
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'ZEC source update failed'
                     })
                   })
                 return true

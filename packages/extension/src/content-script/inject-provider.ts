@@ -5,6 +5,7 @@
 
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
 import { isProviderEvent, type ProviderChain } from '@/core/dapp/provider-events'
+import { getDappRequestTimeoutMs } from '@/core/dapp/request-timeout'
 import {
   decodeBase58,
   decodeBase64,
@@ -186,7 +187,6 @@ const evmProviderEnabled = enabledChainFeatureFlags.includes('chain.evm')
 const bitcoinProviderEnabled = enabledChainFeatureFlags.includes('chain.bitcoin')
 const solanaProviderEnabled = enabledChainFeatureFlags.includes('chain.solana')
 const nearProviderEnabled = enabledChainFeatureFlags.includes('chain.near')
-const REQUEST_TIMEOUT_MS = 300_000
 const bridgeReady = new Promise<void>(resolve => {
   window.addEventListener('noirwallet#bridgeReady', () => resolve(), { once: true })
   window.dispatchEvent(new Event('noirwallet#requestBridgeReady'))
@@ -263,7 +263,7 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
       settled = true
       window.removeEventListener('message', responseHandler)
       reject(new ProviderRpcError({ code: 4900, message: 'Noir Wallet request timed out.' }))
-    }, REQUEST_TIMEOUT_MS)
+    }, getDappRequestTimeoutMs(args.method))
 
     const responseHandler = (event: MessageEvent) => {
       if (event.source !== window) return

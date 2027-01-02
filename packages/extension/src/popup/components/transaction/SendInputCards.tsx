@@ -184,7 +184,7 @@ export function SendFormActions({
 }
 
 /** Keeps source and recipient headings at the same visual level. */
-function SendFieldLabel({ children }: { readonly children: ReactNode }) {
+export function SendFieldLabel({ children }: { readonly children: ReactNode }) {
   return (
     <span className="shrink-0 font-sans text-sm font-medium text-wallet-field-label">
       {children}
@@ -553,7 +553,7 @@ export function SendRecipientAddress({
   )
 }
 
-function SendAssetHeader({
+export function SendAssetHeader({
   assetId,
   symbol,
   sourceLabel,

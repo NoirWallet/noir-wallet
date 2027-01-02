@@ -485,6 +485,10 @@ Switching cancels that site's pending chain-specific requests and emits `chainCh
 For `eth_requestAccounts`, closing the wallet's unlock window cancels the request with `4001`.
 An `eth_sendTransaction` request with insufficient funds returns `-32000` before opening
 transaction approval; the error identifies insufficient funds for the transaction and network fee.
+When the wallet holds ZEC, it can offer to make the same mainnet transfer from ZEC instead. The
+recipient receives the exact amount, and the request returns the destination transaction hash after
+settlement, which can take a few minutes. That transaction is not sent from the connected account.
+Closing the offer returns `4001`.
 Leave `nonce` out: the wallet sets the nonce and the fees itself, and rejects a request that
 includes a `nonce` with `4200`.
 

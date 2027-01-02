@@ -5,7 +5,10 @@ export interface PrepareNativeZecIntentsSwapInput {
   readonly network: Network
   readonly walletId: string
   readonly accountId: string
-  readonly amountZats: string
+  // How much ZEC to send. Leave it out with `exactOutputRaw`: the quote then sets it.
+  readonly amountZats?: string
+  // The amount the recipient must receive, in the destination asset's smallest unit.
+  readonly exactOutputRaw?: string
   readonly destination: Readonly<{
     chainId: string
     assetId: string

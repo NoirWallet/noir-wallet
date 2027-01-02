@@ -34,6 +34,7 @@ import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import type { RheaSwapService } from './rhea-swap-service'
 import type { RheaSwapEvmSignatureCoordinator } from './rhea-swap-evm-signature'
 import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
+import type { EvmDAppZcashPaymentPort } from './evm-dapp-zcash-payment'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
 
@@ -86,7 +87,8 @@ export function createBackgroundEvmDAppHandler(
   rhea?: Readonly<{
     service: RheaSwapService
     signatureCoordinator: RheaSwapEvmSignatureCoordinator
-  }>
+  }>,
+  zcashPayment?: EvmDAppZcashPaymentPort
 ): BackgroundEvmDAppHandler {
   const storageRepository = new IndexedDbStorageV2Repository()
   const signer = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -161,6 +163,7 @@ export function createBackgroundEvmDAppHandler(
     onTransactionSubmitted: () => notifyTransactionSubmitted(),
     onSendQueueBlocked: notifySendQueueBlocked,
     ...(privateTransfer === undefined ? {} : { privateTransfer }),
+    ...(zcashPayment === undefined ? {} : { zcashPayment }),
     operationStore: evmDAppOperationStore,
     signer,
     rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network),

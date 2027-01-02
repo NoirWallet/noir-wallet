@@ -57,6 +57,7 @@ import { ExportViewingKey } from './pages/account/ExportViewingKey'
 import { Send } from './pages/transactions/Send'
 import { DepositWithdraw } from './pages/transactions/DepositWithdraw'
 import { ShieldFundsPage, UnshieldFundsPage } from './pages/transactions/ShieldFunds'
+import { PagePayment } from './pages/dapp/PagePayment'
 import { QuantumSafeMigrationPage } from './pages/transactions/QuantumSafeMigration'
 import { TransactionOutcome } from './pages/transactions/TransactionOutcome'
 import { AssetDetail } from './pages/portfolio/AssetDetail'
@@ -208,6 +209,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/send" element={<Send multiChainEnabled={multichainSendEnabled} />} />
       <Route path="/transfer" element={<DepositWithdraw />} />
       <Route path="/shield" element={<ShieldFundsPage />} />
+      <Route path="/pay-page" element={<PagePayment />} />
       <Route path="/unshield" element={<UnshieldFundsPage />} />
       <Route path="/transaction-result" element={<TransactionOutcome />} />
       <Route path="/asset-detail" element={<AssetDetail />} />

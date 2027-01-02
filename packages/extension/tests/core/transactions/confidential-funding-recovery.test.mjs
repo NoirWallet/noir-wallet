@@ -562,7 +562,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount, sol
           ? { oneClickOrder: ownerOrder('deposit.near', input.viewer?.walletAddress) }
           : {}),
         quoteRequest: {
-          swapType: 'EXACT_INPUT',
+          swapType: input.swapType ?? 'EXACT_INPUT',
           confidentiality: 'basic',
           originAsset: input.originAsset,
           destinationAsset: input.destinationAsset,
@@ -919,6 +919,52 @@ test.describe('confidential funding persisted recovery', () => {
       phase: 'submitting'
     })
     expect(h.state.signatures).toBe(1)
+  })
+
+  test('pays an external recipient an exact amount of another asset', async () => {
+    const h = directPreparationHarness([
+      { assetId: 'nep141:eth.omft.near', blockchain: 'eth', decimals: 18 },
+      { assetId: 'nep141:zec.omft.near', blockchain: 'zec', decimals: 8 }
+    ])
+    const recipient = '0x3333333333333333333333333333333333333333'
+    const exactOutputRaw = '2000000000000000'
+    const payment = {
+      ...h.request('1'),
+      source: {
+        chainId: ZCASH_CHAIN_IDS.mainnet,
+        chainName: 'zec',
+        assetId: h.zcashAssetId,
+        protocolAssetId: h.zcashProtocolId,
+        amountRaw: '1'
+      },
+      destinationDomain: 'public',
+      externalRecipient: recipient,
+      swapType: 'EXACT_OUTPUT',
+      exactOutputRaw
+    }
+    h.state.quoteOverride = () => ({ amountIn: '90000', minAmountIn: '89000' })
+    const review = await h.coordinator.prepare(payment)
+    expect(h.state.lastQuoteRequest).toMatchObject({
+      amountRaw: exactOutputRaw,
+      swapType: 'EXACT_OUTPUT',
+      recipient
+    })
+    expect(review).toMatchObject({
+      sourceAmountRaw: '90000',
+      minimumOutputRaw: exactOutputRaw,
+      destinationAddress: recipient
+    })
+    await h.coordinator.cancel(review.planId)
+
+    h.state.quoteOverride = () => ({ amountIn: '999999999', minAmountIn: '1' })
+    await expect(h.coordinator.prepare(payment)).rejects.toThrow('insufficient')
+    for (const change of [
+      { swapType: 'EXACT_INPUT' },
+      { exactOutputRaw: '0' },
+      { externalRecipient: undefined }
+    ]) {
+      await expect(h.coordinator.prepare({ ...payment, ...change })).rejects.toThrow('invalid')
+    }
   })
 
   test('spends a mapped Confidential ZEC balance through an EVM signer without enabling Zcash on-chain sends', async () => {

@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { canInjectDappProvider } from '../../../src/core/dapp/access-policy.ts'
 import { isProviderEvent } from '../../../src/core/dapp/provider-events.ts'
+import { getDappRequestTimeoutMs } from '../../../src/core/dapp/request-timeout.ts'
 
 const { rdns: NOIR_WALLET_RDNS } = JSON.parse(
   readFileSync(new URL('../../../../sdk/package.json', import.meta.url), 'utf8')
@@ -42,6 +43,7 @@ function withoutImport(source, moduleName) {
 const providerBody = [
   '@/core/dapp/access-policy',
   '@/core/dapp/provider-events',
+  '@/core/dapp/request-timeout',
   './solana-wallet-standard',
   './near-connect-wallet',
   './provider-brand'
@@ -194,6 +196,7 @@ function createHarness(
     window: windowMock,
     canInjectDappProvider,
     isProviderEvent,
+    getDappRequestTimeoutMs,
     crypto,
     TextDecoder,
     TextEncoder,

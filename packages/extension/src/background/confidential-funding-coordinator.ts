@@ -268,6 +268,8 @@ interface ConfidentialFundingRouteInput {
   readonly purpose?: ConfidentialFundingPurpose
   /** Shield send only. Cover uses EXACT_OUTPUT; fee deducted uses EXACT_INPUT. */
   readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  /** What an external recipient must get, when it is not the source asset. */
+  readonly exactOutputRaw?: string
   /** Reuse the Activity plan created when Gas Station funding started. */
   readonly reservedPlanId?: string
 }
@@ -4174,6 +4176,9 @@ export class ConfidentialFundingCoordinator {
     if (input.swapType !== 'EXACT_OUTPUT') {
       return { amountRaw: input.source.amountRaw, swapType: 'EXACT_INPUT' }
     }
+    if (input.exactOutputRaw !== undefined) {
+      return { amountRaw: input.exactOutputRaw, swapType: 'EXACT_OUTPUT' }
+    }
     const source = this.options.assets.get(input.source.assetId)
     const destination = this.options.assets.get(input.destination.assetId)
     if (!source || !destination) throw new Error('Confidential funding asset catalog changed')
@@ -4312,6 +4317,10 @@ export class ConfidentialFundingCoordinator {
           value.sourceDomain !== 'shield' ||
           value.destinationDomain !== 'public' ||
           (value.swapType !== 'EXACT_INPUT' && value.swapType !== 'EXACT_OUTPUT'))) ||
+      (value.exactOutputRaw !== undefined &&
+        (value.swapType !== 'EXACT_OUTPUT' ||
+          value.externalRecipient === undefined ||
+          !isPositiveRaw(value.exactOutputRaw))) ||
       (value.externalRecipient !== undefined &&
         (value.operation !== 'withdraw' ||
           !isValidExternalRecipient(
@@ -4361,6 +4370,7 @@ export class ConfidentialFundingCoordinator {
       ...(value.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
       ...(value.swapType ? { swapType: value.swapType } : {}),
+      ...(value.exactOutputRaw ? { exactOutputRaw: value.exactOutputRaw } : {}),
       ...(typeof value.reservedPlanId === 'string' &&
       /^[a-zA-Z0-9:_-]{1,160}$/.test(value.reservedPlanId)
         ? { reservedPlanId: value.reservedPlanId }

@@ -5,8 +5,10 @@ import { Tabs, TabsContent } from '../components/ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '../components/common/PageTabs'
 import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
 import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
+import { PagePaymentBar } from '../components/dapp/PagePaymentBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
 import type { useAccountSwitch } from '../hooks/useAccountSwitch'
+import { useActiveWebPage } from '@/popup/hooks/useActiveWebPage'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
@@ -515,6 +517,9 @@ export function Home({
     query.set('balanceDomain', assetDomain)
     navigate.navigate(`/swap?${query.toString()}`)
   }
+  const activeWebPage = useActiveWebPage()
+  const payablePage = canSwapNativeZec && !hardwareWallet ? activeWebPage : null
+  const openPagePayment = () => navigate.navigate('/pay-page')
   const activityFilterAssetId = new URLSearchParams(location.search).get('assetId') || null
   const activityFilterAsset = activityFilterAssetId
     ? multichainPortfolio?.assets.find(asset => asset.asset.id === activityFilterAssetId)
@@ -1189,6 +1194,9 @@ export function Home({
         </div>
       </div>
 
+      {!switchingTo && !connectedDApp && payablePage && (
+        <PagePaymentBar page={payablePage} darkPalette={darkDAppBar} onPay={openPagePayment} />
+      )}
       {!switchingTo && connectedDApp && currentAccountAuthorized && (
         <ConnectedDAppBar
           dapp={connectedDApp}
@@ -1196,6 +1204,7 @@ export function Home({
           executionMode={hardwareWallet ? 'main' : (dappExecutionMode.state?.mode ?? null)}
           darkPalette={darkDAppBar}
           modeControl={dappModeControl}
+          onPayPage={payablePage ? openPagePayment : undefined}
           onManage={handleDAppClick}
           onDisconnect={disconnectDApp}
         />

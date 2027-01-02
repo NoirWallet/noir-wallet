@@ -224,7 +224,9 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
   if (record.schemaVersion === 1) {
     if (
       record.recipientType !== undefined ||
-      record.fundingSource !== undefined ||
+      (record.fundingSource !== undefined &&
+        (record.fundingSource !== 'transparent' ||
+          (refund !== undefined && isShieldedRefund(refund.scheme)))) ||
       record.terminalStatus !== undefined ||
       record.terminalAt !== undefined ||
       record.quoteBinding.recipientType !== undefined ||
@@ -500,7 +502,8 @@ export class NativeZecIntentsSwapCoordinator {
         input.network !== this.options.network ||
         !ID_PATTERN.test(input.walletId) ||
         !ID_PATTERN.test(input.accountId) ||
-        !AMOUNT_PATTERN.test(input.amountZats) ||
+        !AMOUNT_PATTERN.test(input.exactOutputRaw ?? input.amountZats ?? '') ||
+        (input.exactOutputRaw !== undefined && input.amountZats !== undefined) ||
         !Number.isSafeInteger(input.slippageBps) ||
         input.slippageBps < 0 ||
         input.slippageBps > 10_000 ||
@@ -510,6 +513,10 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const confidential = input.recipientType === 'CONFIDENTIAL_INTENTS'
       const bonsai = input.fundingSource === 'bonsai'
+      const exactOutputRaw = input.exactOutputRaw
+      if (exactOutputRaw !== undefined && (confidential || bonsai || input.requestId)) {
+        throw new Error('Native ZEC Intents exact output route is invalid')
+      }
       const refund = bonsai ? undefined : parseZcashAddress(input.refundAddress, input.network)
       const shieldedRefund = refund !== undefined && isShieldedRefund(refund.scheme)
       if (
@@ -525,7 +532,8 @@ export class NativeZecIntentsSwapCoordinator {
             (input.fundingSource === 'transparent' && shieldedRefund))) ||
         (!confidential &&
           input.fundingSource !== undefined &&
-          input.fundingSource !== 'shielded') ||
+          input.fundingSource !== 'shielded' &&
+          (input.fundingSource !== 'transparent' || shieldedRefund)) ||
         (bonsai
           ? input.userAction !== 'swap' ||
             input.sourceAddress !== input.refundAddress ||
@@ -591,7 +599,10 @@ export class NativeZecIntentsSwapCoordinator {
           previous.destination.protocolAssetId !== input.destination.protocolAssetId ||
           previous.destination.recipient !== recipient ||
           (previous.recipientType === 'CONFIDENTIAL_INTENTS') !== confidential ||
-          previous.fundingSource !== (confidential ? input.fundingSource : undefined) ||
+          previous.fundingSource !==
+            (confidential || input.fundingSource === 'transparent'
+              ? input.fundingSource
+              : undefined) ||
           previous.quoteBinding.userAction !== input.userAction ||
           previous.refundAddress !== input.refundAddress ||
           previous.slippageBps !== input.slippageBps
@@ -692,7 +703,7 @@ export class NativeZecIntentsSwapCoordinator {
             referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
             originAsset: ZEC_ZCASH_ASSET,
             destinationAsset: input.destination.protocolAssetId,
-            amountRaw: input.amountZats,
+            amountRaw: input.amountZats!,
             signerId: recipient,
             refundTo: input.refundAddress,
             slippageBps: input.slippageBps,
@@ -705,7 +716,7 @@ export class NativeZecIntentsSwapCoordinator {
         assertConfidentialQuoteBinding(confidentialQuote, {
           originAsset: ZEC_ZCASH_ASSET,
           destinationAsset: input.destination.protocolAssetId,
-          amountRaw: input.amountZats,
+          amountRaw: input.amountZats!,
           signerId: recipient,
           refundTo: input.refundAddress,
           recipient,
@@ -719,7 +730,8 @@ export class NativeZecIntentsSwapCoordinator {
         : await fetchQuote({
             originAsset: ZEC_ZCASH_ASSET,
             destinationAsset: input.destination.protocolAssetId,
-            amount: input.amountZats,
+            amount: exactOutputRaw ?? input.amountZats!,
+            ...(exactOutputRaw === undefined ? {} : { swapType: 'EXACT_OUTPUT' as const }),
             refundTo: input.refundAddress,
             recipient,
             slippageTolerance: input.slippageBps,
@@ -735,7 +747,10 @@ export class NativeZecIntentsSwapCoordinator {
         : result?.quoteSuccessResult?.appFeeBps
       const expiresAt = Date.parse(quote.deadline)
       if (
-        quote.amountIn !== input.amountZats ||
+        !AMOUNT_PATTERN.test(quote.amountIn) ||
+        (exactOutputRaw === undefined
+          ? quote.amountIn !== input.amountZats
+          : quote.amountOut !== exactOutputRaw || quote.minAmountOut !== exactOutputRaw) ||
         !AMOUNT_PATTERN.test(quote.amountOut) ||
         !AMOUNT_PATTERN.test(quote.minAmountOut) ||
         !Number.isSafeInteger(expiresAt) ||
@@ -816,8 +831,8 @@ export class NativeZecIntentsSwapCoordinator {
         network: input.network,
         walletId: input.walletId,
         accountId: input.accountId,
-        amountZats: input.amountZats,
-        amountZec: zatsToZec(input.amountZats),
+        amountZats: quote.amountIn,
+        amountZec: zatsToZec(quote.amountIn),
         depositAddress: quote.depositAddress,
         destination,
         destinationBlockchain: token.blockchain,
@@ -826,7 +841,9 @@ export class NativeZecIntentsSwapCoordinator {
         refundAddress: input.refundAddress,
         ...(confidential
           ? { recipientType: 'CONFIDENTIAL_INTENTS' as const, fundingSource: input.fundingSource }
-          : {}),
+          : input.fundingSource === 'transparent'
+            ? { fundingSource: 'transparent' as const }
+            : {}),
         ...(sourceAddress === undefined ? {} : { sourceAddress }),
         expectedOutputRaw: quote.amountOut,
         minimumOutputRaw: quote.minAmountOut,
@@ -932,8 +949,7 @@ export class NativeZecIntentsSwapCoordinator {
           (record.claimedTransactionId !== undefined &&
             record.claimedTransactionId !== input.transactionId) ||
           record.expiresAt <= Date.now() ||
-          input.fundingSource !==
-            (record.schemaVersion === 2 ? record.fundingSource : 'shielded') ||
+          input.fundingSource !== (record.fundingSource ?? 'shielded') ||
           (record.fundingSource === 'bonsai' && input.sourceAddress !== record.sourceAddress) ||
           input.to !== record.depositAddress ||
           zecToZats(input.amount) !== record.amountZats ||

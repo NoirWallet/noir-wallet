@@ -212,9 +212,49 @@ button {
   filter: brightness(0.95);
 }
 
+.payment-route {
+  stroke-dasharray: 2 7;
+}
+
+.payment-route[data-moving='true'] {
+  animation: payment-route 900ms linear infinite;
+}
+
+/* Moves slowly through a phase whose end is not known, and catches up when it comes. */
+.payment-route-progress {
+  stroke-dasharray: 100;
+  transition: stroke-dashoffset 600ms ease-out;
+}
+
+.payment-route-progress[data-phase='sending'] {
+  transition-duration: 12s;
+}
+
+.payment-route-progress[data-phase='confirming'] {
+  transition: stroke-dashoffset 150s cubic-bezier(0.1, 0.6, 0.3, 1);
+}
+
+.payment-route-progress[data-phase='swapping'] {
+  transition-duration: 25s;
+}
+
+@keyframes payment-route {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wallet-interactive {
     transition: none;
+  }
+
+  .payment-route[data-moving='true'] {
+    animation: none;
+  }
+
+  .payment-route-progress {
+    transition: none !important;
   }
 }
 

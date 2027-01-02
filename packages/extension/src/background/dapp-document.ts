@@ -1,10 +1,14 @@
 import { resolveDappAccess, type DappAccess } from '@/core/dapp/access-policy'
+import { getDappRequestTimeoutMs } from '@/core/dapp/request-timeout'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import {
   getContentScriptSenderOrigin,
   getEmbeddedDappSender,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+
+// Time for the answer to reach the page before the page stops waiting.
+const ANSWER_MARGIN_MS = 5_000
 
 export interface DappDocument {
   readonly id: string
@@ -17,6 +21,7 @@ export interface DAppTabInfo {
   readonly signal?: AbortSignal
   readonly access?: DappAccess
   readonly sourceDocument?: DappDocument
+  readonly isPageOpen?: () => Promise<boolean>
   readonly windowId?: number
   readonly title?: string
   readonly favIconUrl?: string
@@ -46,6 +51,20 @@ export function getDappSender(sender: chrome.runtime.MessageSender) {
   } catch {
     return null
   }
+}
+
+/** Whether the page that sent a request at `since` still waits for the answer. */
+export async function isRequestingPageOpen(
+  { tab, frameId, documentId }: chrome.runtime.MessageSender,
+  method: string,
+  since: number
+): Promise<boolean> {
+  if (tab?.id === undefined || !documentId) return false
+  if (Date.now() - since > getDappRequestTimeoutMs(method) - ANSWER_MARGIN_MS) return false
+  const answer: unknown = await chrome.tabs
+    .sendMessage(tab.id, { type: 'NOIR_PAGE_CHECK', since }, { documentId, frameId })
+    .catch(() => null)
+  return answer === true
 }
 
 const expired = () => new Error('The requesting page changed. Try again.')

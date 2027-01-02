@@ -26,6 +26,7 @@ export function ConnectedDAppBar({
   executionMode,
   darkPalette = false,
   modeControl,
+  onPayPage,
   onManage,
   onDisconnect
 }: {
@@ -34,6 +35,7 @@ export function ConnectedDAppBar({
   readonly executionMode: DAppExecutionMode | null
   readonly darkPalette?: boolean
   readonly modeControl?: DAppAddressModeControl
+  readonly onPayPage?: () => void
   readonly onManage: () => void
   readonly onDisconnect: (origin: string) => Promise<void>
 }) {
@@ -46,7 +48,7 @@ export function ConnectedDAppBar({
     permission => permission.chainId === 'evm' || permission.chainId.startsWith('eip155:')
   )
   const walletPalette = resolveDAppFooterPalette(darkPalette, hasEvm ? executionMode : null)
-  return (
+  const bar = (
     <footer
       aria-label={t('dapp.currentConnection')}
       data-wallet-palette={walletPalette}
@@ -125,6 +127,29 @@ export function ConnectedDAppBar({
         />
       </button>
     </footer>
+  )
+  return (
+    <>
+      {onPayPage && (
+        <div
+          data-wallet-palette={walletPalette}
+          className="dapp-connection-bar relative z-20 flex h-11 shrink-0 items-center gap-2 px-4 pt-1 text-foreground"
+        >
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">
+            {t('dapp.payPageHint')}
+          </span>
+          <button
+            type="button"
+            aria-label={t('dapp.payPageWithZec')}
+            onClick={onPayPage}
+            className="wallet-interactive h-7 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {t('dapp.payWithZec')}
+          </button>
+        </div>
+      )}
+      {bar}
+    </>
   )
 }
 

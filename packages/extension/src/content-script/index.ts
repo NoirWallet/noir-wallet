@@ -4,6 +4,7 @@
  */
 
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
+import { completeAddresses, readPagePayments } from '@/lib/page-payment'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -12,6 +13,46 @@ import {
   type DAppRuntimeRequestMessage,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+
+const MAX_PAGE_TEXT = 200_000
+const WHOLE_OR_SHORT_ADDRESS =
+  /^0x(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{2,12}(?:\.{2,}|…)[0-9a-fA-F]{3,12})$/
+
+/** An address or amount shown in a field, with the currency written beside it. */
+function readPageField(field: HTMLInputElement | HTMLTextAreaElement): string {
+  const value = field.value.trim()
+  if (!field.readOnly && !/^(?:0x[0-9a-fA-F]{40}|\d[\d\s.,]*)$/.test(value)) return ''
+  if (!field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
+  let beside = ''
+  let around = field.parentElement
+  for (let level = 0; around && !beside && level < 3; level += 1) {
+    const after = document.createRange()
+    after.setStartAfter(field)
+    after.setEndAfter(around)
+    beside = after.toString().trim().slice(0, 20)
+    around = around.parentElement
+  }
+  return `${value} ${beside}`
+}
+
+/** The page's visible text, with each address in one piece and apart from its copy button. */
+function readPageText(): string {
+  let text = document.body.innerText.slice(0, MAX_PAGE_TEXT)
+  for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
+    if (element.childElementCount > 6) continue
+    // Only a small element can hold nothing but an address.
+    if (element.getElementsByTagName('*').length > 12) continue
+    const whole = element.textContent?.replace(/\s/g, '') ?? ''
+    if (!WHOLE_OR_SHORT_ADDRESS.test(whole)) continue
+    const shown = element.innerText
+    if (shown) text = text.replace(shown, ` ${whole} `)
+  }
+  const fields = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    'input:not([type="password"]), textarea'
+  )
+  text = [text, ...[...fields].map(readPageField)].join('\n')
+  return completeAddresses(text, () => document.body.innerHTML)
+}
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }
 let tokenBucket = RATE_LIMIT.burstCapacity
@@ -49,12 +90,14 @@ function consumeToken(chainId: string, method: string): boolean {
 
 const ALLOWED_METHODS = new Set<string>(DAPP_RUNTIME_METHODS)
 let pageGeneration = 0
+let lastHiddenAt = 0
 let active = true
 const documentPorts = new Set<chrome.runtime.Port>()
 const pendingEventIds = new Set<string>()
 window.addEventListener('pagehide', () => {
   active = false
   pageGeneration++
+  lastHiddenAt = Date.now()
   for (const port of documentPorts) port.disconnect()
   documentPorts.clear()
   pendingEventIds.clear()
@@ -377,6 +420,15 @@ function installBridge() {
       return
     if (message?.type === 'NOIR_FRAME_REQUEST' && !embedded) {
       respond(consumeToken(message.chainId, message.method) ? window.location.origin : null)
+      return
+    }
+    if (message?.type === 'NOIR_PAGE_PAYMENT' && !embedded) {
+      respond(readPagePayments(readPageText()))
+      return
+    }
+    if (message?.type === 'NOIR_PAGE_CHECK') {
+      // A page that was left and restored since then dropped its requests.
+      respond(typeof message.since === 'number' && message.since > lastHiddenAt)
       return
     }
     if (message?.type === 'NOIR_DOCUMENT_CHECK' && embedded) {

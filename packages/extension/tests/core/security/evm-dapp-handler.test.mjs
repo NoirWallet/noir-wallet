@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { isRequestingPageOpen } from '../../../src/background/dapp-document.ts'
 import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
@@ -364,6 +365,199 @@ test.describe('Background EVM dApp handler', () => {
       )
     ).rejects.toThrow('Document changed')
     expect(cancelledSigningCommands).toEqual(['signing-1'])
+  })
+
+  test.describe('payments from ZEC', () => {
+    const recipient = '0x2222222222222222222222222222222222222222'
+    const token = '0x3333333333333333333333333333333333333333'
+    const paidHash = `0x${'77'.repeat(32)}`
+    const from = account.chainAccount.identity.value
+    const transfer = {
+      from,
+      to: token,
+      data: `0xa9059cbb${recipient.slice(2).padStart(64, '0')}${'64'.padStart(64, '0')}`
+    }
+    const purchase = { from, to: token, value: '0x64', data: '0x12345678' }
+
+    async function run({
+      code,
+      balance = '0',
+      decide = () => 'pay',
+      transaction = transfer,
+      earlier = null,
+      failures = Infinity,
+      rpc = {},
+      pageOpen = [true]
+    }) {
+      const approvals = []
+      const quotes = []
+      const answered = []
+      let sent = 0
+      let nativeBalance = '0'
+      const prepare = async () => {
+        if (failures-- > 0) throw new EvmTransactionError(code, 'failed')
+        return {
+          graph: { root: { id: `0x${'33'.repeat(32)}` } },
+          review: {
+            chainId: 'eip155:1',
+            operation: 'transaction',
+            summary: { schema: 'evm.transaction.v1' },
+            payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+            expiresAt: Date.now() + 60_000
+          }
+        }
+      }
+      const state = harness({
+        approval: {
+          async requestExternalApproval(_origin, action, data, options) {
+            approvals.push({ action, data })
+            if (action !== 'evmZcashPayment') return { approved: true, requestId: 'request' }
+            const decision = decide(data)
+            // Extension messages drop undefined, which the window would take for a failure.
+            if (decision === 'new') expect(await options.onSubmit(null)).toBeNull()
+            if (decision === 'pay' && !data.paidHash) {
+              expect(await options.onSubmit(data.quoteId)).toBeNull()
+            }
+            return { approved: decision !== 'reject', requestId: 'request' }
+          }
+        },
+        ...(code && { transferController: { prepare, prepareContractCall: prepare } }),
+        rpc: {
+          call: async () => `0x${BigInt(balance).toString(16).padStart(64, '0')}`,
+          getCode: async address => (address === token ? '0x6000' : '0x'),
+          getNativeBalance: async () => nativeBalance,
+          estimateGas: async () => '50000',
+          requestDAppRead: async () => '0x3b9aca00',
+          ...rpc
+        },
+        zcashPayment: {
+          resume: async () => earlier,
+          answered: async input => answered.push(input),
+          recover: async () => {},
+          prepare: async input => {
+            quotes.push(input)
+            let paid = false
+            return {
+              approvalData: () => ({ quoteId: 'quote-1', amountRaw: input.amountRaw }),
+              select: async () => {},
+              send: async quoteId => {
+                expect(quoteId).toBe('quote-1')
+                paid = true
+                sent += 1
+                nativeBalance = '1000000000000000000'
+              },
+              settle: async () => paidHash,
+              close: async () => paid
+            }
+          }
+        }
+      })
+      const origin = 'https://dapp.example'
+      await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
+      const result = await state.handler
+        .request({ method: 'eth_sendTransaction', params: [transaction] }, origin, {
+          isPageOpen: async () => (pageOpen.length > 1 ? pageOpen.shift() : pageOpen[0])
+        })
+        .then(
+          value => ({ value }),
+          error => ({ error })
+        )
+      return { ...result, approvals, quotes, answered, sent, handler: state.handler, origin }
+    }
+
+    test('covers a transfer the account cannot make, and nothing else', async () => {
+      const short = await run({ code: 'simulation-failed', balance: '99' })
+      expect(short.value).toBe(paidHash)
+      expect(short.approvals.at(-1)).toMatchObject({
+        action: 'evmZcashPayment',
+        data: { amountRaw: '100' }
+      })
+      expect(short.quotes).toMatchObject([
+        { purpose: 'payment', tokenContract: token, recipient, amountRaw: '100' }
+      ])
+      expect(short.answered).toHaveLength(1)
+
+      expect((await run({ code: 'insufficient-funds', balance: '100' })).value).toBe(paidHash)
+
+      const declined = await run({ code: 'insufficient-funds', decide: () => 'reject' })
+      expect(declined.error).toMatchObject({ code: 4001 })
+      expect(declined.sent).toBe(0)
+
+      const covered = await run({ code: 'simulation-failed', balance: '100' })
+      expect(covered.error.message).toContain('failed')
+      const toContract = await run({
+        code: 'insufficient-funds',
+        transaction: { from, to: token, value: '0x64' }
+      })
+      expect(toContract.error).toMatchObject({ code: -32000 })
+      const affordable = await run({})
+      expect(affordable.approvals.at(-1).action).toBe('evmTransaction')
+      expect([covered, toContract, affordable].flatMap(({ quotes }) => quotes)).toEqual([])
+    })
+
+    test('keeps the payment for later when the page closes, and never pays for a closed page', async () => {
+      const code = 'insufficient-funds'
+      const closed = await run({ code, pageOpen: [false] })
+      expect(closed.error.message).toContain('closed')
+      expect(closed.sent).toBe(0)
+
+      const left = await run({ code, pageOpen: [true, false] })
+      expect(left.error).toBeDefined()
+      expect([left.sent, left.answered.length]).toEqual([1, 0])
+    })
+
+    test('asks before reusing a payment made while the site was closed', async () => {
+      const earlier = { state: 'delivered', destinationHash: paidHash, approvalData: {} }
+      const code = 'insufficient-funds'
+      const reused = await run({ code, earlier })
+      expect(reused.value).toBe(paidHash)
+      expect(reused.approvals.at(-1).data).toMatchObject({ paidHash })
+      expect([reused.sent, reused.answered.length]).toEqual([0, 1])
+
+      // A window that closes on its own must not lose the payment.
+      const ignored = await run({ code, earlier, decide: () => 'reject' })
+      expect(ignored.error).toMatchObject({ code: 4001 })
+      expect([ignored.sent, ignored.answered.length]).toEqual([0, 0])
+
+      const again = await run({
+        code,
+        earlier,
+        decide: data => (data.paidHash ? 'new' : 'pay')
+      })
+      expect(again.value).toBe(paidHash)
+      expect(again.sent).toBe(1)
+    })
+
+    test('tops up the account for a contract call, then reviews the call itself', async () => {
+      const funded = await run({
+        code: 'insufficient-funds',
+        failures: 1,
+        transaction: purchase
+      })
+      expect(funded.quotes).toMatchObject([
+        { purpose: 'funding', tokenContract: null, recipient: from, amountRaw: '200000000000100' }
+      ])
+      expect(funded.approvals.map(({ action }) => action).slice(-2)).toEqual([
+        'evmZcashPayment',
+        'evmTransaction'
+      ])
+
+      const stillShort = await run({ code: 'insufficient-funds', transaction: purchase })
+      expect(stillShort.error).toMatchObject({ code: -32000 })
+      expect(stillShort.sent).toBe(1)
+
+      const doomed = await run({
+        code: 'insufficient-funds',
+        transaction: purchase,
+        rpc: {
+          estimateGas: async () => {
+            throw new Error('execution reverted')
+          }
+        }
+      })
+      expect(doomed.error).toMatchObject({ code: -32000 })
+      expect(doomed.quotes).toEqual([])
+    })
   })
 
   test('returns code 4001 without granting EVM access when the user rejects connection', async () => {
@@ -2072,4 +2266,29 @@ test.describe('Background EVM dApp handler', () => {
       }
     ])
   })
+})
+
+test('a page that stopped waiting has not heard the answer to its payment', async () => {
+  const messages = []
+  const previous = globalThis.chrome
+  globalThis.chrome = {
+    tabs: {
+      sendMessage: async (...args) => {
+        messages.push(args)
+        return true
+      }
+    }
+  }
+  const sender = { tab: { id: 7 }, frameId: 0, documentId: 'page' }
+  const askedAgo = (method, minutes) =>
+    isRequestingPageOpen(sender, method, Date.now() - minutes * 60_000)
+  try {
+    expect(await askedAgo('eth_sendTransaction', 40)).toBe(true)
+    expect(messages[0][1]).toMatchObject({ type: 'NOIR_PAGE_CHECK', since: expect.any(Number) })
+    expect(await askedAgo('eth_sendTransaction', 45)).toBe(false)
+    expect(await askedAgo('wallet_invokeMethod', 4)).toBe(true)
+    expect(await askedAgo('wallet_invokeMethod', 5)).toBe(false)
+  } finally {
+    globalThis.chrome = previous
+  }
 })

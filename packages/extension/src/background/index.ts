@@ -9,6 +9,7 @@ import {
 import { handleEvmWalletChoiceMessage } from './evm-wallet-choice'
 import {
   bindDappDocument,
+  isRequestingPageOpen,
   dappApprovalMetadata,
   getDappSender,
   deliverDappEvent,
@@ -38,10 +39,15 @@ import { resolveWalletUnlockPath } from '@/core/wallet/wallet-unlock-path'
 import { parseLedgerPcztSignatures } from '@/lib/ledger/signature'
 import { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { getFundingBalance } from '@/core/wallet/funding-balance'
 import type { LedgerSigningPayload } from '@/core/worker/types'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { parseEvmTransferIntent } from '@/infrastructure/chains/evm'
-import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import {
+  ZEC_ZCASH_ASSET,
+  getConfidentialFundingNetworkConfig,
+  isNoirPublicConfidentialTransferReferral
+} from '@/config/intents'
 
 import { dappHandler } from './dapp-handler'
 import {
@@ -325,6 +331,7 @@ import {
 import {
   computeEvmSigningPayloadFingerprint,
   createConfiguredEvmRpcClient,
+  loadActiveEvmPortfolioContext,
   EvmRpcError,
   evmStationEstimateOverrideBalance,
   isEvmStateOverrideUnsupported,
@@ -363,7 +370,7 @@ import {
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
-import { withFetchBatchTimeout } from '@/lib/fetch'
+import { request, withFetchBatchTimeout } from '@/lib/fetch'
 import {
   isNewWalletFamilyEnabled,
   resolveBitcoinFeatureRuntimePolicy,
@@ -417,6 +424,12 @@ import {
   TASK_FUNDING_LOOP_ALARM
 } from './task-funding'
 import type { TaskFundingLoopService } from './task-funding-loop'
+import { createEvmDAppZcashPaymentPort, resolveZcashPaymentAsset } from './evm-dapp-zcash-payment'
+import type { PagePaymentRequest } from '@/config/page-zec-payment'
+import type { PagePaymentRead } from '@/lib/page-payment'
+import { createPageZecPayments } from './page-zec-payment'
+import { createZecPaymentPort } from './zec-payment-sources'
+import { ChromeZcashPaymentStore } from './evm-dapp-zcash-payment-store'
 import { createTaskZcashFundingPort, type TaskZcashAccount } from './task-zcash-funding'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { loadActiveTaskPeaScope, TaskAuthorizationManager } from './task-authorizations'
@@ -1764,7 +1777,8 @@ async function reloadMultichainRuntime(
           service: rheaSwapService,
           signatureCoordinator: rheaSwapEvmSignatureCoordinator
         }
-      : undefined
+      : undefined,
+    zcashPaymentPort
   )
   evmDAppHandler = nextEvmDAppHandler
   evmDAppOrigins = new EvmDAppOriginRuntime({
@@ -1786,7 +1800,8 @@ async function reloadMultichainRuntime(
         handleEvmDAppNetworkRequest,
         rheaSwapService && rheaSwapEvmSignatureCoordinator
           ? { service: rheaSwapService, signatureCoordinator: rheaSwapEvmSignatureCoordinator }
-          : undefined
+          : undefined,
+        zcashPaymentPort
       )
     }
   })
@@ -1812,6 +1827,7 @@ async function reloadMultichainRuntime(
         })
       : null
   if (!isRuntimeReconfiguration) {
+    void zcashPaymentPort.recover().catch(() => {})
     void taskFundingLoopService?.tick().catch(error => {
       console.warn(
         '[Task Funding] Startup recovery failed:',
@@ -3304,6 +3320,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
     let approvalSource: { signal: AbortSignal; dispose: () => void } | undefined
     const { method, params } = parsedMessage.request
+    const receivedAt = Date.now()
     const invokedRequest =
       method === 'wallet_invokeMethod' && isRuntimeRecord(params)
         ? Reflect.get(params, 'request')
@@ -3454,6 +3471,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sourceDocument?.signal.throwIfAborted()
         const tabInfo: DAppTabInfo = {
           access,
+          isPageOpen: () => isRequestingPageOpen(sender, method, receivedAt),
           ...(approvalSource && { signal: approvalSource.signal }),
           windowId: sender.tab?.windowId,
           ...(sourceDocument
@@ -4008,6 +4026,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_TIER_PREVIEWS' ||
     message.type === 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE' ||
+    message.type === 'DAPP_ZEC_SOURCE_CHANGE' ||
     message.type === 'HW_SIGN_RESULT' ||
     message.type === 'UNLOCK_SUCCESS' ||
     message.type === 'CLEAR_WALLET_INIT_STATE' ||
@@ -5591,6 +5610,24 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sendResponse({
           error: error instanceof Error ? error.message : 'Site networks are unavailable'
         })
+      )
+    return true
+  }
+
+  if (message.type === 'READ_PAGE_PAYMENT') {
+    void multichainRuntimeReady
+      .then(() => pageZecPayments.read())
+      .then(view => sendResponse({ view }))
+      .catch(() => sendResponse({ view: null }))
+    return true
+  }
+
+  if (message.type === 'PAY_PAGE_WITH_ZEC') {
+    void multichainRuntimeReady
+      .then(() => pageZecPayments.pay(message as unknown as PagePaymentRequest))
+      .then(sent => sendResponse({ success: true, sent }))
+      .catch(error =>
+        sendResponse({ error: error instanceof Error ? error.message : 'ZEC could not be sent' })
       )
     return true
   }
@@ -8543,11 +8580,13 @@ async function readTaskZcashAccount(): Promise<TaskZcashAccount | null> {
   const accountId = state.currentAccountId
   const account = walletId && accountId ? state.getAccount(walletId, accountId) : undefined
   const shieldedAddress = account?.addresses.shielded
+  const transparentAddress = account?.addresses.transparent
   if (
     !walletId ||
     !accountId ||
     !account ||
     !shieldedAddress ||
+    !transparentAddress ||
     !isAccountNetworkEnabled(account, state.currentNetwork, 'zcash')
   ) {
     return null
@@ -8557,7 +8596,8 @@ async function readTaskZcashAccount(): Promise<TaskZcashAccount | null> {
     walletId,
     accountId,
     accountKey: buildAccountKey(state.currentNetwork, walletId, accountId),
-    shieldedAddress
+    shieldedAddress,
+    transparentAddress
   }
 }
 
@@ -8571,7 +8611,35 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
   readAccount: readTaskZcashAccount,
   prepareSwap: input => requireNativeZecSwaps().prepareNativeZecIntentsSwap(input),
   getSwap: quoteId => requireNativeZecSwaps().getNativeZecIntentsSwap(quoteId),
-  estimateFee: (account, to, amountZats) =>
+  cancelSwap: quoteId => requireNativeZecSwaps().cancelNativeZecIntentsSwap(quoteId),
+  createRefundAddress: account =>
+    withZcashAccountOperation(account.walletId, async () => {
+      await prepareWalletCoreForTx(account.walletId, account.accountId)
+      return backgroundZcashWalletRuntime.createShieldedRefundAddress(
+        account.walletId,
+        account.accountId
+      )
+    }),
+  wasClaimed: async quoteId => {
+    const quote: (NativeZecIntentsSwapReview & { readonly claimedTransactionId?: string }) | null =
+      await requireNativeZecSwaps()
+        .getNativeZecIntentsSwap(quoteId)
+        .catch((error: unknown) => {
+          // A quote that a transaction took is kept for a day after it expires.
+          if (error instanceof Error && error.message.endsWith('quote is unavailable')) return null
+          throw error
+        })
+    return quote?.claimedTransactionId !== undefined
+  },
+  readBalances: account => {
+    const balance = useAccountDataStore
+      .getState()
+      .getBalance(account.network, account.walletId, account.accountId)
+    const spendable = (source: 'shielded' | 'transparent') =>
+      parseDisplayUnitAmount(getFundingBalance(balance, source).available, ZEC_DECIMALS)
+    return { shielded: spendable('shielded'), transparent: spendable('transparent') }
+  },
+  estimateFee: (account, to, amountZats, source) =>
     withZcashAccountOperation(account.walletId, async () => {
       await prepareWalletCoreForTx(account.walletId, account.accountId)
       const selected = useWalletStore.getState().getAccount(account.walletId, account.accountId)
@@ -8585,7 +8653,7 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
         memo: '',
         marginalFeeZats: marginalFeeForTier('standard', quote.standardMarginalFeeZats),
         feeQuoteId: quote.id,
-        fundingSource: 'shielded'
+        fundingSource: source
       })
       return {
         feeZats: fee.feeZats,
@@ -8604,8 +8672,11 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
           type: 'swap',
           amount: review.amountZec,
           to: review.depositAddress,
-          from: account.shieldedAddress,
-          fromType: 'shielded',
+          from:
+            review.fundingSource === 'transparent'
+              ? account.transparentAddress
+              : account.shieldedAddress,
+          fromType: review.fundingSource === 'transparent' ? 'transparent' : 'shielded',
           memo: '',
           fee: feeZec,
           timestamp: Date.now(),
@@ -8630,11 +8701,97 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
     }),
   observeCompletion: (account, transactionId, listener) =>
     transactionRecorder.observeCompletion(account.accountKey, transactionId, listener),
+  announceDeposit: async (review, txHash) => {
+    const config = getConfidentialFundingNetworkConfig(review.network)
+    if (!config || !/^[0-9a-f]{64}$/i.test(txHash)) return
+    const memo = review.quoteBinding.oneClickOrder?.depositMemo
+    await request(`${config.oneClickApiUrl}/deposit/submit`, {
+      headers: { Authentication: `Bearer ${__RHEA_SWAP_ACCESS_TOKEN__}` },
+      json: { txHash, depositAddress: review.depositAddress, ...(memo ? { memo } : {}) },
+      timeoutMs: 10_000
+    })
+  },
   readStatus: (binding, account) =>
     readNativeZecIntentsSwapStatus(binding, {
       network: account.network,
       walletId: account.walletId,
       accountId: account.accountId
+    })
+})
+
+const zcashPaymentPort = createEvmDAppZcashPaymentPort({
+  zcash: createZecPaymentPort(taskZcashFundingPort, {
+    coordinator: () => confidentialFundingCoordinator,
+    lastBalances: async ({ network, keyDomainId, accountId }) =>
+      (await confidentialFundingStore.getBalanceSnapshot(network, keyDomainId, accountId)).balances,
+    zec: {
+      chainId: getZcashChainId(DEFAULT_NETWORK),
+      chainName: 'zec',
+      assetId: `${getZcashChainId(DEFAULT_NETWORK)}/slip44:133`,
+      protocolAssetId: ZEC_ZCASH_ASSET
+    }
+  }),
+  store: new ChromeZcashPaymentStore(),
+  readPrice: async protocolAssetId => {
+    const tokens = await backgroundSwapTokenCatalog.read()
+    return tokens.find(token => token.assetId === protocolAssetId)?.price ?? null
+  },
+  resolveAsset: (chainId, tokenContract) =>
+    resolveZcashPaymentAsset(
+      intentsFullCatalogTokens,
+      resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+      chainId,
+      tokenContract
+    )
+})
+
+const pageZecPayments = createPageZecPayments({
+  port: zcashPaymentPort,
+  networks: () => resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+  tokens: () => intentsFullCatalogTokens,
+  readAccount: async () => {
+    const account = await readTaskZcashAccount()
+    if (!account || !(await credentialSession.hasUnlockSession())) return null
+    const wallet = useWalletStore.getState().wallets.find(item => item.id === account.walletId)
+    if (account.network !== 'mainnet' || (wallet?.keySource ?? 'software') !== 'software') {
+      return null
+    }
+    const evm = await loadActiveEvmPortfolioContext(walletStorageRepository, 'eip155:1')
+    return {
+      scope: {
+        network: account.network,
+        keyDomainId: account.walletId,
+        accountId: account.accountId
+      },
+      addresses: evm ? [evm.chainAccount.identity.value] : []
+    }
+  },
+  readTab: async id => {
+    const [tab] =
+      id === undefined
+        ? await chrome.tabs.query({ active: true, currentWindow: true })
+        : [await chrome.tabs.get(id).catch(() => undefined)]
+    if (tab?.id === undefined || !/^https?:/.test(tab.url ?? '')) return null
+    const tabId = tab.id
+    return {
+      id: tabId,
+      origin: new URL(tab.url!).origin,
+      windowId: tab.windowId,
+      favIconUrl: tab.favIconUrl,
+      read: () =>
+        chrome.tabs.sendMessage(
+          tabId,
+          { type: 'NOIR_PAGE_PAYMENT' },
+          { frameId: 0 }
+        ) as Promise<PagePaymentRead | null>
+    }
+  },
+  getCode: (network, address) =>
+    createConfiguredEvmRpcClient(DEFAULT_NETWORK, network).getCode(address),
+  requestApproval: (tab, data, handlers) =>
+    dappHandler.requestExternalApproval(tab.origin, 'evmZcashPayment', data, {
+      ...handlers,
+      sourceWindowId: tab.windowId
     })
 })
 
