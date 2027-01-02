@@ -611,10 +611,10 @@ test('Unshield uses the approved standard Zcash fee tier', async () => {
   }
   const quote = await registry.get(context, async () => 5_000)
   const standard = marginalFeeForTier('standard', quote.standardMarginalFeeZats)
-  assert.equal(standard, 6_000)
+  assert.equal(standard, 5_000)
   assert.equal(registry.validate(context, quote.id, standard).id, quote.id)
   assert.throws(
-    () => registry.validate(context, quote.id, quote.standardMarginalFeeZats),
+    () => registry.validate(context, quote.id, quote.standardMarginalFeeZats + 1),
     /Network fee does not match the approved quote/
   )
 })

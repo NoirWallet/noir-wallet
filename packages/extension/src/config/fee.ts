@@ -15,7 +15,6 @@ export interface QuotedFeeEstimate {
 export const FEE_QUOTE_TTL_MS = 5 * 60_000
 export const ZCASH_FEE_POLICY = {
   fallbackMarginalFeeZats: 5_000,
-  standardUpliftPercent: 20,
   fastMultiplier: 4,
   fallbackActions: 3
 } as const

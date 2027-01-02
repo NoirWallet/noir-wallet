@@ -85,9 +85,8 @@ export function marginalFeeForTier(tier: FeeTier, baseZats: number): number {
     throw new Error('Invalid recommended network fee')
   }
   if (tier !== 'standard' && tier !== 'fast') throw new Error('Invalid network fee tier')
-  return tier === 'fast'
-    ? baseZats * ZCASH_FEE_POLICY.fastMultiplier
-    : baseZats + Math.ceil((baseZats * ZCASH_FEE_POLICY.standardUpliftPercent) / 100)
+  // Pay the recommended rate exactly. ZIP 317: non-standard fees may leak information.
+  return tier === 'fast' ? baseZats * ZCASH_FEE_POLICY.fastMultiplier : baseZats
 }
 
 export function previewFeeZats(tier: FeeTier, estimatedZats: number | null = null): number {

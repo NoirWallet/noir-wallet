@@ -68,7 +68,7 @@ test('version 0 caches keep conservative availability until fresh WASM data arri
     transparent: '2',
     total: '7',
     spendable: '5.5',
-    available: '5.4996',
+    available: '5.5',
     pending: { shielded: '1', transparent: '0.5', total: '1.5' }
   }
   const migrated = migrateStoredBalance(old)

@@ -25,10 +25,10 @@ test('binds a quoted fee to wallet, account, network, RPC and expiry', async () 
   const quote = await registry.get(context, async () => 7_000)
   assert.equal(quote.standardMarginalFeeZats, 7_000)
   const standard = marginalFeeForTier('standard', quote.standardMarginalFeeZats)
-  assert.equal(standard, 8_400)
+  assert.equal(standard, 7_000)
   assert.equal(registry.validate(context, quote.id, standard).id, quote.id)
   assert.equal(registry.validate(context, quote.id, 28_000).id, quote.id)
-  assert.equal(marginalFeeForTier('standard', 5_001), 6_002)
+  assert.equal(marginalFeeForTier('standard', 1_000), 1_000)
   const cannotRefresh = error => !('code' in error)
   assert.throws(
     () => registry.validate({ ...context, accountId: 3 }, quote.id, standard),
@@ -39,7 +39,7 @@ test('binds a quoted fee to wallet, account, network, RPC and expiry', async () 
     cannotRefresh
   )
   assert.throws(() => registry.validate(context, quote.id, 20_000), cannotRefresh)
-  assert.throws(() => registry.validate(context, quote.id, 7_000), cannotRefresh)
+  assert.throws(() => registry.validate(context, quote.id, 8_400), cannotRefresh)
   assert.throws(() => registry.validate(context, undefined, standard), cannotRefresh)
   now = quote.expiresAt
   assert.throws(() => registry.validate(context, quote.id, standard), {
@@ -68,7 +68,7 @@ test('invalidates an existing quote when the wallet runtime changes', async () =
 })
 
 test('keeps the fixed fee reviewable when the RPC recommendation fails or is invalid', async () => {
-  assert.equal(previewFeeZats('standard', null), 18_000)
+  assert.equal(previewFeeZats('standard', null), 15_000)
   assert.equal(previewFeeZats('fast', null), 60_000)
   assert.equal(previewFeeZats('fast', 80_000), 80_000)
   const recommendations = [
@@ -86,8 +86,8 @@ test('keeps the fixed fee reviewable when the RPC recommendation fails or is inv
     )
     const quote = await registry.get(context, recommend)
     assert.equal(quote.standardMarginalFeeZats, 5_000)
-    assert.equal(registry.validate(context, quote.id, 6_000).id, quote.id)
+    assert.equal(registry.validate(context, quote.id, 5_000).id, quote.id)
     assert.equal(registry.validate(context, quote.id, 20_000).id, quote.id)
-    assert.throws(() => registry.validate(context, quote.id, 5_000))
+    assert.throws(() => registry.validate(context, quote.id, 6_000))
   }
 })
