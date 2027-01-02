@@ -80,9 +80,7 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
     for (const endpoint of endpoints) expect(new URL(endpoint.url).protocol).toBe('https:')
   }
   const targets = getMonitorTargets()
-  expect(new Set(targets.map(target => target.chainId))).toEqual(
-    new Set(['zcash-mainnet', 'zcash-testnet'])
-  )
+  expect(new Set(targets.map(target => target.chainId))).toEqual(new Set(['zcash-mainnet']))
   const monitoredUrls = new Set(targets.map(endpoint => endpoint.url))
   for (const endpoint of [
     ...ZERO_INDEXER_REGISTRY.networks.mainnet,
@@ -310,10 +308,12 @@ test('keeps only marked Zcash endpoints when every endpoint is blocked', () => {
     )
   }
   const quarantine = Object.fromEntries(
-    getMonitorTargets(registry).map(target => [
-      `${target.chainId}:${target.id}`,
-      { url: target.url, blockedChecks: [], cleanRounds: 0 }
-    ])
+    registry.chains.flatMap(chain =>
+      chain.endpoints.map(endpoint => [
+        `${chain.id}:${endpoint.id}`,
+        { url: endpoint.url, blockedChecks: [], cleanRounds: 0 }
+      ])
+    )
   )
   const published = publishRpcRegistry(registry, { snapshot: createEmptySnapshot(), quarantine })
   const ids = (chainId: string) =>

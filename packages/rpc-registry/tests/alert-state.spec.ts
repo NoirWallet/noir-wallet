@@ -3,7 +3,7 @@ import { advanceMonitorState, createEmptySnapshot, markNotificationSent } from '
 import { getMonitorTargets } from '../src/registry'
 import { resultKey, type ProbeResult } from '../src/types'
 
-const failures = getMonitorTargets().map(
+const mainnet = getMonitorTargets().map(
   (target): ProbeResult => ({
     chainId: target.chainId,
     chain: target.chain,
@@ -17,13 +17,10 @@ const failures = getMonitorTargets().map(
     error: 'Timed out after 8000ms'
   })
 )
-const mainnet = failures.filter(item => item.network === 'mainnet')
-const testnet = failures.filter(item => item.network === 'testnet')
 const minute = 60_000
 
-test('counts distinct nodes per network and groups interfaces without counting latency or retries', () => {
+test('counts distinct nodes and groups interfaces without counting latency or retries', () => {
   const observations: ProbeResult[] = [
-    ...testnet,
     mainnet[0],
     { ...mainnet[0], check: 'GetAddressUtxos' },
     { ...mainnet[0], check: 'GetMempoolStream' },
@@ -32,7 +29,6 @@ test('counts distinct nodes per network and groups interfaces without counting l
   ]
   const first = advanceMonitorState(createEmptySnapshot(), observations, 1)
   expect(first.notifications).toMatchObject([
-    { chainId: 'zcash-testnet', kind: 'opened', level: 'CRITICAL', failed: 1 },
     {
       chainId: 'zcash-mainnet',
       kind: 'opened',

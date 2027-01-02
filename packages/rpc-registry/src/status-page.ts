@@ -47,9 +47,7 @@ function renderStatusPage({ snapshot, quarantine }: MonitorStatus): string {
   ].sort((left, right) => left.chainId.localeCompare(right.chainId))
   const rows = orderedTargets.map(target => {
     const key = `${target.chainId}:${target.id}`
-    const checks = PROBE_CHECKS.filter(
-      probe => target.network === 'mainnet' || !isBonsaiCheck(probe.check)
-    ).map(probe => ({
+    const checks = PROBE_CHECKS.map(probe => ({
       probe,
       state: snapshot.checks[resultKey({ chainId: target.chainId, targetId: target.id, ...probe })]
     }))
