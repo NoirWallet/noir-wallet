@@ -16,10 +16,20 @@ export interface ZeroIndexerRegistryDocument {
 // Broadcast endpoints have their own registry and are excluded from RPC monitoring.
 export const ZERO_INDEXER_REGISTRY: ZeroIndexerRegistryDocument = {
   version: 1,
-  updatedAt: '2026-12-18T00:00:00.000Z',
+  updatedAt: '2026-12-18T22:29:00.000Z',
   networks: {
     mainnet: [
-      { id: 'zero-indexer-noir-mainnet', label: 'Noir ZeroIndexer', url: 'https://tee.zknoir.com' }
+      { id: 'zero-indexer-noir-mainnet', label: 'Noir ZeroIndexer', url: 'https://tee.zknoir.com' },
+      {
+        id: 'zero-indexer-zec-rocks-mainnet',
+        label: 'zec.rocks ZeroIndexer',
+        url: 'https://zero.zec.rocks'
+      },
+      {
+        id: 'zero-indexer-zcash-labs-mainnet',
+        label: 'Zcash Labs ZeroIndexer',
+        url: 'https://shield.fastz.cash'
+      }
     ],
     testnet: [
       {
