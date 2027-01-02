@@ -36,6 +36,11 @@ export const sendMessages = {
     '다른 수신자를 선택하세요.',
     '請選擇其他收款人。'
   ],
+  publicRecipient: [
+    'The recipient address is public. Anyone can see it and this amount on-chain.',
+    '받는 주소는 공개 주소입니다. 누구나 온체인에서 이 주소와 금액을 볼 수 있습니다.',
+    '收款地址為公開地址。任何人都能在鏈上看到此地址和金額。'
+  ],
   maxFailed: [
     'Could not calculate maximum amount',
     '최대 수량을 계산할 수 없습니다',

@@ -27,6 +27,7 @@ import { TransactionNotice } from '../../components/transaction/TransactionNotic
 import { useFeeEstimate } from '../../hooks/useFeeEstimate'
 import { useSettingsStore } from '@/store/settings-store'
 import { isFundingSource } from '@/core/zcash/address'
+import { detectZcashAddressType } from '@/lib/zcash-memo'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import type { FeeTier, QuotedFeeEstimate } from '@/config/fee'
 import type { AddressType, ZcashProviderAddresses } from '@/types/wallet'
@@ -1400,8 +1401,9 @@ export function Approval() {
                       {t('dapp.shieldedPool')}
                     </span>
                   ) : (
-                    <span className="break-all text-right font-mono text-xs text-foreground/90">
-                      {data.to}
+                    <span className="flex flex-wrap items-center justify-end gap-2 text-xs text-foreground/90">
+                      <ZcashFundingBadge address={data.to} />
+                      <span className="break-all text-right font-mono">{data.to}</span>
                     </span>
                   )}
                 </div>
@@ -1429,6 +1431,11 @@ export function Approval() {
             {isSend && fundingSource === 'transparent' && (
               <WarningBox>{t('dapp.transparentRisk')}</WarningBox>
             )}
+            {isSend &&
+              fundingSource === 'shielded' &&
+              detectZcashAddressType(data.to) !== 'shielded' && (
+                <WarningBox>{t('send.publicRecipient')}</WarningBox>
+              )}
             <DAppNetworkCard
               chain="Zcash"
               network={NETWORKS[currentNetwork].name}
