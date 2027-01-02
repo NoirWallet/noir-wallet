@@ -10,6 +10,7 @@ import {
   readLegacyContactsStorage
 } from '../../../src/core/address-book/address-book.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
+import { resolveAddressBookNetwork } from '../../../src/popup/services/address-book-network.ts'
 
 test.describe('Address Book V2', () => {
   test('uses the exact chain and normalized address as the stable contact identity', () => {
@@ -52,6 +53,32 @@ test.describe('Address Book V2', () => {
         name: 'Testnet recipient'
       })
     ).toThrow('Invalid Bitcoin address')
+  })
+
+  test('saves a TEX recipient once, whichever case it is entered in', () => {
+    const tex = 'tex1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5a8q78l'
+    const zcash = { chainId: getZcashChainId('mainnet'), name: 'Zcash', family: 'zcash' }
+    const save = address =>
+      createAddressBookContact(
+        {
+          chainId: zcash.chainId,
+          chainFamily: 'zcash',
+          network: 'mainnet',
+          networkName: 'Zcash',
+          address,
+          name: 'Exchange'
+        },
+        100
+      )
+
+    expect(resolveAddressBookNetwork(tex, [zcash])).toBe(zcash)
+    const contact = save(tex)
+    expect(contact).toMatchObject({ address: tex, addressScheme: 'zcash-tex' })
+    expect(parseAddressBookContact({ ...contact })).toEqual(contact)
+    expect(save(tex.toUpperCase()).id).toBe(contact.id)
+    expect(() => save('textest1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5yflgzy')).toThrow(
+      'Invalid Zcash TEX address.'
+    )
   })
 
   test('rejects EVM chain metadata from a different network', () => {

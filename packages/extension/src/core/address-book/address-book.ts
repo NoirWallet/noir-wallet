@@ -3,7 +3,7 @@ import type { ChainFamily } from '@/core/chains/registry'
 import { parseChainId, getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
-import { parseZcashAddress } from '@/core/zcash/address'
+import { parseZcashRecipient } from '@/core/zcash/address'
 
 export { parseZcashAddress } from '@/core/zcash/address'
 
@@ -104,7 +104,8 @@ export function normalizeAddressBookAddress(
   chainFamily: AddressBookContact['chainFamily'],
   address: string
 ): string {
-  return chainFamily === 'evm' ? address.toLowerCase() : address
+  // TEX addresses are valid in all capitals, so both forms must give one contact.
+  return chainFamily === 'evm' || /^tex(?:test)?1/i.test(address) ? address.toLowerCase() : address
 }
 
 export function createAddressBookContact(
@@ -142,7 +143,7 @@ export function createAddressBookContact(
     if (input.chainId !== getZcashChainId(input.network)) {
       throw new Error('Zcash contact network does not match its chain')
     }
-    const parsedAddress = parseZcashAddress(input.address, input.network)
+    const parsedAddress = parseZcashRecipient(input.address, input.network)
     address = parsedAddress.address
     addressScheme = parsedAddress.scheme
     expectedNetworkName = input.network === 'mainnet' ? 'Zcash' : 'Zcash Testnet'
