@@ -61,6 +61,7 @@ import {
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
+import { isEvmRecipientAddress } from '@/core/chains/evm/recipient-address'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
@@ -325,7 +326,7 @@ export function useEvmSendTransfer({
     canMoveRecipient
   )
   const validRecipient =
-    /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
+    isEvmRecipientAddress(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
   const isNative = asset.asset.kind === 'native'
   const usesBufferedMaximum = route === 'confidential' && isNative
   const gasStationSupported = useGasStationSupport({

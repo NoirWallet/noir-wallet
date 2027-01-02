@@ -364,6 +364,13 @@ test('cross-chain Send accepts canonical USDC and rejects same-symbol tokens', (
   expect(isCrossChainSendRecipientValid(solanaUsdc, 'invalid')).toBe(false)
   expect(isCrossChainSendRecipientValid(usdc, `0x${'12'.repeat(20)}`)).toBe(true)
   expect(isCrossChainSendRecipientValid(usdc, '0x1234')).toBe(false)
+
+  // EIP-55 specification vector, then the same address with its last character mistyped.
+  const checksummed = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
+  expect(isCrossChainSendRecipientValid(usdc, checksummed)).toBe(true)
+  expect(isCrossChainSendRecipientValid(usdc, checksummed.toLowerCase())).toBe(true)
+  expect(isCrossChainSendRecipientValid(usdc, `0x${checksummed.slice(2).toUpperCase()}`)).toBe(true)
+  expect(isCrossChainSendRecipientValid(usdc, `${checksummed.slice(0, -1)}e`)).toBe(false)
   expect(
     getCrossChainSendDestinationAssetId(
       'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
