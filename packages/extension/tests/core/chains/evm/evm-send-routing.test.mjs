@@ -8,6 +8,7 @@ import {
 import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
+  isEvmTokenContractRecipient,
   getEvmSendPrivacyWarning,
   resolveEvmSendAvailableRaw,
   resolveEvmSendRoute
@@ -157,6 +158,19 @@ it('derives address roles from chain-scoped local identities and gives PEA prece
   for (const role of ['confidential', 'unknown']) assert.ok(getEvmSendPrivacyWarning('main', role))
   for (const role of ['public', 'confidential', 'unknown'])
     assert.match(getEvmSendPrivacyWarning('private', role), /direct on-chain/)
+})
+
+it('recognizes the contract of the token being sent as a recipient, in any letter case', () => {
+  const reference = '0xdac17f958d2ee523a2206206994597c13d831ec7'
+  const token = { kind: 'token', reference }
+  assert.equal(isEvmTokenContractRecipient(reference, token), true)
+  assert.equal(
+    isEvmTokenContractRecipient('0xdAC17F958D2ee523a2206206994597C13D831ec7', token),
+    true
+  )
+  assert.equal(isEvmTokenContractRecipient(`0x${'1'.repeat(40)}`, token), false)
+  assert.equal(isEvmTokenContractRecipient('', token), false)
+  assert.equal(isEvmTokenContractRecipient('60', { kind: 'native', reference: '60' }), false)
 })
 
 it('lets unknown EVM assets request a confidential quote before declaring route support', () => {

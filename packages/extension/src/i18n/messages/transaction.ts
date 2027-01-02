@@ -295,6 +295,11 @@ export const transactionMessages = {
     '請輸入有效的 NEAR 帳戶 ID。'
   ],
   inputs: ['Inputs', '입력 개수', '輸入筆數'],
+  tokenContractRecipient: [
+    'This is the {symbol} token contract, not a wallet. Tokens sent here are usually lost.',
+    '지갑이 아닌 {symbol} 토큰 컨트랙트 주소입니다. 이 주소로 보낸 토큰은 대부분 되찾을 수 없습니다.',
+    '這是 {symbol} 代幣合約，不是錢包。傳送到此地址的代幣通常無法取回。'
+  ],
   nonZeroEvmAddress: [
     'Enter a valid non-zero EVM address.',
     '영 주소가 아닌 유효한 EVM 주소를 입력하세요.',
