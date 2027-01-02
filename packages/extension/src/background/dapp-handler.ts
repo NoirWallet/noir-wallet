@@ -84,6 +84,7 @@ import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { Caip25ProviderError } from '@/core/dapp/caip25'
+import { ZcashPaymentOutcomeUnknownError } from '@/core/dapp/zcash-payment-outcome'
 import {
   activeDAppSessionAccountMatches,
   selectDAppSessionAccounts,
@@ -168,6 +169,8 @@ const CONNECT_APPROVAL_ACTIONS = new Set([
   'multichainConnect',
   'workbenchConnect'
 ])
+
+const ZCASH_PAYMENT_ACTIONS = new Set(['sendTransaction', 'shieldFunds'])
 
 const APPROVAL_ACTION_PREFIXES = Object.freeze({
   zcash: ZCASH_APPROVAL_ACTIONS,
@@ -1503,6 +1506,12 @@ export class DAppHandler {
               ...(pending ? { completionPending: true } : {})
             })
             .catch(() => {})
+          if (pending) {
+            throw new ZcashPaymentOutcomeUnknownError(
+              userMessage,
+              uncertain ? error.txId : undefined
+            )
+          }
           throw new Error(userMessage)
         }
       }
@@ -1997,7 +2006,7 @@ export class DAppHandler {
               completionPending: true
             })
             .catch(() => {})
-          throw new Error(TRANSACTION_PENDING_MESSAGE)
+          throw new ZcashPaymentOutcomeUnknownError(TRANSACTION_PENDING_MESSAGE)
         }
         if (transactionId) {
           await transactionRecorder
@@ -2772,7 +2781,13 @@ export class DAppHandler {
 
             timeoutId = setTimeout(
               () => {
-                finish(false)
+                finish(
+                  false,
+                  undefined,
+                  ZCASH_PAYMENT_ACTIONS.has(action)
+                    ? new Error('The payment request expired without an answer. Nothing was sent.')
+                    : undefined
+                )
               },
               longApprovalTimeoutMs(action) ?? APPROVAL_WINDOW_TIMEOUT_MS
             )

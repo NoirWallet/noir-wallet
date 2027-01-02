@@ -405,10 +405,19 @@ try {
   const txid = await wallet.zcash.sendTransaction(params)
   showSubmittedTransaction(txid)
 } catch (error) {
-  const message = error instanceof Error ? error.message : 'Transaction failed'
-  showTransactionError(message)
+  const data = (error as { data?: { status?: string; txid?: string } }).data
+  if (data?.status === 'unknown') {
+    showUnconfirmedTransaction(data.txid)
+  } else {
+    const message = error instanceof Error ? error.message : 'Transaction failed'
+    showTransactionError(message)
+  }
 }
 ```
+
+`error.data.status` is `'unknown'` when an approved transaction may already have been sent.
+`error.data.txid` is present when the wallet knows its ID. Do not ask for another payment until the
+user has checked Wallet Activity.
 
 Do not retry approval methods automatically after rejection. Silent reads can be retried after the
 user unlocks or reconnects.

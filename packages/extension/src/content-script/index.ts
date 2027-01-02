@@ -12,6 +12,7 @@ import {
   type DAppRuntimeRequestMessage,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+import type { UnknownPaymentOutcome } from '@/core/dapp/zcash-payment-outcome'
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }
 let tokenBucket = RATE_LIMIT.burstCapacity
@@ -78,20 +79,36 @@ const CONNECTION_METHODS = new Set([
   'wallet_createSession'
 ])
 
+interface ProviderError {
+  readonly code: number
+  readonly message: string
+  readonly data?: UnknownPaymentOutcome
+}
+
 interface DAppRuntimeResponse {
   requestId: string
   result?: unknown
-  error?: string | { readonly code: number; readonly message: string }
+  error?: string | ProviderError
 }
 
-function parseProviderError(
-  value: unknown
-): string | { readonly code: number; readonly message: string } | null {
+function isUnknownPaymentOutcome(value: unknown): value is UnknownPaymentOutcome {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { status, txid, ...unexpected } = value as Record<string, unknown>
+  return (
+    status === 'unknown' &&
+    (txid === undefined || (typeof txid === 'string' && txid.length <= 256)) &&
+    Object.keys(unexpected).length === 0
+  )
+}
+
+function parseProviderError(value: unknown): string | ProviderError | null {
   if (typeof value === 'string' && value.length > 0 && value.length <= 4_096) return value
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
+  const { data } = record
   if (
-    Object.keys(record).length !== 2 ||
+    Object.keys(record).length !== (data === undefined ? 2 : 3) ||
+    (data !== undefined && !isUnknownPaymentOutcome(data)) ||
     !Number.isSafeInteger(record.code) ||
     typeof record.message !== 'string' ||
     record.message.length === 0 ||
@@ -99,7 +116,11 @@ function parseProviderError(
   ) {
     return null
   }
-  return Object.freeze({ code: record.code as number, message: record.message })
+  return Object.freeze({
+    code: record.code as number,
+    message: record.message,
+    ...(data === undefined ? {} : { data })
+  })
 }
 
 function parseDAppRuntimeResponse(

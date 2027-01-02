@@ -166,15 +166,18 @@ interface NoirWalletProvider {
 interface ProviderErrorValue {
   readonly code: number
   readonly message: string
+  readonly data?: unknown
 }
 
 class ProviderRpcError extends Error {
   readonly code: number
+  readonly data?: unknown
 
   constructor(error: ProviderErrorValue) {
     super(error.message)
     this.name = 'ProviderRpcError'
     this.code = error.code
+    this.data = error.data
   }
 }
 
@@ -187,6 +190,13 @@ const bitcoinProviderEnabled = enabledChainFeatureFlags.includes('chain.bitcoin'
 const solanaProviderEnabled = enabledChainFeatureFlags.includes('chain.solana')
 const nearProviderEnabled = enabledChainFeatureFlags.includes('chain.near')
 const REQUEST_TIMEOUT_MS = 300_000
+// Longer than the wallet's own limits for approving, syncing and sending a payment together.
+const PAYMENT_TIMEOUT_MS = 30 * 60_000
+const PAYMENT_METHODS = new Set([
+  'zcash_sendTransaction',
+  'zcash_shieldFunds',
+  'zcash_shieldBonsaiFunds'
+])
 const bridgeReady = new Promise<void>(resolve => {
   window.addEventListener('noirwallet#bridgeReady', () => resolve(), { once: true })
   window.dispatchEvent(new Event('noirwallet#requestBridgeReady'))
@@ -207,7 +217,11 @@ function parseProviderError(value: unknown): ProviderErrorValue {
       typeof record.message === 'string' &&
       record.message.length > 0
     ) {
-      return Object.freeze({ code: record.code as number, message: record.message })
+      return Object.freeze({
+        code: record.code as number,
+        message: record.message,
+        ...(record.data === undefined ? {} : { data: record.data })
+      })
     }
   }
   return Object.freeze({ code: -32603, message: 'Noir Wallet returned an invalid error.' })
@@ -259,11 +273,15 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
   return new Promise<unknown>((resolve, reject) => {
     const requestId = generateRequestId()
     let settled = false
-    const timeoutHandle = window.setTimeout(() => {
+    const expire = (error: ProviderErrorValue) => {
       settled = true
       window.removeEventListener('message', responseHandler)
-      reject(new ProviderRpcError({ code: 4900, message: 'Noir Wallet request timed out.' }))
-    }, REQUEST_TIMEOUT_MS)
+      reject(new ProviderRpcError(error))
+    }
+    let timeoutHandle = window.setTimeout(
+      () => expire({ code: 4900, message: 'Noir Wallet request timed out.' }),
+      REQUEST_TIMEOUT_MS
+    )
 
     const responseHandler = (event: MessageEvent) => {
       if (event.source !== window) return
@@ -283,6 +301,19 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
     window.addEventListener('message', responseHandler)
     void bridgeReady.then(() => {
       if (settled) return
+      if (PAYMENT_METHODS.has(args.method)) {
+        // An approved payment continues in the wallet, so giving up here must not look like failure.
+        window.clearTimeout(timeoutHandle)
+        timeoutHandle = window.setTimeout(
+          () =>
+            expire({
+              code: 4900,
+              message: 'Noir Wallet has not reported the transaction result.',
+              data: { status: 'unknown' }
+            }),
+          PAYMENT_TIMEOUT_MS
+        )
+      }
       window.postMessage(
         {
           target: 'noir-content-script',

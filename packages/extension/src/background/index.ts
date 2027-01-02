@@ -51,6 +51,10 @@ import {
   routeConfidentialFundingMessage
 } from './shield-runtime'
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
+import {
+  ZcashPaymentOutcomeUnknownError,
+  type UnknownPaymentOutcome
+} from '@/core/dapp/zcash-payment-outcome'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -3297,7 +3301,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const respond = (
       response:
         | { result: unknown }
-        | { error: string | { readonly code: number; readonly message: string } }
+        | {
+            error:
+              | string
+              | {
+                  readonly code: number
+                  readonly message: string
+                  readonly data?: UnknownPaymentOutcome
+                }
+          }
     ) => {
       sendResponse({ requestId: parsedMessage.requestId, ...response })
     }
@@ -3521,6 +3533,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
         respond({ result })
       } catch (error) {
+        if (error instanceof ZcashPaymentOutcomeUnknownError) {
+          const { code, message, data } = error
+          respond({ error: { code, message, data } })
+          return
+        }
         respond({
           error:
             parsedMessage.chainId === 'multichain'

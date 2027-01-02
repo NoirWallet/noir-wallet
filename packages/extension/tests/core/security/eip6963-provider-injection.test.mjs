@@ -441,6 +441,36 @@ test.describe('EIP-6963 provider injection', () => {
     expect(harness.pageRequests.at(-1).chainId).toBe('evm')
   })
 
+  test('keeps a payment waiting for the wallet after other requests time out', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] })
+    const harness = createHarness()
+    const { zcash } = harness.windowMock.noirwallet
+    const flush = () => new Promise(resolve => setImmediate(resolve))
+    const settle = request =>
+      request.then(
+        result => ({ result }),
+        ({ code, message, data }) => ({ code, message, data })
+      )
+    await flush()
+
+    harness.deferNextResponse('zcash_getBalance')
+    const balance = settle(zcash.request({ method: 'zcash_getBalance' }))
+    await flush()
+    harness.deferNextResponse('zcash_sendTransaction')
+    const payment = settle(zcash.request({ method: 'zcash_sendTransaction' }))
+    await flush()
+    context.mock.timers.tick(300_000)
+    expect(await balance).toMatchObject({ code: 4900, message: 'Noir Wallet request timed out.' })
+    harness.releaseResponse()
+    expect(await payment).toEqual({ result: [] })
+
+    harness.deferNextResponse('zcash_sendTransaction')
+    const unanswered = settle(zcash.request({ method: 'zcash_sendTransaction' }))
+    await flush()
+    context.mock.timers.tick(30 * 60_000)
+    expect(await unanswered).toMatchObject({ code: 4900, data: { status: 'unknown' } })
+  })
+
   test('exposes Bitcoin only under the Noir namespace without impersonating another wallet', async () => {
     const disabled = createHarness(['chain.evm'])
     expect(disabled.windowMock.noirwallet.bitcoin).toBeUndefined()

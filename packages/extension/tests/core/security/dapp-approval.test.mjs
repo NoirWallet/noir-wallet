@@ -165,7 +165,8 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
   const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
   const payment = { to, fundingSource: 'shielded', amount: '0.1' }
   await assert.rejects(handler.sendTransaction('https://dapp.example', payment, {}), {
-    message: TRANSACTION_PENDING_MESSAGE
+    message: TRANSACTION_PENDING_MESSAGE,
+    data: { status: 'unknown', txid: hash }
   })
   assert.equal(sendTransaction.mock.callCount(), 1)
   assert.deepEqual(sendTransaction.mock.calls[0].arguments[4], {
@@ -293,6 +294,33 @@ test('repeated connection focuses one approval and cancellation allows a fresh r
   assert.notEqual(nextRequestId, requestId)
   await sendApprovalMessage(nextRequestId, { type: 'DAPP_APPROVAL_RESULT', success: false })
   assert.equal((await retry).approved, false)
+  assert.equal(listeners.size, 0)
+})
+
+test('an unanswered payment expires without being reported as a user rejection', async context => {
+  const handler = new DAppHandler()
+  const bound = { walletId: 'wallet', accountId: 'account', revision: 1 }
+  const request = (action, options) =>
+    handler.requestExternalApproval('https://dapp.example', action, {}, options)
+  const { APPROVAL_WINDOW_TIMEOUT_MS } = await import('../../../src/background/pending-requests.ts')
+  context.mock.method(handler, 'getBoundZcashAccount', async () => bound)
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+
+  const expireApproval = async () => {
+    while (listeners.size === 0) {
+      context.mock.timers.tick(100)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    context.mock.timers.tick(APPROVAL_WINDOW_TIMEOUT_MS)
+  }
+
+  const payment = assert.rejects(request('sendTransaction'), /expired without an answer/)
+  await expireApproval()
+  await payment
+
+  const connection = request('evmConnect')
+  await expireApproval()
+  assert.equal((await connection).approved, false)
   assert.equal(listeners.size, 0)
 })
 
