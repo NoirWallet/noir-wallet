@@ -25,11 +25,7 @@ import {
   type BirthdayRecord,
   type BirthdaySigner
 } from './api'
-import type {
-  BirthdayMessage,
-  ZcashBirthdayBackupAccount,
-  ZcashBirthdayBackupPreference
-} from './client'
+import type { BirthdayMessage, ZcashBirthdayBackupPreference } from './client'
 
 type BackupState = ZcashBirthdayBackupPreference & { confirmedHeight?: number }
 const active = new Map<string, AbortController>()
@@ -90,13 +86,16 @@ export async function handleBirthdayMessage(message: BirthdayMessage, credential
   if (!backupAccounts(message.walletId).some(account => account.id === message.accountId)) {
     throw new Error('Birthday Backup unavailable')
   }
-  const update =
-    message.type === 'SET_ZCASH_BIRTHDAY_BACKUP'
-      ? message.enabled
-      : message.type === 'ACK_ZCASH_BIRTHDAY_BACKUP'
-        ? 'acknowledge'
-        : 'read'
-  return birthdayBackupPreference(message, update)
+  const { walletId, accountId } = message
+  const key = storageKey(network, walletId, accountId)
+  return withUndeletedWalletAccountMetadata(walletId, accountId, network, async () => {
+    const state = parseState((await chrome.storage.local.get(key))[key])
+    if (message.type === 'GET_ZCASH_BIRTHDAY_BACKUP') return { enabled: state.enabled }
+    const { enabled } = message
+    if (!enabled) active.get(key)?.abort()
+    await chrome.storage.local.set({ [key]: { ...state, enabled } })
+    return { enabled }
+  })
 }
 
 function storageKey(network: Network, walletId: string, accountId: string) {
@@ -113,7 +112,7 @@ export async function clearBirthdayBackup(walletId: string, accountId: string) {
 }
 
 function parseState(saved: unknown): BackupState {
-  if (saved === undefined) return { enabled: true, notified: false }
+  if (saved === undefined) return { enabled: true }
   if (
     !saved ||
     typeof saved !== 'object' ||
@@ -124,28 +123,10 @@ function parseState(saved: unknown): BackupState {
   }
   return {
     enabled: saved.enabled,
-    notified: 'notified' in saved && saved.notified === true,
     ...('confirmedHeight' in saved && isValidZcashBirthdayHeight(saved.confirmedHeight)
       ? { confirmedHeight: saved.confirmedHeight }
       : {})
   }
-}
-
-function birthdayBackupPreference(
-  { walletId, accountId }: ZcashBirthdayBackupAccount,
-  update: 'read' | 'acknowledge' | boolean
-): Promise<ZcashBirthdayBackupPreference> {
-  const key = storageKey(network, walletId, accountId)
-  return withUndeletedWalletAccountMetadata(walletId, accountId, network, async () => {
-    const state = parseState((await chrome.storage.local.get(key))[key])
-    if (update === 'read' || (update === 'acknowledge' && state.notified)) {
-      return { enabled: state.enabled, notified: state.notified }
-    }
-    const enabled = update === 'acknowledge' ? state.enabled : update
-    if (!enabled) active.get(key)?.abort()
-    await chrome.storage.local.set({ [key]: { ...state, enabled, notified: true } })
-    return { enabled, notified: true }
-  })
 }
 
 async function recoverBirthday(reader: BirthdayReader) {
@@ -176,7 +157,7 @@ interface SyncedWallet {
 }
 
 function needsBackup(state: BackupState, height: number) {
-  return state.enabled && state.notified && height < (state.confirmedHeight ?? Infinity)
+  return state.enabled && height < (state.confirmedHeight ?? Infinity)
 }
 
 export async function backupSyncedBirthdays(wallet: SyncedWallet) {

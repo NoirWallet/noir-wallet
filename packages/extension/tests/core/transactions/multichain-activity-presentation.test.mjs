@@ -1173,7 +1173,7 @@ test.describe('Multichain Activity presentation', () => {
     }
 
     expect(getActivityStatusPresentation(item)).toEqual({
-      label: 'Reconfirming · 1/6',
+      label: 'Reconfirming',
       tone: 'warning'
     })
   })

@@ -70,16 +70,13 @@ export function ZcashBirthdayBackupSetting({ walletId, accountId }: ZcashBirthda
           className="wallet-interactive flex min-h-10 w-full items-center justify-between gap-3 rounded text-left text-sm focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60"
         >
           {t('networks.birthdayBackup')}
-          <Switch checked={preference.enabled} size="sm" />
+          <Switch checked={preference.enabled} />
         </button>
       ) : (
         <div className="flex min-h-10 items-center justify-between gap-3 text-sm">
           <span>{t('networks.birthdayBackup')}</span>
-          <Skeleton className="h-5 w-9 rounded-full" />
+          <Skeleton className="h-6 w-11 rounded-full" />
         </div>
-      )}
-      {preference && !preference.notified && (
-        <p className="mb-2 text-xs leading-4 text-muted">{t('networks.birthdayBackupPrivacy')}</p>
       )}
       {saveFailed && <InlineError message={t('networks.birthdayBackupSaveFailed')} />}
     </>

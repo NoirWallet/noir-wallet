@@ -1,6 +1,4 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
-import { ZcashBirthdayBackupNotice } from '@/popup/components/zcash/ZcashBirthdayBackupNotice'
 import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
 import { isNymRecommended, subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
@@ -134,15 +132,6 @@ export function Home({
           data-wallet-palette={incognito.assetDomain === 'public' ? 'public' : undefined}
           className="home-mode-content flex min-h-0 flex-1 flex-col bg-background pt-5 text-foreground"
         >
-          {!scope.accountContextChanging &&
-            scope.storageV2Account?.active &&
-            supportsZcashBirthdayBackup(scope.storageV2Account) && (
-              <ZcashBirthdayBackupNotice
-                key={scope.modeScopeKey}
-                walletId={scope.storageV2Account.walletId}
-                accountId={scope.storageV2Account.accountId}
-              />
-            )}
           {scope.accountNetworksError && !scope.accountResolving && !scope.storageV2Account && (
             <InlineError
               className="mb-4 px-5"

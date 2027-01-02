@@ -1,7 +1,9 @@
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 import type {
   TransactionFailureCode,
   TransactionLifecycleStatus,
-  TransactionSegmentEvidence
+  TransactionSegmentEvidence,
+  TransactionSegmentTarget
 } from '@/core/transactions/domain'
 import { english, type Translator } from '@/i18n/translator'
 
@@ -27,13 +29,14 @@ export function getTransactionStatusToneClassName(tone: TransactionPresentationT
 export function getLifecycleStatusPresentation(
   input: {
     readonly status: TransactionLifecycleStatus
+    readonly target?: TransactionSegmentTarget
     readonly evidence?: TransactionSegmentEvidence
     readonly failureCode?: TransactionFailureCode
     readonly reconfirming?: true
   },
   t: Translator = english
 ): LifecycleStatusPresentation {
-  const { status, evidence, failureCode, reconfirming } = input
+  const { status, target, evidence, failureCode, reconfirming } = input
   switch (status) {
     case 'final':
       return { label: t('send.confirmedStatus'), tone: 'success' }
@@ -53,7 +56,10 @@ export function getLifecycleStatusPresentation(
       const label = t(reconfirming ? 'activity.reconfirming' : 'send.confirmingStatus')
       return {
         label:
-          evidence?.confirmations !== undefined && evidence.requiredConfirmations !== undefined
+          target?.kind === 'onchain' &&
+          chainFamilyForId(target.chainId) === 'zcash' &&
+          evidence?.confirmations !== undefined &&
+          evidence.requiredConfirmations !== undefined
             ? `${label} · ${evidence.confirmations}/${evidence.requiredConfirmations}`
             : label,
         tone: reconfirming ? 'warning' : 'neutral'

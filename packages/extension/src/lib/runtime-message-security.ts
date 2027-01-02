@@ -794,7 +794,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     required: { walletId: isShortString, derivationIndex: isSelectableAccountIndex }
   },
   GET_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
-  ACK_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
   SET_ZCASH_BIRTHDAY_BACKUP: {
     required: { walletId: isShortString, accountId: isShortString, enabled: isBoolean }
   },
@@ -1553,7 +1552,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     RECOVER_ZCASH_BIRTHDAY: ['extension-page'],
     RECOVER_ZCASH_ACCOUNT_BIRTHDAY: ['extension-page'],
     GET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
-    ACK_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
     SET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
     GET_ZCASH_FEE_QUOTE: ['extension-page'],
     ESTIMATE_ZCASH_TRANSFER_FEE: ['extension-page'],

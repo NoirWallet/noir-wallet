@@ -1023,7 +1023,6 @@ test.describe('Runtime message security', () => {
       { type: 'RECOVER_ZCASH_BIRTHDAY', mnemonic },
       { type: 'RECOVER_ZCASH_ACCOUNT_BIRTHDAY', walletId: scope.walletId, derivationIndex: 1 },
       { type: 'GET_ZCASH_BIRTHDAY_BACKUP', ...scope },
-      { type: 'ACK_ZCASH_BIRTHDAY_BACKUP', ...scope },
       { type: 'SET_ZCASH_BIRTHDAY_BACKUP', ...scope, enabled: false }
     ]) {
       expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)

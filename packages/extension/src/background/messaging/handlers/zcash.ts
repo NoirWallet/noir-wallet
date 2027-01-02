@@ -369,7 +369,6 @@ const handleBirthday: RuntimeHandler = (message, _sender, sendResponse) => {
 export const zcashHandlers: RuntimeHandlerMap = {
   RECOVER_ZCASH_BIRTHDAY: handleBirthday,
   RECOVER_ZCASH_ACCOUNT_BIRTHDAY: handleBirthday,
-  ACK_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
   GET_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
   SET_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
   RESYNC_ZCASH_WALLET: handleResyncZcashWallet,

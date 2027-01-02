@@ -1025,10 +1025,6 @@ export function isActivityRecoveryTransition(
   )
 }
 
-function findLatestOnchainEvidence(item: ActivityItem): TransactionSegmentEvidence | undefined {
-  return [...item.segments].reverse().find(segment => segment.target.kind === 'onchain')?.evidence
-}
-
 export function getActivityCancellationPresentation(
   item: ActivityItem
 ): ActivityStatusPresentation | null {
@@ -1100,7 +1096,9 @@ export function getActivityStatusPresentation(
     return { label: t('send.confirmingStatus'), tone: 'neutral' }
   }
   const directSwapOrigin = getDirectSwapOrigin(item)
-  const evidence = directSwapOrigin ? directSwapOrigin.evidence : findLatestOnchainEvidence(item)
+  const segment =
+    directSwapOrigin ?? [...item.segments].reverse().find(step => step.target.kind === 'onchain')
+  const evidence = segment?.evidence
   if (
     item.source === 'zcash-v1' &&
     item.status === 'confirming' &&
@@ -1169,6 +1167,7 @@ export function getActivityStatusPresentation(
   return getLifecycleStatusPresentation(
     {
       status: item.status,
+      target: segment?.target,
       evidence,
       failureCode: item.failureCode,
       reconfirming: item.reconfirming
@@ -1185,15 +1184,7 @@ export function getActivitySegmentStatusPresentation(
   if (parent?.status === 'failed' && segment.status === 'created') {
     return { label: t('activity.notStarted'), tone: 'neutral' }
   }
-  return getLifecycleStatusPresentation(
-    {
-      status: segment.status,
-      evidence: segment.evidence,
-      failureCode: segment.failureCode,
-      reconfirming: segment.reconfirming
-    },
-    t
-  )
+  return getLifecycleStatusPresentation(segment, t)
 }
 
 function isSettledRheaOrigin(segment: ActivitySegment, parent: ActivityItem): boolean {

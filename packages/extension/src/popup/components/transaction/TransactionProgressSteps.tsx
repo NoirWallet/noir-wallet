@@ -70,35 +70,29 @@ export function TransactionProgressSteps({
               </span>
             </div>
             <div className="min-w-0 flex-1 pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p
-                    className={cn('text-xs font-medium', step.state === 'pending' && 'text-muted')}
-                  >
-                    {step.label}
-                  </p>
-                  {step.detail && <p className="mt-0.5 text-[11px] text-muted">{step.detail}</p>}
-                  {referenceByStepId?.get(step.id) && (
-                    <div className="mt-1.5 text-xs">{referenceByStepId.get(step.id)}</div>
-                  )}
-                </div>
+              <div className="flex items-baseline justify-between gap-3 font-medium">
+                <p className={cn('min-w-0 text-xs', step.state === 'pending' && 'text-muted')}>
+                  {step.label}
+                </p>
                 <span
                   className={cn(
-                    'shrink-0 text-[11px] font-medium',
-                    step.statusLabel === 'Submitted'
-                      ? 'text-muted'
-                      : step.state === 'complete'
-                        ? 'text-primary'
-                        : step.state === 'failed' || step.state === 'warning'
-                          ? 'text-warning'
-                          : step.state === 'active'
-                            ? 'text-foreground/80'
-                            : 'text-muted'
+                    'max-w-1/2 shrink-0 text-right text-[11px]',
+                    step.state === 'complete'
+                      ? 'text-primary'
+                      : step.state === 'failed' || step.state === 'warning'
+                        ? 'text-warning'
+                        : step.state === 'active'
+                          ? 'text-foreground/80'
+                          : 'text-muted'
                   )}
                 >
                   {step.statusLabel}
                 </span>
               </div>
+              {step.detail && <p className="mt-0.5 text-[11px] text-muted">{step.detail}</p>}
+              {referenceByStepId?.get(step.id) && (
+                <div className="mt-1.5 text-xs">{referenceByStepId.get(step.id)}</div>
+              )}
             </div>
           </li>
         ))}

@@ -41,6 +41,7 @@ export function buildOnchainResultView(input: {
     status,
     reconfirming,
     {
+      target: origin?.target,
       code: input.activity?.failureCode ?? input.graph.root.failure?.code,
       evidence: {
         replacementTransactionHash:

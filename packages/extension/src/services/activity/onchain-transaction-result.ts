@@ -4,7 +4,8 @@ import {
   type TransactionGraph,
   type TransactionIntentSnapshot,
   type TransactionLifecycleStatus,
-  type TransactionSegmentEvidence
+  type TransactionSegmentEvidence,
+  type TransactionSegmentTarget
 } from '@/core/transactions/domain'
 import { broadcastRetryFamily } from '@/core/chains/registry/transactions'
 import type { SendFamily } from '@/services/send/send-family'
@@ -70,7 +71,8 @@ export function resolveVisibleTransactionStatus(
 export function getOnchainTransactionStatusPresentation(
   status: TransactionLifecycleStatus,
   reconfirming: boolean,
-  failure?: {
+  context?: {
+    readonly target?: TransactionSegmentTarget
     readonly code?: TransactionFailureCode
     readonly evidence?: TransactionSegmentEvidence
   },
@@ -85,8 +87,9 @@ export function getOnchainTransactionStatusPresentation(
   const presentation = getLifecycleStatusPresentation(
     {
       status,
-      failureCode: failure?.code,
-      evidence: failure?.evidence,
+      target: context?.target,
+      failureCode: context?.code,
+      evidence: context?.evidence,
       ...(reconfirming ? { reconfirming: true as const } : {})
     },
     t
@@ -112,9 +115,9 @@ export function getOnchainTransactionStatusPresentation(
   if (status === 'failed') {
     if (presentation.tone === 'neutral' || presentation.tone === 'success') {
       const [title, description] =
-        failure?.code === 'dropped'
+        context?.code === 'dropped'
           ? [t('send.transactionReplaced'), t('send.transactionReplacedDetail')]
-          : failure?.code === 'refunded'
+          : context?.code === 'refunded'
             ? [t('send.transactionRefunded'), t('send.refundedDetail')]
             : [t('send.transactionCancelled'), t('send.cancelledDetail')]
       return {

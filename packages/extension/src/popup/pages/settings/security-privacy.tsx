@@ -1,6 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
+import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
 import { getResponseErrorMessage, presentError } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -8,7 +9,9 @@ import { InlineError } from '../../components/common/InlineError'
 import { useNavigate } from '../../provider/Router'
 import { Switch } from '@/popup/components/ui/switch'
 import { TransportSettings } from '@/popup/components/settings/TransportSettings'
+import { ZcashBirthdayBackupSetting } from '@/popup/components/zcash/ZcashBirthdayBackupSetting'
 import { ZcashBroadcastHelp } from '@/popup/components/zcash/ZcashBroadcastHelp'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { toast } from '@/store/toast-store'
 import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { sendZeroIndexerNodeMessage } from '@/services/chains/zcash/zero-indexer-node-client'
@@ -23,6 +26,7 @@ import {
 export function SecurityPrivacy() {
   const { t } = useTranslation()
   const { navigate } = useNavigate()
+  const { activeAccount } = useActiveAccountNetworks()
   const [zeroIndexerEnabled, setZeroIndexerEnabled] = useState(false)
   const [zeroIndexerLoaded, setZeroIndexerLoaded] = useState(false)
   const [zeroIndexerLoading, setZeroIndexerLoading] = useState(false)
@@ -180,6 +184,15 @@ export function SecurityPrivacy() {
               retrying={zeroIndexerLoading}
               className="mb-3"
             />
+          )}
+          {activeAccount?.active && supportsZcashBirthdayBackup(activeAccount) && (
+            <div className="mb-3 rounded-lg border border-white/10 bg-card px-4 py-2">
+              <ZcashBirthdayBackupSetting
+                key={JSON.stringify([activeAccount.walletId, activeAccount.accountId])}
+                walletId={activeAccount.walletId}
+                accountId={activeAccount.accountId}
+              />
+            </div>
           )}
           {defaultProvider && <TransportSettings />}
           <a

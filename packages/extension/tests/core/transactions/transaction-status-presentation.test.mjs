@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-status-presentation.ts'
 import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import {
@@ -18,7 +19,7 @@ const chains = [
   'eip155:1',
   'solana:mainnet',
   'near:mainnet',
-  'bip122:000000000000000000651ef99cb9fcbe'
+  ZCASH_CHAIN_IDS.mainnet
 ]
 
 test('every chain uses the same Activity and result labels for normal finality', () => {
@@ -65,7 +66,7 @@ test('keeps BNB Chain swaps on one transaction after Activity loads and confirms
     id: 'origin',
     role: 'origin',
     target: onchain,
-    evidence: { transactionHash: hash }
+    evidence: { transactionHash: hash, confirmations: 0, requiredConfirmations: 1 }
   }
   const relay = {
     id: 'relay',
@@ -224,18 +225,20 @@ test('only exceptional states use warning or error, while cancellation stays neu
   expect(
     getLifecycleStatusPresentation({
       status: 'confirming',
-      evidence: { confirmations: 2, requiredConfirmations: 6 }
+      target: { kind: 'onchain', chainId: ZCASH_CHAIN_IDS.mainnet },
+      evidence: { confirmations: 2, requiredConfirmations: 3 }
     })
-  ).toEqual({ label: 'Confirming · 2/6', tone: 'neutral' })
+  ).toEqual({ label: 'Confirming · 2/3', tone: 'neutral' })
   expect(getLifecycleStatusPresentation({ status: 'broadcast', reconfirming: true })).toEqual({
     label: 'Reconfirming',
     tone: 'warning'
   })
   expect(
     getOnchainTransactionStatusPresentation('broadcast', true, {
+      target: { kind: 'onchain', chainId: chains[0] },
       evidence: { confirmations: 0, requiredConfirmations: 6 }
     })
-  ).toMatchObject({ label: 'Reconfirming · 0/6', tone: 'warning' })
+  ).toMatchObject({ label: 'Reconfirming', tone: 'warning' })
   expect(
     getLifecycleStatusPresentation({ status: 'failed', failureCode: 'user-rejected' })
   ).toEqual({ label: 'Cancelled', tone: 'neutral' })
