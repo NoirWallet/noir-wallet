@@ -31,7 +31,7 @@ export function resolveOneClickExpiryDeltaBlocks(
   if (!isBlockHeight(walletTip) || !isBlockHeight(networkTip)) {
     throw new ZcashSyncRequiredError()
   }
-  if (!Number.isSafeInteger(baseDeltaBlocks) || baseDeltaBlocks <= 0 || baseDeltaBlocks > 40) {
+  if (!Number.isSafeInteger(baseDeltaBlocks) || baseDeltaBlocks <= 0 || baseDeltaBlocks > 120) {
     throw new Error('Invalid transaction expiry window')
   }
   const gap = Math.max(0, networkTip - walletTip)
