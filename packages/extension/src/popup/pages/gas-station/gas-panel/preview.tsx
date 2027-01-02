@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { CustomGasDialog } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
+import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import { GasStationPanel, type GasStationFeeView } from './panel'
 import { useNavigate } from '../../../provider/Router'
-import type { GasStationQuoteTarget } from './operation'
+import type { GasStationQuoteTarget } from '@/services/gas-station/operation'
 
-export type { GasStationQuoteTarget } from './operation'
+export type { GasStationQuoteTarget } from '@/services/gas-station/operation'
 
 export interface GasStationCustomGasDialog {
   readonly selection: EvmFeeSelection
@@ -24,11 +24,16 @@ export interface GasStationPanelPreviewModel {
   readonly balanceScope: string | null
   readonly fee: GasStationFeeView
   readonly payer: 'token' | 'station'
+  readonly stationOnly?: boolean
   readonly onPayerChange: (payer: 'token' | 'station') => void
   readonly customGas?: GasStationCustomGasDialog
 }
 
 interface GasStationPanelPreviewProps extends GasStationPanelPreviewModel {
+  /** Replaces the in-window Deposit navigation; dApp approvals open a wallet tab instead. */
+  readonly onDeposit?: () => void
+  /** Approval windows use the review surface instead of the wallet's dark popover. */
+  readonly appearance?: 'wallet' | 'approval'
   readonly children: ReactNode
 }
 
@@ -38,13 +43,22 @@ export function GasStationPanelPreview({
   balanceScope,
   fee,
   payer,
+  stationOnly,
   onPayerChange,
-  customGas
+  customGas,
+  onDeposit,
+  appearance = 'wallet'
 }: GasStationPanelPreviewProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [customGasOpen, setCustomGasOpen] = useState(false)
   const navigate = useNavigate()
+  const deposit =
+    onDeposit ??
+    (() => {
+      setOpen(false)
+      navigate.navigate('/gas-station')
+    })
 
   return (
     <>
@@ -54,7 +68,7 @@ export function GasStationPanelPreview({
             type="button"
             aria-label={t('gasStation.gasOptions')}
             aria-expanded={open}
-            className="inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
+            className="group inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
           >
             {children}
           </button>
@@ -73,17 +87,20 @@ export function GasStationPanelPreview({
               balanceScope={balanceScope}
               fee={{
                 ...fee,
+                onSelectSpeed: async speed => {
+                  await fee.onSelectSpeed(speed)
+                  setOpen(false)
+                },
                 onEditCustom: () => {
                   setOpen(false)
                   setCustomGasOpen(true)
                 }
               }}
               payer={payer}
+              stationOnly={stationOnly}
               onPayerChange={onPayerChange}
-              onDeposit={() => {
-                setOpen(false)
-                navigate.navigate('/gas-station')
-              }}
+              onDeposit={deposit}
+              appearance={appearance}
             />
           </PopoverPrimitive.Content>
         </PopoverPrimitive.Portal>

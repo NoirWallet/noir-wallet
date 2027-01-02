@@ -1,11 +1,11 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../../config/extension.ts'
-import { waitForSharedPromise } from '../async-utils.ts'
+import { waitForDelayOrAbort, waitForSharedPromise } from '../async-utils.ts'
 import { decodeJsonResponse, httpError, readBoundedResponseBytes } from './response.ts'
 import {
   resolveRequestTransport,
   type RequestTransport,
   type TransportResolver
-} from '../../core/transport/fetch-router.ts'
+} from '../../infrastructure/transport/fetch-router.ts'
 import type { RequestPurpose } from '../../core/transport/route-policy.ts'
 import {
   FetchError,
@@ -22,6 +22,46 @@ export const PUBLIC_ASSET_OPTIONS = { cache: 'default', redirect: 'follow' } as 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 
 type Input = RequestInfo | URL
+
+export interface ReadRetryOptions {
+  maxRetries?: number
+  baseDelayMs?: number
+  maxDelayMs?: number
+  jitter?: boolean
+}
+
+export async function retryFetchRead<T>(
+  read: () => Promise<T>,
+  {
+    maxRetries = 2,
+    baseDelayMs = 250,
+    maxDelayMs = 2_000,
+    jitter = true,
+    signal
+  }: ReadRetryOptions & { signal?: AbortSignal } = {}
+): Promise<T> {
+  if (!Number.isSafeInteger(maxRetries) || maxRetries < 0) {
+    throw new RangeError('Invalid retry configuration')
+  }
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      return await read()
+    } catch (error) {
+      if (
+        attempt >= maxRetries ||
+        signal?.aborted ||
+        !(error instanceof Error && 'retryable' in error && error.retryable === true) ||
+        !FetchError.canRetry(error)
+      ) {
+        throw error
+      }
+      const exponential = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
+      const delay = jitter ? Math.min(maxDelayMs, exponential * (0.5 + Math.random())) : exponential
+      await waitForDelayOrAbort(delay, signal)
+    }
+  }
+}
 
 export interface RequestOptions extends RequestInit {
   json?: unknown

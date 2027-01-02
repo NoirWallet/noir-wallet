@@ -9,7 +9,7 @@ import {
   validateCredentialBindings
 } from '../../../src/core/keyring/application/index.ts'
 import { CREDENTIAL_SET_SCHEMA_VERSION } from '../../../src/core/keyring/domain/index.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 import { CredentialRepositoryState } from '../../../src/infrastructure/persistence/repositories/credential-repository-state.ts'
 import {
   parseCredentialTransactionJournal,
@@ -680,10 +680,10 @@ test.describe('Credential repository', () => {
 
   test('keeps credential persistence independent from browser, WASM, and secret inputs', () => {
     const source = [
-      '../../../src/ports/repositories/credential-repository-types.ts',
-      '../../../src/ports/repositories/credential-repository.ts',
+      '../../../src/core/keyring/ports/credential-repository-types.ts',
+      '../../../src/core/keyring/ports/credential-repository.ts',
       '../../../src/infrastructure/persistence/repositories/credential-repository-policy.ts',
-      '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts',
+      '../../helpers/in-memory-credential-repository.ts',
       '../../../src/core/keyring/application/credential-bound-storage-v2.ts'
     ]
       .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))

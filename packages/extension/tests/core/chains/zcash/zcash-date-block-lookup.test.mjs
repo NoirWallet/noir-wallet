@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect } from '@playwright/test'
 import { lightwalletd } from '../../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
-import { getNetworkConfig } from '../../../../src/lib/runtime-network.ts'
-import { setActiveChainEndpointSettings } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { getNetworkConfig } from '../../../../src/infrastructure/chains/runtime-network.ts'
+import { setActiveChainEndpointSettings } from '../../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { getZcashChainId } from '../../../../src/core/chains/registry'
 
 function encodeVarint(value) {

@@ -1,0 +1,41 @@
+// What the key export window reads from the Background, and the file it saves.
+
+import { readTaskRequest } from './task-approval'
+import { isRecord } from '@/lib/record'
+import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
+import { english, type Translator } from '@/i18n/translator'
+
+export interface TaskKeyExportView {
+  readonly taskSequence: number
+  readonly scene: string
+  readonly legs: readonly Readonly<{ legIndex: number; address: string }>[]
+}
+
+// The Background builds this from the stored task; anything malformed blocks the window.
+export function readTaskKeyExportView(data: unknown): TaskKeyExportView | null {
+  return readTaskRequest(data, 'bsc')
+}
+
+/** What is wrong with the file password as typed twice; null once the two can be used. */
+export function filePasswordProblem(
+  password: string,
+  again: string,
+  t: Translator = english
+): string | null {
+  if (password.length < MIN_TASK_KEYS_PASSWORD_LENGTH) {
+    return t('tasks.tooShort', { count: MIN_TASK_KEYS_PASSWORD_LENGTH })
+  }
+  return password === again ? null : t('tasks.mismatch')
+}
+
+export function taskKeyFileName(taskSequence: number): string {
+  return `noir-task-${taskSequence}-keys.json`
+}
+
+/** The key file in the Background's answer to the window. */
+export function readTaskKeyFile(answer: unknown, t: Translator = english): string {
+  if (!isRecord(answer) || typeof answer.file !== 'string' || answer.file === '') {
+    throw new Error(t('tasks.requestFailed'))
+  }
+  return answer.file
+}

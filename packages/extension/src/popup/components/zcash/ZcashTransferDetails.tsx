@@ -14,9 +14,10 @@ import {
   TransactionReviewDialog,
   TransactionReviewView
 } from '@/popup/components/transaction/TransactionReviewView'
-import { NearConfidentialProviderLabel } from '@/popup/components/transaction/NearConfidentialFeeChoice'
+import { ShieldProviderLabel } from '@/popup/components/portfolio/shield-providers'
 import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
+import { NetworkFee } from '@/popup/pages/gas-station/gas-panel'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -49,20 +50,13 @@ export function ZcashTransferRoute({
     <SendRouteInfoCard
       provider={
         route.confidential ? (
-          <NearConfidentialProviderLabel />
+          <ShieldProviderLabel provider="near-confidential" />
         ) : (
           <span className="inline-flex items-center gap-1.5">
             <img src={zcashShieldLogo} alt="" className="size-5 rounded" />
             Zcash
           </span>
         )
-      }
-      networkFee={
-        route.fixedFee ? (
-          <FixedNetworkFee {...route.fixedFee} />
-        ) : route.feeControl ? (
-          <NetworkFeeTierPicker chainFamily="zcash" {...route.feeControl} hideLabel />
-        ) : undefined
       }
       networkFeeNotice={networkFeeNotice}
       fee={
@@ -192,7 +186,18 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             content: review.fixedFee ? (
               <FixedNetworkFee {...review.fixedFee} />
             ) : (
-              <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />
+              <NetworkFee
+                transaction={{
+                  intentKey: `zcash-send:${review.from.address}:${review.amount}:${review.fee ?? ''}`,
+                  chainId: transfer.recipient.chainId,
+                  family: 'zcash',
+                  sourceDomain: review.confidential ? 'shield' : 'public'
+                }}
+                loading={review.preparing}
+                fallback={
+                  <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />
+                }
+              />
             )
           }
         ]}

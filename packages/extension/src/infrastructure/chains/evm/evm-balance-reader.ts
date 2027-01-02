@@ -8,14 +8,9 @@ import type {
   PortfolioReadErrorCode,
   PortfolioSourceSnapshot
 } from '@/core/portfolio'
-import { parseEvmAccountBinding } from './evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { readBatchedEvmPortfolioBalances } from './evm-portfolio-batch'
-import {
-  EvmRpcError,
-  type EvmBalanceRpc,
-  type EvmContractRpc,
-  type EvmRpcErrorCode
-} from './evm-rpc-client'
+import { EvmRpcError, type EvmBalanceRpc, type EvmContractRpc } from './evm-rpc-client'
 
 const MAXIMUM_ASSETS_PER_READ = 512
 const READ_CONCURRENCY = 4
@@ -48,8 +43,8 @@ function parseRawBalance(value: string): string {
   return value
 }
 
-function mapErrorCode(code: EvmRpcErrorCode): PortfolioReadErrorCode {
-  switch (code) {
+function mapRpcError(error: EvmRpcError): PortfolioReadErrorCode {
+  switch (error.code) {
     case 'rate-limited':
       return 'rate-limited'
     case 'unauthorized':
@@ -63,7 +58,7 @@ function mapErrorCode(code: EvmRpcErrorCode): PortfolioReadErrorCode {
     case 'rpc-error':
       return 'unknown'
     case 'cancelled':
-      return 'unknown'
+      throw error
   }
 }
 
@@ -104,7 +99,7 @@ async function readAsset(
   asset: AssetRegistryEntry,
   address: string,
   rpc: EvmBalanceRpc,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
   updatedAt: number
 ): Promise<PortfolioBalanceSnapshot> {
   if (asset.asset.kind === 'native' && asset.asset.namespace === 'slip44') {
@@ -186,8 +181,7 @@ async function readPortfolioBalances(
   const readError = (error: unknown): PortfolioReadErrorCode => {
     if (input.signal?.aborted) throw new EvmRpcError('cancelled', 'EVM balance read was cancelled')
     if (signal.aborted) return 'network-unavailable'
-    if (error instanceof EvmRpcError && error.code === 'cancelled') throw error
-    return error instanceof EvmRpcError ? mapErrorCode(error.code) : 'unknown'
+    return error instanceof EvmRpcError ? mapRpcError(error) : 'unknown'
   }
   try {
     await input.rpc.assertExpectedChain(signal)

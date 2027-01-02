@@ -1,0 +1,272 @@
+import { isRecord } from '@/lib/record'
+import { RHEA_CATALOG_BASE_URL } from '@/config/intents'
+import {
+  FetchError,
+  FetchResponseTooLargeError,
+  FetchTimeoutError,
+  PUBLIC_ASSET_OPTIONS,
+  request,
+  retryFetchRead,
+  type ReadRetryOptions
+} from '@/lib/fetch'
+import {
+  classifyRheaBuildFailure,
+  classifyRheaQuoteFailure
+} from '@/services/clients/crosschain-dex/quote-failure'
+import { logger } from '@/lib/logger'
+import {
+  getRheaSwapMinimumAmountMessage,
+  RheaSwapHttpError,
+  type RheaSwapErrorStage
+} from '@/services/clients/crosschain-dex/error'
+
+const DEFAULT_TIMEOUT_MS = 15_000
+const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
+const MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES = 8 * 1024 * 1024
+
+interface RheaSwapApiConfig {
+  baseUrl: string
+  apiKey?: string
+  timeoutMs?: number
+  fetch?: typeof fetch
+  retry?: ReadRetryOptions
+}
+
+interface RequestOptions {
+  signal?: AbortSignal
+  query?: Record<string, string | number | undefined>
+  body?: unknown
+  retryable?: boolean
+}
+
+function safeProviderMessage(value: unknown): string | null {
+  if (!isRecord(value)) return null
+  const message = typeof value.msg === 'string' ? value.msg : ''
+  return getRheaSwapMinimumAmountMessage(message)
+}
+
+export class RheaSwapApi {
+  private readonly baseUrl: string
+  constructor(private readonly config: RheaSwapApiConfig) {
+    this.baseUrl = config.baseUrl.replace(/\/$/, '')
+  }
+
+  quote(body: unknown, signal?: AbortSignal): Promise<unknown> {
+    return this.request('/crosschain/swap/quote', 'quote', 'POST', {
+      body,
+      signal,
+      retryable: true
+    })
+  }
+
+  build(body: unknown, signal?: AbortSignal): Promise<unknown> {
+    return this.request('/crosschain/swap/swap', 'build', 'POST', { body, signal })
+  }
+
+  finalizeOmniTrade(
+    body: { signature: string; mcaSigning: { messageToSign: string } },
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    return this.request('/crosschain/swap/omnitrade/finalize', 'build', 'POST', { body, signal })
+  }
+
+  submitOrder(body: unknown, signal?: AbortSignal): Promise<unknown> {
+    return this.request('/api/swap/order-submit', 'submit', 'POST', { body, signal })
+  }
+
+  report(body: unknown, signal?: AbortSignal): Promise<unknown> {
+    return this.request('/crosschain/swap/report', 'report', 'POST', { body, signal })
+  }
+
+  orderStatus(
+    query: Record<string, string | number | undefined>,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    return this.request('/api/swap/order-status', 'status', 'GET', {
+      query,
+      signal,
+      retryable: true
+    })
+  }
+
+  fromTokens(chainId: number, signal?: AbortSignal): Promise<unknown> {
+    return this.request(`/get_chain_prices/${chainId}.json`, 'tokens', 'GET', {
+      signal,
+      retryable: true
+    })
+  }
+
+  crossChainToTokens(chainId: number, signal?: AbortSignal): Promise<unknown> {
+    return this.request(`/supported_to_tokens/${chainId}.json`, 'tokens', 'GET', {
+      signal,
+      retryable: true
+    })
+  }
+
+  private async request(
+    path: string,
+    stage: RheaSwapErrorStage,
+    method: 'GET' | 'POST',
+    options: RequestOptions
+  ): Promise<unknown> {
+    if (
+      path.startsWith('/crosschain/swap/') &&
+      isRecord(options.body) &&
+      'confidentiality' in options.body
+    ) {
+      throw new RheaSwapHttpError('INVALID_REQUEST', stage, 'Confidential requests require 1Click')
+    }
+    const baseUrl = stage === 'tokens' ? RHEA_CATALOG_BASE_URL : this.baseUrl
+    const url = new URL(`${baseUrl}${path}`)
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value))
+    }
+    const maxRetries = this.config.retry?.maxRetries
+    if (maxRetries !== undefined && (!Number.isSafeInteger(maxRetries) || maxRetries < 0)) {
+      throw new RheaSwapHttpError('INVALID_REQUEST', stage, 'Invalid retry configuration')
+    }
+    const send = async () => {
+      try {
+        return await this.requestOnce(url, stage, method, options)
+      } catch (failure) {
+        if (failure instanceof RheaSwapHttpError && !options.signal?.aborted) {
+          logger.error(`[Swap] ${stage} request failed`, undefined, undefined, failure)
+        }
+        throw failure
+      }
+    }
+    if (!options.retryable) return send()
+    try {
+      return await retryFetchRead(send, { ...this.config.retry, signal: options.signal })
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
+      }
+      throw error
+    }
+  }
+
+  private async requestOnce(
+    url: URL,
+    stage: RheaSwapErrorStage,
+    method: 'GET' | 'POST',
+    options: RequestOptions
+  ): Promise<unknown> {
+    if (options.signal?.aborted) {
+      throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
+    }
+    const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    try {
+      const {
+        ok,
+        status,
+        body: payload,
+        byteLength,
+        parseError
+      } = await request(url.toString(), {
+        method,
+        signal: options.signal,
+        ...(stage === 'tokens' ? PUBLIC_ASSET_OPTIONS : {}),
+        headers:
+          stage !== 'tokens' && this.config.apiKey
+            ? { Authorization: `Bearer ${this.config.apiKey}` }
+            : undefined,
+        json: options.body,
+        responseType: 'jsonResponse',
+        fetcher: this.config.fetch,
+        timeoutMs,
+        maxBytes: stage === 'tokens' ? MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES : MAXIMUM_RESPONSE_BYTES
+      })
+      if (ok && parseError) {
+        throw new RheaSwapHttpError(
+          'INVALID_API_RESPONSE',
+          stage,
+          'RHEA Swap returned invalid JSON',
+          false,
+          parseError
+        )
+      }
+      if (stage === 'quote') {
+        const failure = classifyRheaQuoteFailure(payload, status, byteLength)
+        if (failure) throw failure
+      } else if (stage === 'build') {
+        const failure = classifyRheaBuildFailure(payload, status)
+        if (failure) throw failure
+      }
+      const minimum = safeProviderMessage(payload)
+      if (!ok) {
+        const code =
+          status === 401 || status === 403
+            ? 'AUTH_FAILED'
+            : status === 429
+              ? 'RATE_LIMITED'
+              : 'HTTP_ERROR'
+        throw new RheaSwapHttpError(
+          code,
+          stage,
+          minimum ??
+            (code === 'AUTH_FAILED'
+              ? 'RHEA Swap authorization failed'
+              : code === 'RATE_LIMITED'
+                ? 'RHEA Swap rate limited'
+                : `RHEA Swap HTTP ${status}`),
+          status === 429 || status >= 500,
+          payload === '' ? undefined : payload
+        )
+      }
+      if (
+        !isRecord(payload) ||
+        typeof payload.code !== 'number' ||
+        (payload.msg !== undefined && typeof payload.msg !== 'string')
+      ) {
+        throw new RheaSwapHttpError(
+          'INVALID_API_RESPONSE',
+          stage,
+          'RHEA Swap returned an invalid response'
+        )
+      }
+      if (payload.code !== 0) {
+        throw new RheaSwapHttpError(
+          'API_ERROR',
+          stage,
+          minimum ?? 'RHEA Swap request failed',
+          false,
+          payload
+        )
+      }
+      if (!('data' in payload)) {
+        throw new RheaSwapHttpError(
+          'INVALID_API_RESPONSE',
+          stage,
+          'RHEA Swap returned an invalid response'
+        )
+      }
+      return payload.data
+    } catch (error) {
+      if (error instanceof RheaSwapHttpError) throw error
+      if (options.signal?.aborted) {
+        throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
+      }
+      if (error instanceof FetchTimeoutError) {
+        throw new RheaSwapHttpError('REQUEST_TIMEOUT', stage, error.message, true, error)
+      }
+      if (error instanceof FetchResponseTooLargeError) {
+        throw new RheaSwapHttpError(
+          'INVALID_API_RESPONSE',
+          stage,
+          'RHEA Swap response is too large',
+          false,
+          error
+        )
+      }
+      const message = error instanceof FetchError ? error.userMessage : undefined
+      throw new RheaSwapHttpError(
+        'HTTP_ERROR',
+        stage,
+        message ?? 'Network request failed',
+        FetchError.canRetry(error),
+        error
+      )
+    }
+  }
+}

@@ -4,7 +4,7 @@ import { encodeAbiParameters } from 'viem'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -34,7 +34,7 @@ import {
 import { createEvmRpcClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 
 const chainId = parseChainId('eip155:1').id
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
 const address = '0x1111111111111111111111111111111111111111'
 const peaAddress = '0x33ff992c39043a03d207f2c3f4bbb6ef790fbed6'
@@ -1193,6 +1193,27 @@ test.describe('EVM transfer builder', () => {
     )
     expect(principal).toBeInstanceOf(EvmTransactionError)
     expect(principal.code).toBe('insufficient-funds')
+
+    const gasOnlyBalance = '100000000000000'
+    await expect(
+      buildEvmTransfer({
+        chainId,
+        chainAccount: account,
+        assets,
+        intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
+        rpc: transactionRpc({ getNativeBalance: async () => gasOnlyBalance })
+      })
+    ).rejects.toMatchObject({ code: 'insufficient-funds' })
+    await expect(
+      buildEvmTransfer({
+        chainId,
+        chainAccount: account,
+        assets,
+        stationPaysGas: true,
+        intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
+        rpc: transactionRpc({ getNativeBalance: async () => gasOnlyBalance })
+      })
+    ).resolves.toMatchObject({ transaction: { value: '1' } })
   })
 
   test('maps provider insufficient-balance failures without exposing provider details', async () => {

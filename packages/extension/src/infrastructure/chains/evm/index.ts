@@ -6,10 +6,8 @@ import {
 import type { RpcEndpointOption } from '@/config/rpc-endpoints'
 import { getEvmRpcEndpointOptions } from '../managed-rpc-endpoints'
 import type { Network } from '@/types'
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   type EvmBalanceRpc,
   type EvmBroadcastRpc,
@@ -162,19 +160,7 @@ export type {
 } from './evm-indexed-activity'
 
 export { readEvmPortfolioSource, type ReadEvmPortfolioInput } from './evm-balance-reader'
-export { parseEvmAccountBinding, type EvmAccountBinding } from './evm-account'
 export { readErc20Metadata } from './evm-erc20-metadata-reader'
-export {
-  deriveEvmFeeTierQuote,
-  deriveEvmLegacyFeeQuote,
-  areEvmFeeSelectionsEqual,
-  formatEvmPriorityFeeGwei,
-  formatEvmWeiAsGwei,
-  parseEvmFeeSelection,
-  parseEvmPriorityFeeGwei,
-  type EvmFeeSelection,
-  type EvmFeeTierQuote
-} from './evm-fee-tier'
 export {
   ChromeUserEvmAssetCatalogRepository,
   getUserEvmAssetCatalogStorageKey,
@@ -228,12 +214,10 @@ export {
   type BuildEvmNonceRecoveryInput,
   type BuildEvmSpeedUpInput,
   type BuildEvmTransferInput,
-  type EvmContractCallIntent,
   type EvmFeeEstimate,
   type EvmEip1559Transaction,
   type EvmTransactionErrorCode,
   type EvmSigningPreparePayload,
-  type EvmTransferIntent,
   type PeaEvmExecutionAccount,
   type PreparedEvmTransfer
 } from './evm-transaction-builder'
@@ -246,7 +230,7 @@ export {
 } from './evm-transaction-observer'
 export {
   assertSignedEvmTransactionMatchesPrepared,
-  createKeystoneSignedEvmTransaction,
+  createSignedEvmTransaction,
   serializePreparedEvmUnsignedTransaction,
   type SignedEvmTransactionEnvelope
 } from './evm-signed-transaction'
@@ -266,28 +250,6 @@ export {
   type PendingEvmSigningTransfer,
   type SignedPendingEvmTransfer
 } from './evm-pending-transfer-store'
-export {
-  EvmTransferOrchestrator,
-  type ApproveEvmTransferInput,
-  type ContinueEvmTransferInput,
-  type EvmExternalSignatureRequired,
-  type EvmExternalSigningRequest,
-  type EvmTransferApprovalResult,
-  type EvmTransferOrchestratorOptions,
-  type EvmTransferSigningPort,
-  type EvmTransferSubmission,
-  type PreparedEvmTransferApproval,
-  type PrepareEvmTransferInput,
-  type PrepareEvmCancelInput,
-  type EvmNonceRecoveryState,
-  type SubmitEvmExternalSignatureInput
-} from './evm-transfer-orchestrator'
-export { isEvmSpeedUpReplacement } from './evm-speed-up'
-export {
-  EvmTransactionMonitor,
-  type EvmTransactionMonitorOptions,
-  type EvmTransactionMonitorResult
-} from './evm-transaction-monitor'
 export {
   EVM_RPC_ERROR_CODES,
   EvmRpcError,

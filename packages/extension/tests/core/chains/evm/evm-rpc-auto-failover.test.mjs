@@ -4,9 +4,9 @@ import { keccak256 } from 'viem'
 import { getEvmNetworkConfig } from '../../../../src/config/networks.ts'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
-  setActiveChainEndpointSettings,
   withChainRpcEndpoint
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { setActiveChainEndpointSettings } from '../../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { createConfiguredEvmRpcClient } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client.ts'
 import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'

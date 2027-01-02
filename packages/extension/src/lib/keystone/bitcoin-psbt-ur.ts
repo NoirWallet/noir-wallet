@@ -70,31 +70,3 @@ export function createBitcoinPsbtUREncoder(
 export function parseSignedBitcoinPsbt(ur: UR): Uint8Array {
   return parseCryptoPsbt(ur, 'signed Bitcoin PSBT')
 }
-
-export function assertKeystoneSignedBitcoinPsbtMatchesRequest(
-  unsignedPsbtBytes: Uint8Array,
-  signedPsbtBytes: Uint8Array
-): void {
-  let unsigned: Psbt
-  let signed: Psbt
-  try {
-    unsigned = Psbt.fromBuffer(
-      Buffer.from(copyAndValidatePsbtBytes(unsignedPsbtBytes, 'unsigned Bitcoin PSBT'))
-    )
-    signed = Psbt.fromBuffer(
-      Buffer.from(copyAndValidatePsbtBytes(signedPsbtBytes, 'signed Bitcoin PSBT'))
-    )
-  } catch {
-    throw new Error('Keystone signed Bitcoin PSBT does not match the request')
-  }
-
-  if (
-    !signed.data.globalMap.unsignedTx
-      .toBuffer()
-      .equals(unsigned.data.globalMap.unsignedTx.toBuffer()) ||
-    signed.data.inputs.length !== unsigned.data.inputs.length ||
-    signed.data.outputs.length !== unsigned.data.outputs.length
-  ) {
-    throw new Error('Keystone signed Bitcoin PSBT does not match the request')
-  }
-}

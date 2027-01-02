@@ -1,13 +1,11 @@
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import { shieldPickerOrder, type ShieldProvider } from '@/services/shield/provider-registry'
 import { ShieldProviderSupport, ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
-
-const providers = ['zcash-shield', 'near-confidential'] as const
 
 export function ShieldProviderDialog({
   open,
@@ -21,7 +19,7 @@ export function ShieldProviderDialog({
   readonly open: boolean
   readonly onClose: () => void
   readonly selected: ShieldProvider | null
-  readonly available: Readonly<Record<ShieldProvider, boolean>>
+  readonly available: Readonly<Partial<Record<ShieldProvider, boolean>>>
   readonly onSelect: (provider: ShieldProvider) => void
   readonly networks: readonly ChainDefinition[]
   readonly tokens: readonly SwapToken[] | null
@@ -50,7 +48,7 @@ export function ShieldProviderDialog({
         </div>
         <DialogDescription className="sr-only">{t('portfolio.chooseProvider')}</DialogDescription>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-6">
-          {providers.map(provider => {
+          {shieldPickerOrder.map(provider => {
             const { detailName, descriptionKey } = SHIELD_PROVIDERS[provider]
             return (
               <button

@@ -1,22 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { getEvmSendPrepareError, getEvmTransferBalanceError, resolveEvmNativeMaximumAmount } from '../../../../src/services/send/evm-send-validation.ts'
+import { buildAddToPrivateEvmPath, buildMoveToMainEvmPath, buildPrivateGasFundingPath } from '../../../../src/services/send/evm-send-routing.ts'
 import {
-  buildAddToPrivateEvmPath,
-  buildMoveToMainEvmPath,
-  buildPrivateEvmTransferPath,
-  buildPrivateGasFundingPath,
-  getEvmSendNativeFeeError,
-  getEvmSendPrepareError,
-  getEvmTokenFeeBalanceError,
-  getEvmTransferBalanceError,
-  resolveEvmNativeMaximumAmount,
-  resolveEvmSendNetworkFeeNotice
-} from '../../../../src/popup/services/evm-send-validation.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
-import { resolveAccountAvailableRaw } from '../../../../src/popup/services/transfer-availability.ts'
+  buildPublicPrivateSendPath,
+  parsePublicPrivateSendDraft,
+  parsePublicPrivateSwapRoute
+} from '../../../../src/services/workflows/send-privately.ts'
+import { EvmWalletClientError } from '../../../../src/core/chains/evm/runtime-response.ts'
+import { resolveAccountAvailableRaw } from '../../../../src/services/send/transfer-availability.ts'
 import {
-  calculatePrivateFundingSourceAmount,
   calculateSuggestedPrivateGasFundingRaw
 } from '../../../../src/core/transactions/private-funding.ts'
 
@@ -31,6 +25,15 @@ test.describe('EVM send validation', () => {
         'ETH'
       )
     ).toBe('This review is no longer available. Check Activity before preparing another transfer.')
+  })
+
+  test('tells the user they rejected an EVM signature', () => {
+    expect(
+      getEvmSendPrepareError(
+        new EvmWalletClientError('user-rejected', 'The EVM signing request was rejected'),
+        'ETH'
+      )
+    ).toBe('You rejected the signature. Review this action again.')
   })
 
   test('preserves Max intent through both balance transfer directions and private Send', () => {
@@ -48,7 +51,10 @@ test.describe('EVM send validation', () => {
         amount: '0.9',
         maximum: true
       }),
-      buildPrivateEvmTransferPath({
+      buildPublicPrivateSendPath({
+        walletId: 'wallet-1',
+        accountId: 'account-1',
+        network: 'mainnet',
         assetId: 'eip155:1/slip44:60',
         recipient,
         amount: '0.9',
@@ -66,51 +72,18 @@ test.describe('EVM send validation', () => {
     expect(resolveAccountAvailableRaw({ availableRaw: '7' }, 'private')).toBe('0')
   })
 
-  test('explains the missing native gas balance before preparing a token transfer', () => {
-    expect(getEvmTokenFeeBalanceError('token', '0', 'ETH')).toBe('Insufficient ETH balance')
-    expect(getEvmTokenFeeBalanceError('token', undefined, 'ETH')).toBe('Insufficient ETH balance')
-  })
-
-  test('allows preparation when a native gas balance exists', () => {
-    expect(getEvmTokenFeeBalanceError('token', '1', 'ETH')).toBeNull()
-    expect(getEvmTokenFeeBalanceError('native', '0', 'ETH')).toBeNull()
-  })
-
-  test('keeps a token gas shortfall on the native fee instead of the send asset', () => {
-    expect(
-      getEvmSendNativeFeeError({
-        assetKind: 'token',
-        payer: 'token',
-        tokenFeeBalanceError: 'Insufficient BNB balance',
-        previewBalanceError: 'Insufficient BNB balance'
-      })
-    ).toBe('Insufficient BNB balance')
-    expect(
-      getEvmSendNativeFeeError({
-        assetKind: 'token',
-        payer: 'station',
-        tokenFeeBalanceError: 'Insufficient BNB balance',
-        previewBalanceError: null
-      })
-    ).toBeNull()
-    expect(
-      resolveEvmSendNetworkFeeNotice({
-        nativeFeeError: 'Insufficient BNB balance',
-        nativeSymbol: 'BNB',
-        gasStationSupported: true,
-        stationAvailable: '0',
-        stationFreezeUsd: null
-      })
-    ).toBe('Insufficient BNB and Gas Station balance.')
-    expect(
-      resolveEvmSendNetworkFeeNotice({
-        nativeFeeError: 'Insufficient BNB balance',
-        nativeSymbol: 'BNB',
-        gasStationSupported: true,
-        stationAvailable: '12.5',
-        stationFreezeUsd: '0.40'
-      })
-    ).toBe('Insufficient BNB balance')
+  test('checks a token transfer fee against the native balance rather than the token balance', () => {
+    const transfer = {
+      assetKind: 'token',
+      transferAmountRaw: '1000',
+      assetAvailableRaw: '1000',
+      maximumFeeRaw: '21',
+      nativeSymbol: 'ETH'
+    }
+    expect(getEvmTransferBalanceError({ ...transfer, nativeAvailableRaw: '20' })).toBe(
+      'Insufficient ETH balance'
+    )
+    expect(getEvmTransferBalanceError({ ...transfer, nativeAvailableRaw: '21' })).toBeNull()
   })
 
   test('rejects a native send that spends the full balance without leaving the network fee', () => {
@@ -146,21 +119,89 @@ test.describe('EVM send validation', () => {
     expect(() => resolveEvmNativeMaximumAmount('1.5', '1')).toThrow('Invalid')
   })
 
-  test('routes Private sends through the constrained Confidential transfer flow', () => {
-    const path = buildPrivateEvmTransferPath({
-      assetId: 'eip155:1/slip44:60',
-      recipient: '0x2222222222222222222222222222222222222222',
-      amount: '1.25'
-    })
-    const url = new URL(path, 'https://wallet.invalid')
-    expect(url.pathname).toBe('/swap')
-    expect(Object.fromEntries(url.searchParams)).toEqual({
+  test('binds NEAR Public Confidential Send to a canonical account id', () => {
+    const scope = {
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      network: 'mainnet',
+      assetId: 'near:mainnet/nep141:usdt.tether-token.near'
+    }
+    const recipient = 'bob.near'
+    const route = new URL(
+      buildPublicPrivateSendPath({ ...scope, recipient, amount: '1.25' }),
+      'https://wallet.invalid'
+    )
+    expect(route.pathname).toBe('/swap')
+    expect(Object.fromEntries(route.searchParams)).toEqual({
       privateTransfer: '1',
-      source: 'eip155:1/slip44:60',
-      recipient: '0x2222222222222222222222222222222222222222',
+      publicPrivacySend: '1',
+      sourceMode: 'main',
+      sourceWalletId: 'wallet-1',
+      sourceAccountId: 'account-1',
+      sourceNetwork: 'mainnet',
+      source: scope.assetId,
+      recipient,
       amount: '1.25',
+      swapType: 'EXACT_INPUT',
       review: '1'
     })
+    const intent = {
+      recipient,
+      amount: '1.25',
+      maximum: false,
+      sendPrivately: true
+    }
+    expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toEqual({
+      ...intent,
+      swapType: 'EXACT_INPUT'
+    })
+    const draft = new URLSearchParams({
+      assetId: scope.assetId,
+      sourceMode: 'main',
+      sendPrivately: '1',
+      sourceWalletId: scope.walletId,
+      sourceAccountId: scope.accountId,
+      sourceNetwork: scope.network,
+      recipient,
+      amount: intent.amount
+    })
+    expect(parsePublicPrivateSendDraft(draft, scope)).toEqual(intent)
+    draft.set('sourceNetwork', 'testnet')
+    expect(parsePublicPrivateSendDraft(draft, { ...scope, network: 'testnet' })).toBeNull()
+    const implicit = 'ab'.repeat(32)
+    const nativeScope = { ...scope, assetId: 'near:mainnet/slip44:397' }
+    const implicitRoute = new URL(
+      buildPublicPrivateSendPath({ ...nativeScope, recipient: implicit, amount: '0.5' }),
+      'https://wallet.invalid'
+    )
+    expect(implicitRoute.searchParams.get('recipient')).toBe(implicit)
+    expect(parsePublicPrivateSwapRoute(implicitRoute.searchParams, nativeScope)?.recipient).toBe(
+      implicit
+    )
+    implicitRoute.searchParams.set('recipient', implicit.toUpperCase())
+    expect(parsePublicPrivateSwapRoute(implicitRoute.searchParams, nativeScope)).toBeNull()
+    for (const invalidRecipient of [
+      'Bob.near',
+      'alice.NEAR',
+      'a',
+      'bob.near.',
+      `0x${'A'.repeat(40)}`
+    ]) {
+      expect(() =>
+        buildPublicPrivateSendPath({ ...scope, recipient: invalidRecipient, amount: '1' })
+      ).toThrow(/Invalid/)
+    }
+    expect(() =>
+      buildPublicPrivateSendPath({
+        ...scope,
+        assetId: 'near:testnet/slip44:397',
+        recipient,
+        amount: '1'
+      })
+    ).toThrow(/Invalid/)
+    expect(
+      parsePublicPrivateSwapRoute(route.searchParams, { ...scope, accountId: 'other' })
+    ).toBeNull()
   })
 
   test('locks one-click Add to Private to the selected asset and chain', () => {
@@ -274,34 +315,6 @@ test.describe('EVM send validation', () => {
     ).toBe('167')
   })
 
-  test('keeps every wei for the same canonical native asset despite route aliases', () => {
-    const native = { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 0 }
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: native,
-        destination: { ...native }
-      })
-    ).toBe('0.000000000000000001')
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: native,
-        destination: { ...native, decimals: 6 }
-      })
-    ).toBeNull()
-  })
-
-  test('rounds different assets up at the source token precision', () => {
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: 'eip155:1/erc20:source', decimals: 18, price: '1000' },
-        destination: { assetId: 'eip155:1/erc20:destination', decimals: 18, price: '2000' }
-      })
-    ).toBe('0.000000000000000002')
-  })
-
   test('rejects invalid funding amounts, decimals, prices and excessive output', () => {
     const priced = { decimals: 18, nativePriceUsd: '2000' }
     for (const raw of ['01', '-1', '1.5', `${'9'.repeat(79)}`]) {
@@ -318,20 +331,6 @@ test.describe('EVM send validation', () => {
     ).toBeNull()
     expect(
       calculateSuggestedPrivateGasFundingRaw(((1n << 256n) - 1n).toString(), '1', priced)
-    ).toBeNull()
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: 'eip155:1/slip44:60', decimals: 18, price: Number.NaN },
-        destination: { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 2000 }
-      })
-    ).toBeNull()
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: ' ', decimals: 18, price: 2000 },
-        destination: { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 2000 }
-      })
     ).toBeNull()
   })
 })

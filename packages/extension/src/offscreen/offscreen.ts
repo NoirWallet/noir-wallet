@@ -1,9 +1,10 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
-import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
+import { getOffscreenClient, onZcashWorkerCreated } from '@/infrastructure/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
+import { zcashDeviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import {
   TRANSPORT_PRIVATE_BROADCAST_PORT_MESSAGE,
   TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE,
@@ -14,9 +15,9 @@ import {
   TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
   handleTransportRelayMessage,
   type TransportRelayReply
-} from '@/core/transport/private-fetch-relay'
-import { serveTransportWorkerPort } from '@/core/transport/worker-port-host'
-import { readTransportRoutingFromBackground } from '@/core/transport/preferences'
+} from '@/infrastructure/transport/private-fetch-relay'
+import { serveTransportWorkerPort } from '@/infrastructure/transport/worker-port-host'
+import { readTransportRoutingFromBackground } from '@/infrastructure/transport/preferences'
 import {
   closeTransportTunnel,
   transportTunnelRelayFetch,
@@ -64,24 +65,24 @@ import {
   hasExactRuntimeKeys,
   isOwnExtensionServiceWorkerSender,
   isRuntimeRecord,
-  isTrustedExtensionSender,
   parseKeyringWorkerRpcRuntimeMessage
 } from '@/lib/runtime-message-security'
+import { isTrustedExtensionSender } from '@/lib/runtime-sender'
 import { MultichainWorkerHost } from '@/infrastructure/keyring/multichain/worker-host'
 import { decodeChromeRuntimeCommand } from '@/infrastructure/keyring/multichain/chrome-runtime-codec'
-import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration'
+import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
 import {
+  incompatibleHardwareCredentialError,
   parseKeystoneZcashVerificationInput,
   parseKeystoneZcashVerificationResult
-} from '@/infrastructure/keyring/migration'
-import { incompatibleHardwareCredentialError } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+} from '@/infrastructure/keyring/migration/keystone-hardware-verification'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { getRetainedZcashHardwareBirthdayHeight } from '@/core/wallet/birthday-height'
 import {
   legacyZcashHardwareWalletData,
   parseStoredHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
-import { getNetworkConfig } from '@/lib/runtime-network'
+import { getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import {
   CredentialCapsuleWorkerHost,
   CredentialSessionHost,
@@ -148,7 +149,7 @@ async function verifyKeystoneZcashAccount(value: unknown) {
       ufvk: account.ufvk,
       seedFingerprintHex: account.seedFingerprintHex,
       accountHdIndex: account.accountHdIndex,
-      keySource: credential.vendor,
+      keySource: zcashDeviceOperations(credential.vendor).pcztFormat,
       birthdayHeight: getRetainedZcashHardwareBirthdayHeight(
         input.account.birthdayHeight,
         input.network
@@ -2109,6 +2110,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ;(async () => {
     const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
     const sessionOnly =
+      message.method.startsWith('credential.birthday') ||
       message.method === 'credential.getState' ||
       message.method === 'credential.getBonsaiSigningAddress' ||
       message.method === 'credential.signBonsaiMessage'

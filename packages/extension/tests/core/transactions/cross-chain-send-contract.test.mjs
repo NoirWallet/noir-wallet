@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import {
   getCrossChainSendTokenGroup,
   isCrossChainSendDestination
-} from '../../../src/popup/services/cross-chain-send-assets.ts'
+} from '../../../src/services/send/cross-chain-send-assets.ts'
 import { MARKET_ASSETS } from '../../../src/config/asset-market-assets.ts'
 
 const ethereumUsdc = {

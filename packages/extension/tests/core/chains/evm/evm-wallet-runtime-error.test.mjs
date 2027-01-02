@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapEvmWalletRuntimeError } from '../../../../src/background/evm-wallet-runtime-error.ts'
+import { mapEvmWalletRuntimeError } from '../../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
 import { KeyringError } from '../../../../src/core/keyring/ports/index.ts'
 import {
   EvmRpcError,
@@ -125,6 +125,21 @@ test.describe('EVM wallet runtime error mapping', () => {
     expect(mapEvmWalletRuntimeError('not-an-error')).toEqual({
       code: 'request-failed',
       message: 'The EVM wallet request failed'
+    })
+  })
+
+  test('maps a Ledger signature rejection without treating review cancel as rejection', () => {
+    expect(mapEvmWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+      code: 'user-rejected',
+      message: 'The EVM signing request was rejected'
+    })
+    expect(mapEvmWalletRuntimeError(new KeyringError('USER_REJECTED'))).toEqual({
+      code: 'user-rejected',
+      message: 'The EVM signing request was rejected'
+    })
+    expect(mapEvmWalletRuntimeError(new KeyringError('SIGNING_COMMAND_CANCELLED'))).toEqual({
+      code: 'review-unavailable',
+      message: 'The EVM transfer review is no longer available'
     })
   })
 

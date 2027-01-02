@@ -6,7 +6,7 @@ import {
   type StorageV2GenerationId,
   type StorageV2Snapshot,
   type StorageV2SourceFingerprint
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
 
 export type StorageV2RemovalTarget =
   | Readonly<{ kind: 'account'; keyDomainId: string; accountId: string }>

@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 
 import {
   listKeySourceAllowedAccountScopes,
-  loadActiveReceiveWalletSet,
-  loadActiveWalletSet
+  loadActiveReceiveWalletSet
 } from '../../../src/core/accounts/application/index.ts'
+import { loadReleasedWalletSet } from '../../helpers/released-wallet-set.ts'
 import {
   createAddressGatedChainRegistry,
   createChainRegistry,
@@ -225,7 +225,7 @@ function repository(activeSnapshot = snapshot(), pointerOverrides = {}) {
 
 test.describe('Active Wallet Set reader', () => {
   test('loads the generation-bound active Account and only released ChainAccounts', async () => {
-    const result = await loadActiveWalletSet({
+    const result = await loadReleasedWalletSet({
       repository: repository(),
       chainRegistry: activeRegistry()
     })
@@ -244,7 +244,7 @@ test.describe('Active Wallet Set reader', () => {
   })
 
   test('exposes another persisted ChainAccount only after its complete release gate is enabled', async () => {
-    const result = await loadActiveWalletSet({
+    const result = await loadReleasedWalletSet({
       repository: repository(),
       chainRegistry: activeRegistry(['chain.zcash', 'chain.evm'])
     })
@@ -291,7 +291,7 @@ test.describe('Active Wallet Set reader', () => {
         }
       }))
     }
-    const complete = await loadActiveWalletSet({
+    const complete = await loadReleasedWalletSet({
       repository: repository(hardwareSnapshot),
       chainRegistry: activeRegistry(['chain.zcash', 'chain.evm'])
     })
@@ -318,7 +318,7 @@ test.describe('Active Wallet Set reader', () => {
         }
       }))
     }
-    const complete = await loadActiveWalletSet({
+    const complete = await loadReleasedWalletSet({
       repository: repository(hardwareSnapshot),
       chainRegistry: activeRegistry(['chain.evm'])
     })
@@ -411,7 +411,7 @@ test.describe('Active Wallet Set reader', () => {
 
   test('returns no active chain source when the generation has no active Account', async () => {
     const activeSnapshot = snapshot()
-    const result = await loadActiveWalletSet({
+    const result = await loadReleasedWalletSet({
       repository: repository({
         ...activeSnapshot,
         manifest: { ...activeSnapshot.manifest, activeAccount: undefined }
@@ -424,7 +424,7 @@ test.describe('Active Wallet Set reader', () => {
   })
 
   test('returns null only when Storage V2 has no active generation', async () => {
-    const result = await loadActiveWalletSet({
+    const result = await loadReleasedWalletSet({
       repository: {
         async getActivePointer() {
           return null
@@ -441,13 +441,13 @@ test.describe('Active Wallet Set reader', () => {
 
   test('fails closed for a missing or pointer-mismatched active generation', async () => {
     await expect(
-      loadActiveWalletSet({
+      loadReleasedWalletSet({
         repository: repository(null),
         chainRegistry: activeRegistry()
       })
     ).rejects.toThrow(/generation is missing/)
     await expect(
-      loadActiveWalletSet({
+      loadReleasedWalletSet({
         repository: repository(snapshot(), {
           sourceFingerprint: 'storage-v2:fingerprint:other'
         }),
@@ -455,13 +455,13 @@ test.describe('Active Wallet Set reader', () => {
       })
     ).rejects.toThrow(/does not match/)
     await expect(
-      loadActiveWalletSet({
+      loadReleasedWalletSet({
         repository: repository(snapshot({ manifest: { status: 'staged' } })),
         chainRegistry: activeRegistry()
       })
     ).rejects.toThrow(/does not match/)
     await expect(
-      loadActiveWalletSet({
+      loadReleasedWalletSet({
         repository: repository({ ...snapshot(), keyDomains: [] }),
         chainRegistry: activeRegistry()
       })
@@ -471,7 +471,7 @@ test.describe('Active Wallet Set reader', () => {
   test('fails closed when a released ChainAccount is not usable for receive', async () => {
     const activeSnapshot = snapshot()
     await expect(
-      loadActiveWalletSet({
+      loadReleasedWalletSet({
         repository: repository({ ...activeSnapshot, addresses: [] }),
         chainRegistry: activeRegistry()
       })

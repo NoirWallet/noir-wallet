@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it, test } from 'node:test'
 
-import { RheaSwapTransactionMonitor } from '../../../src/background/rhea-swap-transaction-monitor.ts'
+import { RheaSwapTransactionMonitor } from '../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 import {
   createRheaSwapSignedBatchGraph,
   createRheaSwapSignedOrderGraph,
@@ -10,7 +10,7 @@ import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   createStoredTransactionGraphRecord,
   parseStoredTransactionGraphRecord
@@ -18,12 +18,12 @@ import {
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
-import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
-import { getRheaSwapProgressStatus } from '../../../src/core/services/swap-progress.ts'
-import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
-import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
-import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
+import { EvmTransactionMonitor } from '../../../src/services/chains/evm/evm-transaction-monitor.ts'
+import { getRheaSwapProgressStatus } from '../../../src/core/swap/swap-progress.ts'
+import { getShieldFundsNotice } from '../../../src/services/shield/transfer.ts'
+import { getActivityTransactionReferences } from '../../../src/services/activity/activity-transaction-references.ts'
+import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]
@@ -606,6 +606,7 @@ function graph() {
       }
     },
     sourceHashes,
+    sourceLabels: ['Wrap NEAR', 'Swap token deposit'],
     segmentIds: {
       origins: [
         parseTransactionSegmentId('segment:rhea-near:origin:0:monitor'),
@@ -632,8 +633,10 @@ test('reads legacy NEAR swap progress labels without weakening graph validation'
       )
     }
   }
+  assert.deepEqual(parseStoredTransactionGraphRecord(stored).graph, stored.graph)
   const recovered = parseStoredTransactionGraphRecord(legacy).graph
-  assert.deepEqual(recovered, stored.graph)
+  assert.deepEqual(recovered, legacy.graph)
+  assert.equal(recovered.segments[0].evidence.progressLabel, 'Step 1')
   assert.equal(legacy.graph.segments[0].evidence.progressLabel, 'Step 1')
 
   for (const evidence of [
@@ -680,6 +683,10 @@ async function broadcast(repository, current, segmentIndex, observedAt) {
 }
 
 test('waits for every NEAR origin before reporting the final batch hash', async () => {
+  const initialLabels = graph()
+    .segments.filter(segment => segment.role === 'origin')
+    .map(segment => segment.evidence.progressLabel)
+  assert.deepEqual(initialLabels, ['Wrap NEAR', 'Swap token deposit'])
   const calls = []
   const service = {
     async recordTransactionSubmission(_handle, sourceHash) {

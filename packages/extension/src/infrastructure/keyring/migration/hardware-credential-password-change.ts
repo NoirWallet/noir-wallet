@@ -8,7 +8,7 @@ import {
   type StoredHardwareCredential,
   zcashHardwareMetadataForKeySource
 } from '@/core/wallet/hardware-wallet-data'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import type { V1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 import { parseV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 
@@ -58,6 +58,21 @@ export function ledgerMultichainCredentialEquals(
     right.vendor === 'ledger' &&
     right.schemaVersion === 3 &&
     JSON.stringify(left) === JSON.stringify(right)
+  )
+}
+
+export function ledgerCredentialMatchesRetained(
+  active: StoredHardwareCredential,
+  retained: StoredHardwareCredential
+): boolean {
+  if (active.schemaVersion !== 3 || retained.schemaVersion !== 3) return false
+  const { incognitoBindings: current = [], ...activeExport } = active
+  const { incognitoBindings: previous = [], ...retainedExport } = retained
+  return (
+    ledgerMultichainCredentialEquals(activeExport, retainedExport) &&
+    previous.every(binding =>
+      current.some(item => JSON.stringify(item) === JSON.stringify(binding))
+    )
   )
 }
 

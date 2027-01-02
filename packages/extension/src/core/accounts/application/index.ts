@@ -1,23 +1,17 @@
 export {
   createWalletSetCatalog,
-  listWalletSetAccounts,
-  registerProvisionedWalletSet,
   renameAccount,
   renameWalletSet,
-  setMainWalletSet,
   switchActiveAccount,
   type ActiveAccountSelection,
-  type RegisterProvisionedWalletSetInput,
   type WalletSetCatalog,
   type WalletSetCatalogInput
 } from './wallet-set-catalog'
 export {
   loadActiveReceiveWalletSet,
-  loadActiveWalletSet,
   type ActiveWalletSetSnapshot,
   type AvailableChainAccount,
-  type LoadActiveReceiveWalletSetInput,
-  type LoadActiveWalletSetInput
+  type LoadActiveReceiveWalletSetInput
 } from './active-wallet-set'
 export {
   buildActiveAccountSelectionSnapshot,

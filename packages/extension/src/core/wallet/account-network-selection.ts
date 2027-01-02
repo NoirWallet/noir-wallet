@@ -1,6 +1,8 @@
 import type { ChainDefinition } from '@/core/chains/registry'
+import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import type { AccountData, Network, WalletItem } from '@/types'
 import { isZcashHardwareKeySource } from './hardware-wallet-data'
+import { hasSoftwareNetworkAccountPolicy } from './software-network-accounts'
 
 export function isAccountProjected(wallet: WalletItem, account: AccountData): boolean {
   return (
@@ -21,14 +23,10 @@ export function firstProjectedAccount(wallets: readonly WalletItem[], visibleOnl
 
 export type AccountNetworkFamily = ChainDefinition['family']
 
-const FAMILIES = new Set<AccountNetworkFamily>([
-  'zcash',
-  'evm',
-  'bitcoin',
-  'solana',
-  'tron',
-  'near'
-])
+const FAMILIES = new Set(CHAIN_FAMILIES)
+const DEFAULT_FAMILIES = Object.freeze(
+  CHAIN_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].legacy)
+)
 
 export function parseSelectedNetworkFamilies(value: unknown): readonly AccountNetworkFamily[] {
   if (
@@ -53,26 +51,116 @@ export function getDefaultImportNetworkFamilies(
   )
 }
 
+function accountNetworkFamilies(
+  account: Pick<AccountData, 'networkSelections'>,
+  network: Network
+): readonly AccountNetworkFamily[] {
+  const selections = account.networkSelections
+  if (
+    selections !== undefined &&
+    (typeof selections !== 'object' ||
+      selections === null ||
+      Array.isArray(selections) ||
+      Object.keys(selections).some(key => key !== 'mainnet' && key !== 'testnet'))
+  ) {
+    throw new Error('Invalid account network selection')
+  }
+  if (selections === undefined || !Object.prototype.hasOwnProperty.call(selections, network)) {
+    return DEFAULT_FAMILIES
+  }
+  return parseSelectedNetworkFamilies(selections[network])
+}
+
 export function isAccountNetworkEnabled(
-  account: AccountData,
+  account: Pick<AccountData, 'networkSelections'>,
   network: Network,
   family: AccountNetworkFamily
 ): boolean {
   if (!FAMILIES.has(family)) throw new Error('Unsupported network family')
-  const selections = account.networkSelections
-  if (selections === undefined) return true
-  if (
-    typeof selections !== 'object' ||
-    selections === null ||
-    Array.isArray(selections) ||
-    Object.keys(selections).some(key => key !== 'mainnet' && key !== 'testnet')
-  ) {
-    throw new Error('Invalid account network selection')
+  return accountNetworkFamilies(account, network).includes(family)
+}
+
+export function resolveNetworkChanges(
+  account: Pick<AccountData, 'networkSelections'>,
+  network: Network,
+  selected: readonly AccountNetworkFamily[]
+) {
+  const current = accountNetworkFamilies(account, network)
+  const added = new Set(selected.filter(family => !current.includes(family)))
+  const removed = new Set(current.filter(family => !selected.includes(family)))
+  return {
+    added,
+    removed,
+    needsSoftwareMetadataSync: [...added].some(
+      family => family === 'near' || hasSoftwareNetworkAccountPolicy(family)
+    )
   }
-  if (!Object.prototype.hasOwnProperty.call(selections, network)) {
-    return true
+}
+
+/** Families that stay on when an account has no stored selection. NEAR is off until chosen. */
+export function accountNetworkFamiliesWithoutSelection(): readonly AccountNetworkFamily[] {
+  return DEFAULT_FAMILIES
+}
+
+export function defaultAddAccountNetworkFamilies(input: {
+  readonly accounts: readonly Pick<AccountData, 'derivationIndex' | 'networkSelections'>[]
+  readonly network: Network
+  readonly availableFamilies: readonly AccountNetworkFamily[]
+}): readonly AccountNetworkFamily[] {
+  const account =
+    input.accounts.find(item => item.derivationIndex === 0) ??
+    input.accounts.reduce<(typeof input.accounts)[number] | undefined>(
+      (smallest, item) =>
+        smallest === undefined || item.derivationIndex < smallest.derivationIndex ? item : smallest,
+      undefined
+    )
+  if (account === undefined) {
+    const defaults = new Set(accountNetworkFamiliesWithoutSelection())
+    return Object.freeze(input.availableFamilies.filter(family => defaults.has(family)))
   }
-  return parseSelectedNetworkFamilies(selections[network]).includes(family)
+  return Object.freeze(
+    input.availableFamilies.filter(family =>
+      isAccountNetworkEnabled(account, input.network, family)
+    )
+  )
+}
+
+export function accountNetworkFamiliesIncludingNear(
+  current: readonly AccountNetworkFamily[] | undefined
+): readonly AccountNetworkFamily[] {
+  const base = current ?? accountNetworkFamiliesWithoutSelection()
+  if (base.includes('near')) return Object.freeze([...base])
+  return Object.freeze([...base, 'near'])
+}
+
+interface BirthdayAccountView {
+  readonly walletSource: { readonly kind: string }
+  readonly networks: readonly {
+    readonly chain: { readonly family: AccountNetworkFamily }
+    readonly addresses: readonly { readonly scheme: string }[]
+  }[]
+}
+
+export function supportsZcashBirthdayBackup(account: BirthdayAccountView | null | undefined) {
+  return (
+    account?.walletSource.kind === 'software' &&
+    account.networks.some(
+      network =>
+        network.chain.family === 'zcash' &&
+        network.addresses.some(address => address.scheme === 'zcash-shielded-unified')
+    )
+  )
+}
+
+export function birthdayBackupAccounts(
+  wallet: WalletItem | undefined,
+  network: Network
+): AccountData[] {
+  if (!wallet || (wallet.keySource ?? 'software') !== 'software' || wallet.privateKeyScope)
+    return []
+  return wallet.accounts.filter(
+    account => account.addresses.shielded && isAccountNetworkEnabled(account, network, 'zcash')
+  )
 }
 
 export function supportsZcashViewingKeyExport(

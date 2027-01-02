@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
@@ -222,24 +223,6 @@ function mapTransaction(
     createdAt: timestamp,
     updatedAt: timestamp
   })
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  concurrency: number,
-  operation: (value: T) => Promise<R>
-): Promise<readonly R[]> {
-  const results = new Array<R>(values.length)
-  let nextIndex = 0
-  const worker = async (): Promise<void> => {
-    while (nextIndex < values.length) {
-      const index = nextIndex
-      nextIndex += 1
-      results[index] = await operation(values[index])
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()))
-  return Object.freeze(results)
 }
 
 export function createBitcoinActivityHistorySource(

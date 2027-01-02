@@ -1,0 +1,130 @@
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
+import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import type {
+  NearIntentsTransactionBinding,
+  TransactionAccountScope
+} from '@/core/transactions/domain'
+import type { NearIntentsDestinationObservation } from '@/core/transactions/near-intents-settlement'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
+import {
+  NearIntentsTransactionMonitor,
+  parseNearIntentsSettlementStatus,
+  type NearIntentsTransactionMonitorResult
+} from '@/services/swap/intents/near-intents-transaction-monitor'
+import {
+  IndexedDbStorageV2Repository,
+  IndexedDbTransactionRepository
+} from '@/infrastructure/persistence/repositories'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
+import { lookupTransaction } from '@/infrastructure/chains/zcash/zcash-node-rpc'
+import { queryOneClickOrderStatus } from './one-click/one-click-status'
+
+export const NEAR_INTENTS_TRANSACTION_MONITOR_ALARM = 'near-intents-transaction-monitor-alarm'
+const POLL_DELAY_MINUTES = 0.5
+
+function readLegacyRefundViewer(
+  binding: NearIntentsTransactionBinding,
+  network: typeof DEFAULT_NETWORK
+): OneClickViewer | undefined {
+  const { origin, refundAddress: walletAddress } = binding
+  if (origin.chainId.startsWith('eip155:')) {
+    return {
+      chainFamily: 'evm',
+      walletAddress,
+      signingMode: binding.userAction === 'transfer' ? 'private' : 'public'
+    }
+  }
+  if (origin.chainId === getBitcoinChainId(network)) return { chainFamily: 'btc', walletAddress }
+  if (origin.chainId.startsWith('solana:')) return { chainFamily: 'solana', walletAddress }
+  if (origin.chainId.startsWith('near:')) return { chainFamily: 'near', walletAddress }
+}
+
+export class BackgroundNearIntentsTransactionMonitor {
+  private readonly storageRepository = new IndexedDbStorageV2Repository()
+  private readonly monitor: NearIntentsTransactionMonitor
+
+  constructor() {
+    this.monitor = new NearIntentsTransactionMonitor({
+      repository: new IndexedDbTransactionRepository(),
+      fetchStatus: async (depositAddress, binding, scope) => {
+        const network = DEFAULT_NETWORK
+        const viewer = binding.viewer ?? readLegacyRefundViewer(binding, network)
+        if (!viewer) return null
+        const value = await queryOneClickOrderStatus({
+          network,
+          walletId: scope.keyDomainId,
+          accountId: scope.accountId,
+          order: {
+            depositAddress,
+            ...(binding.depositMemo === undefined ? {} : { depositMemo: binding.depositMemo }),
+            viewer
+          }
+        })
+        return value === null ? null : parseNearIntentsSettlementStatus(value, binding)
+      },
+      observeDestination: (chainId, transactionHash) =>
+        this.observeDestination(chainId, transactionHash)
+    })
+  }
+
+  async init(): Promise<NearIntentsTransactionMonitorResult> {
+    return this.poll(await this.loadPersistedScopes())
+  }
+
+  async handleAlarm(): Promise<NearIntentsTransactionMonitorResult> {
+    return this.poll(await this.loadPersistedScopes())
+  }
+
+  private async loadPersistedScopes(): Promise<readonly TransactionAccountScope[]> {
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) return Object.freeze([])
+    const scopes = new Map<string, TransactionAccountScope>()
+    for (const chainAccount of snapshot.chainAccounts) {
+      const scope = Object.freeze({
+        keyDomainId: chainAccount.scope.keyDomainId,
+        accountId: chainAccount.scope.accountId
+      })
+      scopes.set(JSON.stringify([scope.keyDomainId, scope.accountId]), scope)
+    }
+    return Object.freeze([...scopes.values()])
+  }
+
+  private async observeDestination(
+    chainId: string,
+    transactionHash: string
+  ): Promise<NearIntentsDestinationObservation | null> {
+    if (chainId !== getZcashChainId(DEFAULT_NETWORK)) return null
+    const lookup = await lookupTransaction(getNetworkConfig(DEFAULT_NETWORK), transactionHash)
+    const requiredConfirmations = ZCASH_CONFIRMATIONS
+    if (lookup.status === 'error') throw new Error('Zcash destination observation failed')
+    if (lookup.status !== 'confirmed') {
+      return Object.freeze({ status: 'broadcast', confirmations: 0, requiredConfirmations })
+    }
+    return Object.freeze({
+      status: lookup.confirmations >= requiredConfirmations ? 'final' : 'confirming',
+      confirmations: lookup.confirmations,
+      requiredConfirmations
+    })
+  }
+
+  private async poll(
+    scopes: readonly TransactionAccountScope[]
+  ): Promise<NearIntentsTransactionMonitorResult> {
+    const result = await this.monitor.poll(scopes)
+    if (result.applied > 0) {
+      await chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
+    }
+    if (result.errors > 0) {
+      console.warn(`[Near Intents Transaction Monitor] ${result.errors} observation(s) failed`)
+    }
+    if (result.pending > 0 || result.errors > 0) {
+      await chrome.alarms.create(NEAR_INTENTS_TRANSACTION_MONITOR_ALARM, {
+        delayInMinutes: POLL_DELAY_MINUTES
+      })
+    } else {
+      await chrome.alarms.clear(NEAR_INTENTS_TRANSACTION_MONITOR_ALARM)
+    }
+    return result
+  }
+}

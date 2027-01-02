@@ -1,5 +1,5 @@
-import { getOffscreenClient } from '@/core/worker/client'
-import type { MempoolSubscription } from '@/core/worker/mempool-observer'
+import { getOffscreenClient } from '@/infrastructure/worker/client'
+import type { MempoolSubscription } from '@/infrastructure/worker/mempool-observer'
 import type { CredentialSessionHost } from '@/infrastructure/keyring/session'
 import {
   isRuntimeRecord,

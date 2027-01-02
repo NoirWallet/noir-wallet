@@ -1,4 +1,22 @@
+import {
+  isPlainRecord as isRecord,
+  hasExactKeys,
+  hasAllowedKeys as hasOnlyKeys
+} from '@/lib/record'
+import {
+  zcashDeviceOperations,
+  registeredCredentials,
+  type ZcashDeviceVendor
+} from '@/core/keyring/domain/hardware-capabilities'
 import type { HardwareWalletData } from '@/types'
+import {
+  deriveKeystoneIncognito,
+  projectKeystoneMultiCoinAccounts
+} from '@/lib/keystone/public-account-projection'
+import {
+  parseHardwareIncognitoBindings,
+  type HardwareIncognitoBinding
+} from './hardware-incognito-binding'
 import {
   parseLedgerMultichainHardwareCredential,
   findLedgerPublicAccount,
@@ -45,16 +63,18 @@ export type LedgerHardwareCredential =
   | LedgerZcashHardwareCredential
   | LedgerMultichainHardwareCredential
 
-export type StoredHardwareCredential = KeystoneHardwareCredential | LedgerHardwareCredential
-
-export function isZcashHardwareKeySource(value: unknown): value is 'keystone' | 'ledger' {
-  return value === 'keystone' || value === 'ledger'
+export interface HardwareCredentialTypes {
+  ledger: LedgerHardwareCredential
+  keystone: KeystoneHardwareCredential
 }
+export type StoredHardwareCredential = HardwareCredentialTypes[keyof HardwareCredentialTypes]
 
-export function zcashHardwareMetadataForKeySource(keySource: 'keystone' | 'ledger') {
+export { isZcashHardwareKeySource } from '@/core/keyring/domain/hardware-capabilities'
+
+export function zcashHardwareMetadataForKeySource(keySource: ZcashDeviceVendor) {
   return Object.freeze({
     vendor: keySource,
-    firmwareProfile: keySource === 'ledger' ? 'zcash' : 'cypherpunk',
+    firmwareProfile: zcashDeviceOperations(keySource).legacyProfile,
     capabilities: Object.freeze(['zcash'] as const)
   })
 }
@@ -100,6 +120,7 @@ export type KeystoneHardwareCredential =
       readonly firmwareProfile: 'multi-coin'
       readonly capabilities: readonly KeystoneProductChain[]
       readonly accountExport: KeystoneMultiAccountsExport
+      readonly incognitoBindings?: readonly HardwareIncognitoBinding[]
     })
   | (KeystoneHardwareCredentialBase & {
       readonly firmwareProfile: KeystoneFirmwareProfile
@@ -114,32 +135,6 @@ const PRODUCT_CHAIN_ORDER: readonly KeystoneProductChain[] = Object.freeze([
   'tron',
   'near'
 ])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
-}
-
-function hasOnlyKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseHex(value: unknown, bytes: number, label: string): string {
   if (typeof value !== 'string' || !new RegExp(`^[0-9a-fA-F]{${bytes * 2}}$`).test(value)) {
@@ -247,7 +242,7 @@ function parseZcashExport(value: unknown): KeystoneZcashAccountExport {
   return Object.freeze({ protocol: 'zcash-accounts-v1', ...legacy })
 }
 
-function parseMultiAccountsExport(value: unknown): {
+export function parseMultiAccountsExport(value: unknown): {
   readonly accountExport: KeystoneMultiAccountsExport
   readonly capabilities: readonly KeystoneProductChain[]
 } {
@@ -502,13 +497,13 @@ export function createBitcoinHardwareCredential(
 export function parseKeystoneHardwareCredential(value: unknown): KeystoneHardwareCredential {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, [
-      'schemaVersion',
-      'vendor',
-      'firmwareProfile',
-      'capabilities',
-      'accountExport'
-    ]) ||
+    !hasOnlyKeys(
+      value,
+      ['schemaVersion', 'vendor', 'firmwareProfile', 'capabilities', 'accountExport'],
+      isRecord(value.accountExport) && value.accountExport.protocol === 'crypto-multi-accounts-v1'
+        ? ['incognitoBindings']
+        : []
+    ) ||
     value.schemaVersion !== KEYSTONE_HARDWARE_CREDENTIAL_SCHEMA_VERSION ||
     value.vendor !== 'keystone' ||
     !Array.isArray(value.capabilities)
@@ -547,12 +542,46 @@ export function parseKeystoneHardwareCredential(value: unknown): KeystoneHardwar
     ) {
       throw new Error('Invalid Keystone Multi-Coin capability binding')
     }
+    let incognitoBindings: readonly HardwareIncognitoBinding[] | undefined
+    if (value.incognitoBindings !== undefined) {
+      const accounts = projectKeystoneMultiCoinAccounts(
+        {
+          type: 'multi-accounts',
+          masterFingerprintHex: parsed.accountExport.masterFingerprintHex,
+          keys: parsed.accountExport.keys.filter(
+            key => productChainForPath(key.derivationPath) === 'evm'
+          )
+        },
+        'mainnet'
+      )
+      incognitoBindings = parseHardwareIncognitoBindings(
+        value.incognitoBindings,
+        accounts.map(account => ({
+          derivationPath: account.derivationPath,
+          address: account.identity
+        }))
+      )
+      for (const binding of incognitoBindings) {
+        if (binding.scheme === 'hardware-incognito-near-v1')
+          throw new Error('Unsupported Keystone binding')
+        const derived = deriveKeystoneIncognito(
+          parsed.accountExport,
+          binding.publicPath,
+          binding.publicAddress,
+          binding.scheme
+        )
+        if (derived && derived.publicKey !== binding.publicKey) {
+          throw new Error('Incognito binding does not match the Keystone export')
+        }
+      }
+    }
     return Object.freeze({
       schemaVersion: KEYSTONE_HARDWARE_CREDENTIAL_SCHEMA_VERSION,
       vendor: 'keystone',
       firmwareProfile: 'multi-coin',
       capabilities: parsed.capabilities,
-      accountExport: parsed.accountExport
+      accountExport: parsed.accountExport,
+      ...(incognitoBindings ? { incognitoBindings } : {})
     })
   }
 
@@ -587,8 +616,15 @@ export function parseStoredKeystoneHardwareCredential(value: unknown): KeystoneH
 }
 
 export function parseStoredHardwareCredential(value: unknown): StoredHardwareCredential {
-  if (isRecord(value) && value.vendor === 'ledger') {
-    return parseLedgerHardwareCredential(value)
+  if (isRecord(value) && 'vendor' in value) {
+    const vendor = value.vendor
+    if (vendor === 'ledger') return parseLedgerHardwareCredential(value)
+    if (vendor === 'keystone') return parseStoredKeystoneHardwareCredential(value)
+    const adapter = typeof vendor === 'string' && registeredCredentials(vendor)
+    if (!adapter) throw new Error('Unknown hardware credential')
+    const credential = adapter.parse(value)
+    if (credential.vendor !== vendor) throw new Error('Hardware credential vendor mismatch')
+    return credential
   }
   if (isRecord(value) && value.schemaVersion === undefined && value.deviceModel !== undefined) {
     const allowed = new Set([
@@ -649,4 +685,22 @@ export function legacyZcashHardwareWalletData(
   if (credential.accountExport.protocol !== 'zcash-accounts-v1') return null
   const { ufvk, seedFingerprintHex, accountHdIndex } = credential.accountExport
   return Object.freeze({ ufvk, seedFingerprintHex, accountHdIndex })
+}
+
+/** Resolve the Zcash UFVK a hardware export should use for one network and HD index. */
+export function resolveHardwareZcashCredentialForDerivation(
+  credential: StoredHardwareCredential,
+  query?: { readonly derivationIndex: number; readonly network: 'mainnet' | 'testnet' }
+): HardwareWalletData | null {
+  if (!query) return legacyZcashHardwareWalletData(credential)
+  const schema3 =
+    credential.vendor === 'ledger' && credential.accountExport.protocol === 'ledger-accounts-v1'
+  const hw = legacyZcashHardwareWalletData(
+    credential,
+    schema3
+      ? { network: query.network }
+      : { accountIndex: query.derivationIndex, network: query.network }
+  )
+  if (!hw || hw.accountHdIndex !== query.derivationIndex) return null
+  return hw
 }

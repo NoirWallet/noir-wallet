@@ -1,57 +1,52 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { externalShieldDepositFailureMessage } from '@/core/services/confidential-funding/confidential-external-deposit'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { externalShieldDepositFailureMessage } from '@/services/shield/funding/external-deposit'
 import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
-import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { AmountInput } from '@/popup/components/ui/amount-input'
+import {
+  SendFormActions,
+  TransferMaximumButton
+} from '@/popup/components/transaction/SendInputCards'
+import { TransactionActionRow as Row } from '@/popup/components/transaction/TransactionActionReview'
 import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
+import type { ExternalShieldDeposit } from '@/services/shield/funding/client'
 import {
-  externalShieldDepositClient,
-  type ExternalShieldDeposit
-} from '@/popup/services/confidential-funding-client'
-import type { ShieldFundsFormState } from '@/popup/services/shield-funds-route'
+  isSolanaShieldReviewExpired,
+  prepareSolanaShieldDeposit,
+  sendSolanaShieldDeposit,
+  type PreparedSolanaShieldDeposit as Prepared
+} from '@/services/shield/funding/external-payment'
+import type { ShieldFundsFormState } from '@/services/shield/funds-route'
 import {
   canShieldSolanaFromPublic,
   listSolanaShieldDepositAssets,
-  solanaShieldDepositMaximumRaw,
+  solanaShieldDepositAmount,
   solanaShieldRefundAddress,
   type SolanaShieldDepositAsset
-} from '@/popup/services/solana-shield-deposit'
-import {
-  solanaWalletClient,
-  type SolanaTransferReview
-} from '@/popup/services/solana-wallet-client'
+} from '@/services/shield/solana-shield-deposit'
 import { useWalletStore } from '@/store/wallet-store'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { handoffWalletConfirm } from '@/popup/lib/wallet-signing'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
+import { presentError } from '@/lib/errors'
+import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
+import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 
 const SOL_DECIMALS = 9
 
-type Prepared = Readonly<{ deposit: ExternalShieldDeposit; transfer: SolanaTransferReview }>
-
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3 text-sm">
-      <span className="text-muted">{label}</span>
-      <span className="text-right font-medium break-all">{children}</span>
-    </div>
-  )
-}
-
 function failureMessage(cause: unknown, t: Translator): string {
-  const message = externalShieldDepositFailureMessage(cause)
-  return (
-    getSwapQuoteNotice(message, t) ||
-    message ||
-    (cause instanceof Error ? cause.message : t('transaction.shieldDepositFailed'))
-  )
+  const signing = signingFailureMessage(cause)
+  if (signing) return presentSigningTimeout(signing, t)
+  return externalShieldDepositFailureMessage(cause, t)
 }
 
 /**
@@ -96,21 +91,61 @@ export function SolanaShieldDepositForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const preparedRef = useRef<Prepared | null>(null)
-  preparedRef.current = prepared
+  const operation = useRef<AbortController | null>(null)
+  const amountState = item && solanaShieldDepositAmount(item, amount)
+  const amountRaw = amountState?.amountRaw
 
   useEffect(() => {
     onStateChange?.({ busy, reviewing: Boolean(prepared), fullHeight: false })
   }, [busy, onStateChange, prepared])
 
-  // A review left open holds a prepared transfer; release it when the form goes away.
-  useEffect(
-    () => () => {
-      const pending = preparedRef.current
-      if (pending)
-        void solanaWalletClient.rejectTransfer(pending.transfer.graph.root.id).catch(() => {})
-    },
-    []
-  )
+  useLayoutEffect(() => {
+    setPrepared(null)
+    setSent(null)
+    setError(null)
+    setBusy(false)
+    return () => {
+      operation.current?.abort()
+      operation.current = null
+      void preparedRef.current?.cancel()
+      preparedRef.current = null
+    }
+  }, [
+    network,
+    effective?.walletId,
+    effective?.accountId,
+    activeAccount?.walletId,
+    activeAccount?.accountId,
+    assetId,
+    item?.token.assetId,
+    item?.asset.metadata.decimals,
+    refundAddress,
+    amount
+  ])
+
+  useLayoutEffect(() => {
+    if (amountRaw || !preparedRef.current) return
+    operation.current?.abort()
+    operation.current = null
+    void preparedRef.current.cancel()
+    preparedRef.current = null
+    setPrepared(null)
+    setBusy(false)
+    setError(null)
+  }, [amountRaw, prepared, busy])
+
+  useEffect(() => {
+    if (!prepared || busy) return
+    const timer = setTimeout(
+      () => {
+        if (preparedRef.current === prepared && isSolanaShieldReviewExpired(prepared)) {
+          setError(t('transaction.depositExpired'))
+        }
+      },
+      Math.max(0, prepared.expiresAt - Date.now())
+    )
+    return () => clearTimeout(timer)
+  }, [busy, prepared, t])
 
   const header = (
     <PageHeader
@@ -121,11 +156,11 @@ export function SolanaShieldDepositForm({
       }
       showBack
       backDisabled={busy}
-      onBack={() => void back()}
+      onBack={back}
     />
   )
 
-  if (!item || !effective) {
+  if (!item || !effective || !amountState) {
     return (
       <div className="flex h-full flex-col">
         {header}
@@ -140,107 +175,106 @@ export function SolanaShieldDepositForm({
 
   const { decimals, symbol: rawSymbol } = item.asset.metadata
   const symbol = formatSymbol(rawSymbol)
-  const maximumRaw = solanaShieldDepositMaximumRaw(item)
-  let amountRaw: bigint | null = null
-  try {
-    amountRaw = amount ? BigInt(parseDisplayUnitAmount(amount, decimals)) : null
-  } catch {
-    amountRaw = null
-  }
-  const amountError =
-    amount && amountRaw === null
-      ? t('swap.invalidAmount')
-      : amountRaw !== null && amountRaw > maximumRaw
-        ? item.native
-          ? t('transaction.exceedsAfterReserve')
-          : t('transaction.exceedsBalance')
-        : null
+  const { maximumRaw, error: amountError } = amountState
 
-  async function back() {
-    if (busy) return
+  function back() {
+    if (operation.current) return
     const pending = preparedRef.current
     if (pending) {
+      preparedRef.current = null
       setPrepared(null)
       setError(null)
-      await solanaWalletClient.rejectTransfer(pending.transfer.graph.root.id).catch(() => {})
+      void pending.cancel()
       return
     }
     onBack?.()
   }
 
   async function review() {
-    if (
-      !item ||
-      !effective ||
-      !refundAddress ||
-      amountRaw === null ||
-      amountRaw <= 0n ||
-      amountError
-    )
-      return
+    if (operation.current || !item || !effective || !refundAddress || !amountRaw) return
+    const controller = new AbortController()
+    operation.current = controller
     setBusy(true)
     setError(null)
     try {
-      const deposit = await externalShieldDepositClient.create({
+      const pending = await prepareSolanaShieldDeposit({
         network,
-        keyDomainId: effective.walletId,
-        accountId: effective.accountId,
-        source: {
-          chainId: item.chain.id,
-          chainName: item.chain.displayName,
-          assetId: item.asset.asset.id,
-          protocolAssetId: item.token.assetId,
-          amountRaw: amountRaw.toString()
-        },
+        account: effective,
+        activeAccount,
+        item,
+        amountRaw,
         refundAddress,
-        requestId: crypto.randomUUID()
+        signal: controller.signal
       })
-      if (
-        deposit.keyDomainId !== effective.walletId ||
-        deposit.accountId !== effective.accountId ||
-        deposit.source.assetId !== item.asset.asset.id ||
-        deposit.amountRaw !== amountRaw.toString() ||
-        deposit.refundAddress !== refundAddress ||
-        deposit.phase !== 'awaiting-payment' ||
-        deposit.depositMemo
-      ) {
-        throw new Error('Shield deposit quote does not match this transfer')
+      if (controller.signal.aborted || isSolanaShieldReviewExpired(pending)) {
+        void pending.cancel()
+        if (!controller.signal.aborted) setError(t('transaction.depositExpired'))
+        return
       }
-      const transfer = await solanaWalletClient.prepareTransfer({
-        assetId: item.asset.asset.id,
-        recipient: deposit.depositAddress,
-        amountRaw: deposit.amountRaw
-      })
-      setPrepared({ deposit, transfer })
+      preparedRef.current = pending
+      setPrepared(pending)
     } catch (cause) {
-      setError(failureMessage(cause, t))
+      if (!controller.signal.aborted) setError(failureMessage(cause, t))
     } finally {
-      setBusy(false)
+      if (!controller.signal.aborted) {
+        operation.current = null
+        setBusy(false)
+      }
     }
   }
 
   async function confirm() {
     const pending = preparedRef.current
-    if (!pending) return
-    if (Date.now() >= pending.deposit.expiresAt) {
+    if (operation.current || !pending) return
+    if (isSolanaShieldReviewExpired(pending)) {
       setError(t('transaction.depositExpired'))
       return
     }
+    const controller = new AbortController()
+    operation.current = controller
     setBusy(true)
     setError(null)
     try {
-      await solanaWalletClient.approveTransfer(
-        pending.transfer.graph.root.id,
-        pending.transfer.review.payloadFingerprint.digestHex
-      )
-      preparedRef.current = null
+      const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
+      if (await handoffWalletConfirm(hostedSigning)) return
+      const submitted = await runWalletConfirm(hostedSigning, async () => {
+        controller.signal.throwIfAborted()
+        preparedRef.current = null
+        return sendSolanaShieldDeposit(pending, activeAccount)
+      })
+      if (controller.signal.aborted) return
+      if (!submitted) {
+        preparedRef.current = pending
+        setError(t('transaction.depositExpired'))
+        return
+      }
       setPrepared(null)
       setSent(pending.deposit)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('transaction.notSent'))
+      if (!controller.signal.aborted) {
+        preparedRef.current = pending
+        const signing = signingFailureMessage(cause)
+        setError(
+          signing
+            ? presentSigningTimeout(signing, t)
+            : presentError(cause, t, t('transaction.checkActivity'))
+        )
+      }
     } finally {
-      setBusy(false)
+      if (!controller.signal.aborted) {
+        operation.current = null
+        setBusy(false)
+      }
     }
+  }
+
+  if (needsHardwareWalletTab(usesWalletSigning(activeAccount?.walletSource))) {
+    return (
+      <div className="flex h-full flex-col">
+        {header}
+        <ShieldHardwareTabNotice path={currentWalletRoute()} surface="hardware-shield" />
+      </div>
+    )
   }
 
   if (sent) {
@@ -268,33 +302,38 @@ export function SolanaShieldDepositForm({
     return (
       <div className="flex h-full flex-col">
         {header}
-        <div className="flex flex-1 flex-col gap-3 px-5 py-4">
-          <Row label={t('common.send')}>
-            {formatBaseUnitDecimalAmount(deposit.amountRaw, decimals)} {symbol}
-          </Row>
-          <Row label={t('send.from')}>{formatSortAddress(refundAddress ?? '')}</Row>
-          <Row label={t('transaction.shieldReceives')}>
-            ≈ {formatBaseUnitDecimalAmount(deposit.expectedOutputRaw, decimals)} {symbol}
-          </Row>
-          <Row label={t('dapp.minimum')}>
-            {formatBaseUnitDecimalAmount(deposit.minimumOutputRaw, decimals)} {symbol}
-          </Row>
-          <Row label={t('send.networkFee')}>
-            {feeLamports === null
-              ? t('portfolio.unavailable')
-              : `${formatBaseUnitDecimalAmount(feeLamports, SOL_DECIMALS)} SOL`}
-          </Row>
-          <Row label={t('activity.depositAddress')}>
-            {formatSortAddress(deposit.depositAddress)}
-          </Row>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
+          <dl className="min-h-0 overflow-y-auto">
+            <Row label={t('common.send')}>
+              {formatBaseUnitDecimalAmount(deposit.amountRaw, decimals)} {symbol}
+            </Row>
+            <Row label={t('send.from')}>{formatSortAddress(deposit.refundAddress)}</Row>
+            <Row label={t('transaction.shieldReceives')}>
+              ≈ {formatBaseUnitDecimalAmount(deposit.expectedOutputRaw, decimals)} {symbol}
+            </Row>
+            <Row label={t('dapp.minimum')}>
+              {formatBaseUnitDecimalAmount(deposit.minimumOutputRaw, decimals)} {symbol}
+            </Row>
+            <Row label={t('send.networkFee')}>
+              {feeLamports === null
+                ? t('portfolio.unavailable')
+                : `${formatBaseUnitDecimalAmount(feeLamports, SOL_DECIMALS)} SOL`}
+            </Row>
+            <Row label={t('activity.depositAddress')}>
+              {formatSortAddress(deposit.depositAddress)}
+            </Row>
+          </dl>
           <p className="text-xs text-muted">
-            {t('transaction.depositRefund', { address: formatSortAddress(refundAddress ?? '') })}
+            {t('transaction.depositRefund', { address: formatSortAddress(deposit.refundAddress) })}
           </p>
           {error && <InlineError message={error} />}
           <div className="mt-auto">
-            <Button className="w-full" isLoading={busy} onClick={() => void confirm()}>
-              {t('common.confirm')}
-            </Button>
+            <SendFormActions
+              loading={busy}
+              disabled={busy || isSolanaShieldReviewExpired(prepared)}
+              continueLabel={t('common.confirm')}
+              onContinue={() => void confirm()}
+            />
           </div>
         </div>
       </div>
@@ -325,32 +364,24 @@ export function SolanaShieldDepositForm({
               symbol
             })}
           </span>
-          <Button
-            size="xs"
-            variant="outline"
+          <TransferMaximumButton
             disabled={busy || maximumRaw <= 0n}
             onClick={() => setAmount(formatBaseUnitDecimalAmount(maximumRaw, decimals))}
-          >
-            {t('send.max')}
-          </Button>
+          />
         </div>
         <p className="text-xs text-muted">
           {t('transaction.publicToShield', { network: item.chain.displayName })}
         </p>
         {!refundAddress && <InlineError message={t('transaction.noSolanaRefund')} />}
-        {amountError && <InlineError message={amountError} />}
+        {amountError && <InlineError message={t(amountError)} />}
         {error && <InlineError message={error} />}
         <div className="mt-auto">
-          <Button
-            className="w-full"
-            isLoading={busy}
-            disabled={
-              !refundAddress || amountRaw === null || amountRaw <= 0n || Boolean(amountError)
-            }
-            onClick={() => void review()}
-          >
-            {t('transaction.review')}
-          </Button>
+          <SendFormActions
+            loading={busy}
+            disabled={busy || !refundAddress || !amountRaw}
+            continueLabel={t('transaction.review')}
+            onContinue={() => void review()}
+          />
         </div>
       </div>
     </div>

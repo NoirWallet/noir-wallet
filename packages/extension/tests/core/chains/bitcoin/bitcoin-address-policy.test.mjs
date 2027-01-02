@@ -1,11 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import {
-  BITCOIN_ADDRESS_POLICY,
-  resolveBitcoinImportDiscoverySupport
-} from '../../../../src/core/chains/bitcoin/index.ts'
-import { RAW_BITCOIN_ADDRESS_TYPES } from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { BITCOIN_ADDRESS_POLICY } from '../../../../src/core/chains/bitcoin/index.ts'
+import { RAW_BITCOIN_ADDRESS_TYPES } from '../../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 
 test.describe('Bitcoin address policy', () => {
   test('creates new Accounts with BIP-84 and never defaults to Taproot', () => {
@@ -47,25 +44,11 @@ test.describe('Bitcoin address policy', () => {
   })
 
   test('exposes every discovery target implemented by the pinned WASM', () => {
-    const support = resolveBitcoinImportDiscoverySupport(
-      RAW_BITCOIN_ADDRESS_TYPES.map(addressType =>
-        addressType === 'p2sh_p2wpkh' ? 'p2sh-p2wpkh' : addressType
-      )
+    const engineTypes = RAW_BITCOIN_ADDRESS_TYPES.map(addressType =>
+      addressType === 'p2sh_p2wpkh' ? 'p2sh-p2wpkh' : addressType
     )
-
-    expect(support.available.map(target => target.derivationScheme)).toEqual([
-      'bip84',
-      'bip44',
-      'bip49',
-      'bip86'
-    ])
-    expect(support.waiting).toEqual([])
-    expect(Object.isFrozen(support.available)).toBe(true)
-    expect(Object.isFrozen(support.waiting)).toBe(true)
-  })
-
-  test('rejects duplicate or unknown engine capability declarations', () => {
-    expect(() => resolveBitcoinImportDiscoverySupport(['p2wpkh', 'p2wpkh'])).toThrow(/Duplicate/)
-    expect(() => resolveBitcoinImportDiscoverySupport(['legacy'])).toThrow(/Unsupported/)
+    expect(engineTypes.sort()).toEqual(
+      BITCOIN_ADDRESS_POLICY.importDiscovery.map(target => target.addressType).sort()
+    )
   })
 })

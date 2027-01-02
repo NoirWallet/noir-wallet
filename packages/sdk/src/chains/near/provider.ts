@@ -3,7 +3,7 @@ import { detectInjectedProvider } from '../detect-provider'
 
 type NoirWalletWindow = Window & { noirwallet?: { near?: unknown } }
 
-function isNearProvider(value: unknown): value is NearProvider {
+export function isNearProvider(value: unknown): value is NearProvider {
   if (!value || typeof value !== 'object') return false
   const provider = value as Partial<NearProvider>
   return (
@@ -11,8 +11,10 @@ function isNearProvider(value: unknown): value is NearProvider {
     typeof provider.signOut === 'function' &&
     typeof provider.isSignedIn === 'function' &&
     typeof provider.getAccountId === 'function' &&
+    (provider.getNetwork === undefined || typeof provider.getNetwork === 'function') &&
     typeof provider.signTransaction === 'function' &&
     typeof provider.requestSignTransactions === 'function' &&
+    typeof provider.signAndSendTransaction === 'function' &&
     typeof provider.signMessage === 'function' &&
     typeof provider.on === 'function' &&
     typeof provider.removeListener === 'function'

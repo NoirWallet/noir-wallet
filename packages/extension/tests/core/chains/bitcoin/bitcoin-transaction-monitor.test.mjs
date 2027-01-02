@@ -2,11 +2,9 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { parseTransactionId } from '../../../../src/core/transactions/domain/index.ts'
-import {
-  BitcoinRpcError,
-  BitcoinTransactionMonitor
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BitcoinTransactionMonitor } from '../../../../src/services/chains/bitcoin/bitcoin-transaction-monitor.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const transactionHash = 'a'.repeat(64)

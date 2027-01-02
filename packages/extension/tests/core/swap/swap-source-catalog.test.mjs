@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
-import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
-import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { RheaSwapCatalog } from '../../../src/services/swap/rhea/rhea-swap-catalog.ts'
+import { parseRheaSwapToken, toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
+import { normalizeFromTokenList } from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog
-} from '../../../src/popup/services/swap-catalog-loading.ts'
-import { filterSwapDestinationTokens } from '../../../src/popup/services/swap-page-model.ts'
-import { getSwapDestinationTokens } from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
+import { isConfidentialSwapDestinationSupported } from '../../../src/services/swap/swap-page-model.ts'
+import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 
 function token(blockchain, chainId, symbol) {
   return {
@@ -66,6 +63,31 @@ it('keeps same-chain destinations after selecting Ethereum USDC from a progressi
   assert.deepEqual(destinations, [ETH, USDT, ZEC])
   assert.deepEqual(sources, [ZEC, ETH, USDC, USDT])
   assert.deepEqual(current, [ZEC])
+})
+
+it('keeps native NEAR and wNEAR destinations that share the wrap.near asset id', () => {
+  const nativeNear = {
+    ...token('near', 900001, 'NEAR'),
+    assetId: 'nep141:wrap.near',
+    rheaAddress: 'wrap.near',
+    contractAddress: null,
+    isNative: true
+  }
+  const wrappedNear = {
+    ...nativeNear,
+    symbol: 'wNEAR',
+    contractAddress: 'wrap.near',
+    isNative: false
+  }
+
+  assert.deepEqual(getSwapDestinationTokens(nativeNear, [nativeNear, wrappedNear], []), [
+    nativeNear,
+    wrappedNear
+  ])
+  assert.deepEqual(getSwapDestinationTokens(wrappedNear, [wrappedNear, nativeNear], []), [
+    wrappedNear,
+    nativeNear
+  ])
 })
 
 it('retains a same-chain destination found only in the destination catalog', () => {
@@ -128,11 +150,10 @@ it('recognizes Arbitrum native ETH by its chain-specific protocol ID when the AP
 })
 
 it('retains Arbitrum ETH as a Private destination after merging native provider aliases', async () => {
-  const service = new RheaSwapService(
-    { getFromTokens: async () => arbitrumNativeCatalog() },
-    new MemoryRheaSwapQuoteSessionStore()
-  )
-  const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [42161] })
+  const catalog = await new RheaSwapCatalog({ getFromTokens: arbitrumNativeCatalog }).listTokens({
+    direction: 'from',
+    tokenListChainIds: [42161]
+  })
   const arbUsdc = {
     ...token('arb', 42161, 'USDC'),
     assetId: 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near',
@@ -140,10 +161,10 @@ it('retains Arbitrum ETH as a Private destination after merging native provider 
     sources: ['nearIntents']
   }
   const sources = mergeSelectedSwapSourceCatalog([ZEC], [...catalog.tokens, arbUsdc], arbUsdc)
-  const destinations = filterSwapDestinationTokens(
-    getSwapDestinationTokens(arbUsdc, sources, []),
-    'basic'
-  ).filter(candidate => candidate.assetId !== arbUsdc.assetId)
+  const destinations = getSwapDestinationTokens(arbUsdc, sources, []).filter(
+    candidate =>
+      candidate.assetId !== arbUsdc.assetId && isConfidentialSwapDestinationSupported(candidate)
+  )
 
   assert.equal(catalog.tokens.length, 1)
   assert.deepEqual(catalog.failedChainIds, [])
@@ -168,6 +189,11 @@ it('selects the current BNB USDC protocol route when legacy and current rows sha
   }
   const current = { ...legacy, assetId: currentId, symbol: 'USDC' }
 
+  const load = rows =>
+    new RheaSwapCatalog({ getFromTokens: async () => rows }).listTokens({
+      direction: 'from',
+      tokenListChainIds: [56]
+    })
   for (const entries of [
     [legacy, current],
     [current, legacy]
@@ -177,11 +203,7 @@ it('selects the current BNB USDC protocol route when legacy and current rows sha
       56
     )
     assert.equal(normalized.length, 2)
-    const service = new RheaSwapService(
-      { getFromTokens: async () => normalized },
-      new MemoryRheaSwapQuoteSessionStore()
-    )
-    const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [56] })
+    const catalog = await load(normalized)
     assert.deepEqual(catalog.failedChainIds, [])
     assert.equal(catalog.tokens.length, 1)
     assert.equal(catalog.tokens[0].assetId, currentId)
@@ -189,20 +211,9 @@ it('selects the current BNB USDC protocol route when legacy and current rows sha
   }
 
   const normalized = normalizeFromTokenList({ legacy, current }, 56)
-  const service = new RheaSwapService(
-    { getFromTokens: async () => [normalized[0], { ...normalized[1], sources: [] }] },
-    new MemoryRheaSwapQuoteSessionStore()
-  )
-  const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [56] })
+  const catalog = await load([normalized[0], { ...normalized[1], sources: [] }])
   assert.deepEqual(catalog.tokens[0].sources, [])
-  const legacyOnlyService = new RheaSwapService(
-    { getFromTokens: async () => normalizeFromTokenList({ legacy }, 56) },
-    new MemoryRheaSwapQuoteSessionStore()
-  )
-  assert.deepEqual(
-    (await legacyOnlyService.listTokens({ direction: 'from', tokenListChainIds: [56] })).tokens,
-    []
-  )
+  assert.deepEqual((await load(normalizeFromTokenList({ legacy }, 56))).tokens, [])
 })
 
 it('does not treat a protocol native asset ID from another EVM chain as Arbitrum ETH', () => {
@@ -250,16 +261,16 @@ it('shares a repaired destination snapshot and retains it after a failed explici
       )
     }
   })
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const catalog = new RheaSwapCatalog(client)
   const request = { direction: 'cross-chain-to', tokenListChainIds: [1] }
 
-  const partial = await service.listTokens(request)
+  const partial = await catalog.listTokens(request)
   assert.equal(partial.tokens.length, 1)
   assert.deepEqual(partial.failedChainIds, [1])
 
   const [repaired, shared] = await Promise.all([
-    service.listTokens(request),
-    service.listTokens(request)
+    catalog.listTokens(request),
+    catalog.listTokens(request)
   ])
   assert.equal(repaired.tokens.length, 2)
   assert.deepEqual(shared, repaired)
@@ -268,10 +279,70 @@ it('shares a repaired destination snapshot and retains it after a failed explici
     repaired.tokens.map(token => token.price),
     [0, 0]
   )
-  assert.deepEqual(await service.listTokens(request), repaired)
+  assert.deepEqual(await catalog.listTokens(request), repaired)
   assert.equal(calls, 2)
-  assert.deepEqual((await service.listTokens({ ...request, refresh: true })).failedChainIds, [1])
+  assert.deepEqual((await catalog.listTokens({ ...request, refresh: true })).failedChainIds, [1])
   assert.equal(calls, 3)
-  assert.deepEqual(await service.listTokens(request), repaired)
+  assert.deepEqual(await catalog.listTokens(request), repaired)
   assert.equal(calls, 3)
+})
+
+it('gives empty NEAR catalog rows a protocol id and keeps the two rNEAR contracts distinct', () => {
+  const rows = normalizeFromTokenList(
+    {
+      official: {
+        address: 'lst.rhealab.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'lst.rhealab.near',
+        decimals: 24,
+        symbol: 'rNEAR',
+        platform: 'rhea'
+      },
+      other: {
+        address: 'lst100.ref-dev-team.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'lst100.ref-dev-team.near',
+        decimals: 24,
+        symbol: 'rNEAR',
+        platform: 'rhea'
+      },
+      bridge: {
+        address: 'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near',
+        decimals: 8,
+        symbol: 'DARK',
+        platform: 'rhea'
+      },
+      zec: {
+        address: 'zec.omft.near',
+        assetId: '1cs_v1:near:nep141:zec.omft.near',
+        blockchain: 'near',
+        contractAddress: 'zec.omft.near',
+        decimals: 8,
+        symbol: 'ZEC',
+        platform: 'nearIntents'
+      }
+    },
+    900001
+  )
+  const tokens = Object.fromEntries(rows.map(row => [row.contractAddress, toRheaSwapToken(row)]))
+
+  assert.equal(tokens['lst.rhealab.near'].assetId, 'nep141:lst.rhealab.near')
+  assert.equal(tokens['lst100.ref-dev-team.near'].assetId, 'nep141:lst100.ref-dev-team.near')
+  assert.equal(
+    tokens['sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near'].assetId,
+    'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near'
+  )
+  assert.equal(tokens['zec.omft.near'].assetId, '1cs_v1:near:nep141:zec.omft.near')
+  assert.equal(
+    parseRheaSwapToken({
+      ...tokens['lst.rhealab.near'],
+      assetId: 'lst.rhealab.near'
+    }).assetId,
+    'nep141:lst.rhealab.near'
+  )
 })

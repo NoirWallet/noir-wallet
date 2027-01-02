@@ -1,16 +1,16 @@
 # Confidential DeFi Development and Troubleshooting
 
-This guide covers local setup, data sources, recovery, and diagnosis for Global PEA, NEAR Confidential Shield, and dApp Confidential transfers. Shield supports mnemonic, imported EVM private-key, and supported Ledger and Keystone EVM accounts on Mainnet. Global PEA requires a mnemonic or imported EVM private-key account. Account capabilities are defined in `packages/extension/src/core/chains/evm/execution-capability.ts`.
+This guide covers local setup, data sources, recovery, and diagnosis for Global PEA, NEAR Confidential Shield, Confidential Send/Swap, and dApp Confidential transfers. Mnemonic and imported EVM keys share the EVM Shield account. An imported NEAR key at account index 0 signs in with that NEAR address using NEP-413, stored separately from the EVM erc191 session. A new Ledger that includes EVM uses the EVM personal-sign account. A Ledger without EVM uses the NEAR address. An already imported Ledger keeps the principal it already had. Keystone accounts still sign the EVM personal message. Hardware accounts still have no Global PEA. Account capabilities are defined in `packages/extension/src/core/chains/evm/execution-capability.ts`; funding boundaries are enforced in `packages/extension/src/services/confidential/`.
 
 ## 1. Account and Balance Model
 
-| Concept                                 | Meaning                                                                                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Main                                    | Public EVM account. It signs Confidential login and Intents requests. Deposits can be funded by Main or Global PEA.                              |
-| Confidential                            | NEAR Intents abstract balance associated with the Main signer. It is not an on-chain address and cannot directly sign an EVM transaction.        |
-| Global PEA                              | EVM execution address controlled by an independent WASM child key. It holds on-chain assets and Gas and executes dApp and protocol transactions. |
-| Displayed Private and Shield balances   | Private shows Global PEA on-chain assets; Shield shows the Confidential abstract balance separately.                                             |
-| Directly spendable Confidential balance | Only the Global PEA's `privateOnchainRaw`.                                                                                                       |
+| Concept                                 | Meaning                                                                                                                                                                                                                                                     |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main                                    | Public EVM account. An EVM Shield principal signs Confidential login and Intents requests with Main. A NEAR principal uses the current NEAR account. Deposits can be funded by Main, the NEAR account, or Global PEA, and they credit the Shield principal. |
+| Confidential                            | NEAR Intents abstract balance associated with the Shield principal. It is not an on-chain address and cannot directly sign an EVM transaction.                                                                                                              |
+| Global PEA                              | EVM execution address controlled by an independent WASM child key. It holds on-chain assets and Gas and executes dApp and protocol transactions.                                                                                                            |
+| Displayed Private and Shield balances   | Private shows Global PEA on-chain assets; Shield shows the Confidential abstract balance separately.                                                                                                                                                        |
+| Directly spendable Confidential balance | Only the Global PEA's `privateOnchainRaw`.                                                                                                                                                                                                                  |
 
 The UI separates Public / Private usage modes from Public / Shield / Private asset categories. Internal names such as `private`, `PrivateExecution`, and `privateOnchainRaw` do not make abstract balances spendable from the PEA.
 
@@ -35,7 +35,7 @@ Global PEA
   -> Main address or an external destination
 ```
 
-The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/popup/services/evm-send-validation.ts`, `src/core/services/rhea-swap/rhea-private-transfer.ts`, and `src/background/rhea-swap.ts`.
+The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/services/send/evm-send-validation.ts`, `src/services/swap/rhea/rhea-private-transfer.ts`, and `src/background/swap/rhea/rhea-swap.ts`.
 
 ### Wallet EVM Same-chain Send
 
@@ -43,13 +43,15 @@ Send always retains the selected source address. Public sends use direct on-chai
 
 Send prefetches selectable EVM catalogs with at most two requests in flight, sharing the existing ten-minute cache and request deduplication. In SDK 2.0.6, same-chain source and destination assets use the `from` catalog. The source-catalog adapter detects rows the SDK would silently discard and avoids retaining empty or capability-incomplete results, so Retry can reach the service. Match the network and native identity or contract, then require `nearintents` or `preswap-nearintents` in the matching asset's sources. A failed, partial, empty, or capability-incomplete result leaves support unknown: Continue waits and offers Retry. A failed supported-asset quote or Max estimate never falls back to a direct transfer.
 
-The direct-send review identifies the send method and requires **Send anyway** for a PEA source or a Public source whose recipient is Confidential or unknown. Only the local account directory on the selected network establishes a Public or PEA role; external addresses and address-book labels do not. Source, recipient, asset, amount, and method changes invalidate the review. Entry points are `src/popup/hooks/useEvmSendTransfer.tsx`, `src/popup/services/evm-send-{catalog,routing}.ts`, `src/core/services/rhea-swap/rhea-confidential-support.ts`, and `src/core/accounts/evm-address-role.ts`.
+The direct-send review identifies the send method and requires **Send anyway** for a PEA source or a Public source whose recipient is Confidential or unknown. Only the local account directory on the selected network establishes a Public or PEA role; external addresses and address-book labels do not. Source, recipient, asset, amount, and method changes invalidate the review. Entry points are `src/popup/hooks/useEvmSendTransfer.tsx`, `src/services/send/evm-send-{catalog,routing}.ts`, `src/services/swap/rhea/rhea-confidential-support.ts`, and `src/core/accounts/evm-address-role.ts`.
 
 These rules apply only to wallet same-chain Send. Swap, cross-chain Send, account-to-account Transfer, and dApp routing retain their existing behavior.
 
 ### dApp Confidential Asset Transfer
 
-In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/evm-dapp-private-transfer.ts`, `evm-transfer-router.ts`, and `evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/Approval.tsx`.
+In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction.
+
+Services owns RHEA token selection in `src/services/swap/rhea/rhea-private-transfer.ts` and the shared on-chain transfer workflow in `src/services/chains/evm/evm-transfer-orchestrator.ts`. Background handles dApp dispatch in `src/background/dapp/evm/evm-dapp-handler.ts` and trusted execution in `src/background/dapp/evm/evm-dapp-private-transfer.ts` and `src/background/chains/evm/evm-transfer-router.ts`. Popup renders approval in `src/popup/pages/dapp/approval/`.
 
 ## 3. Services and Authoritative State
 
@@ -91,7 +93,7 @@ Confidential Funding creates a coordinator only on Mainnet; Testnet returns unav
 
 ## 5. State, Storage, and Recovery
 
-Legacy batch plans in `src/core/services/confidential-funding/confidential-funding-model.ts` follow these stages. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
+Legacy batch plans in `src/services/shield/funding/model.ts` follow the phases defined in `src/core/transactions/confidential-funding-progress.ts`. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
 
 ```text
 prepared -> authorized -> deposit-signed -> deposit-confirming

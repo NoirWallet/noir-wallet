@@ -1,7 +1,8 @@
+import { getChainAdapter } from '@/services/chains'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { getNu8SendQuoteFailure } from '@/popup/services/zcash-send-validation'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { getNu8SendQuoteFailure } from '@/services/send/zcash-send-validation'
 import { marginalFeeForTier, type DepositEstimate } from '@/core/zcash/fee-policy'
 import { ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
 import type { FeeQuote, FeeTier } from '@/config/fee'
@@ -16,6 +17,8 @@ import {
   type ZcashSendEstimateOutcome,
   type ZcashSendSyncRecoveryOptions
 } from './useZcashSendSyncRecovery'
+
+const zcashAdapter = getChainAdapter('zcash')
 
 interface TierEstimate {
   insufficientBalance: boolean
@@ -50,6 +53,7 @@ interface UseFeeEstimateArgs {
   debounceMs?: number
   estimate?: (tier: FeeTier) => Promise<DepositEstimate>
   scopeKey?: string
+  refreshOnExpiry?: boolean
   syncRecovery?: ZcashSendSyncRecoveryOptions
 }
 
@@ -80,7 +84,8 @@ function useEstimateForTier(
     enabled = true,
     debounceMs = 500,
     estimate,
-    scopeKey
+    scopeKey,
+    refreshOnExpiry = true
   }: UseFeeEstimateArgs,
   draftKey: string,
   selected: boolean,
@@ -127,7 +132,7 @@ function useEstimateForTier(
           result =
             type === 'shield'
               ? await zcashWalletRuntimeClient.estimateShieldFee(marginalFeeZats, quote.id)
-              : await zcashWalletRuntimeClient.estimateTransferFee({
+              : await zcashAdapter.transaction.estimateFee({
                   to: to!,
                   amount: amount!,
                   memo,
@@ -164,7 +169,7 @@ function useEstimateForTier(
         if (current !== sequence.current) return 'discarded'
         const failure = sourceAddress
           ? getNu8SendQuoteFailure(error, false, t)
-          : classifyError(error)
+          : classifyError(error, undefined, t, t('send.feeUnavailable'))
         const syncRequired = isZcashSendSyncRequired(error)
         const insufficientBalance =
           'amountError' in failure ? failure.amountError : !!failure.balanceAsset
@@ -224,10 +229,10 @@ function useEstimateForTier(
   }, [markSyncRequired, selected, syncRequiredAtHeight])
   const quote = currentState?.feeQuote
   useEffect(() => {
-    if (!quote) return
+    if (!quote || refreshOnExpiry === false) return
     const timer = setTimeout(retry, Math.max(0, quote.expiresAt - Date.now()))
     return () => clearTimeout(timer)
-  }, [quote, retry])
+  }, [quote, refreshOnExpiry, retry])
 
   const {
     key: _key,
@@ -239,6 +244,42 @@ function useEstimateForTier(
 }
 
 /** Each tier keeps the fee produced by its own WASM proposal. */
+export function useSwapDepositFee(
+  enabled: boolean,
+  source: { readonly address: string } | null | undefined,
+  fundingSource: FundingSource,
+  feeTier: FeeTier,
+  { amountIn, depositAddress }: { amountIn: string; depositAddress: string },
+  options?: Pick<UseFeeEstimateArgs, 'scopeKey' | 'refreshOnExpiry'>
+) {
+  const sourceAddress = source?.address
+  const estimateDeposit = useCallback(
+    (tier: FeeTier, to = depositAddress) => {
+      if (sourceAddress === undefined) throw new Error('Select a Zcash funding source.')
+      return zcashWalletRuntimeClient.estimateDeposit({
+        sourceAddress,
+        fundingSource,
+        amount: amountIn,
+        to,
+        feeTier: tier
+      })
+    },
+    [sourceAddress, fundingSource, amountIn, depositAddress]
+  )
+  const feeEstimate = useFeeEstimate({
+    type: 'send',
+    to: depositAddress,
+    amount: amountIn,
+    fundingSource,
+    feeTier,
+    enabled: enabled && Boolean(sourceAddress && depositAddress),
+    estimate: estimateDeposit,
+    scopeKey: options?.scopeKey,
+    refreshOnExpiry: options?.refreshOnExpiry
+  })
+  return { estimateDeposit, feeEstimate }
+}
+
 export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)

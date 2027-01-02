@@ -116,6 +116,10 @@ async function terminateServiceWorker(context: BrowserContext, page: Page): Prom
 async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Import wallet' }).click()
   await popup.getByRole('radio', { name: '12 words' }).click()
+  await popup.getByRole('checkbox', { name: 'Zcash' }).check()
+  for (const network of await popup.getByRole('checkbox').all()) {
+    if ((await network.getAttribute('aria-label')) !== 'Zcash') await network.uncheck()
+  }
   await popup.getByRole('button', { name: 'Continue' }).click()
   await popup.locator('input[type="text"]').first().fill(TEST_MNEMONIC_12)
   const mnemonicContinue = popup.getByRole('button', { name: 'Continue' })
@@ -223,6 +227,24 @@ test('binds offline Bonsai signatures to the approved Zcash identity without cha
   expect(transparent.address === identity.address).toBe(true)
   expect(transparent.pubkey === identity.pubkey).toBe(true)
   expect(/^[0-9a-f]{130}$/i.test(transparent.signature)).toBe(true)
+})
+
+test('blocks shielding without confirmed transparent funds', async ({
+  context,
+  extensionId,
+  popup
+}) => {
+  await importTestWallet(popup)
+  const { request, approve, connect } = await openZcashDapp(popup, extensionId)
+  await connect()
+  await context.setOffline(true)
+  const approval = approve()
+  const shielding = request('zcash_shieldFunds')
+  const review = await approval
+  await expect(review.getByText(/At least 0\.001 ZEC of confirmed transparent funds/)).toBeVisible()
+  await expect(review.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
+  await review.getByRole('button', { name: 'Reject', exact: true }).click()
+  expect((await shielding).error).toMatch(/rejected/i)
 })
 
 test('exports the account viewing key only after password verification or a fresh site approval', async ({

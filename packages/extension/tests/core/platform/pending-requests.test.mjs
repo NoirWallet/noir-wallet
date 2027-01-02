@@ -1,16 +1,27 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { PendingRequestsManager } from '../../../src/background/pending-requests.ts'
+import { PendingRequestsManager } from '../../../src/background/surface/pending-requests.ts'
+
+function createRequest(
+  manager,
+  origin,
+  action,
+  walletId = 'wallet-1',
+  accountId = 'account-1',
+  data = {}
+) {
+  return manager.create(origin, action, data, walletId, accountId, 'mainnet', 1)
+}
 
 test.describe('Pending request context cancellation', () => {
   test('cancels requests outside the active Wallet and Account context', () => {
     const manager = new PendingRequestsManager()
-    const retained = manager.create('https://one.example', 'send', {}, 'wallet-1', 'account-1')
-    const staleWallet = manager.create('https://two.example', 'send', {}, 'wallet-2', 'account-1')
-    const staleAccount = manager.create(
+    const retained = createRequest(manager, 'https://one.example', 'send')
+    const staleWallet = createRequest(manager, 'https://two.example', 'send', 'wallet-2')
+    const staleAccount = createRequest(
+      manager,
       'https://three.example',
       'sign',
-      {},
       'wallet-1',
       'account-2'
     )
@@ -31,8 +42,8 @@ test.describe('Pending request context cancellation', () => {
 
   test('global cancellation settles each request once and clears its timer', () => {
     const manager = new PendingRequestsManager()
-    const first = manager.create('https://one.example', 'send', {}, 'wallet-1', 'account-1')
-    const second = manager.create('https://two.example', 'sign', {}, 'wallet-1', 'account-1')
+    const first = createRequest(manager, 'https://one.example', 'send')
+    const second = createRequest(manager, 'https://two.example', 'sign')
     const cancelled = []
     manager.onCancel(first, () => cancelled.push(first))
     manager.onCancel(second, () => cancelled.push(second))
@@ -45,12 +56,13 @@ test.describe('Pending request context cancellation', () => {
 
   test('updates review data only while the approval is pending', () => {
     const manager = new PendingRequestsManager()
-    const requestId = manager.create(
+    const requestId = createRequest(
+      manager,
       'https://one.example',
       'evmTransaction',
-      { feeTier: 'standard' },
       'wallet-1',
-      'account-1'
+      'account-1',
+      { feeTier: 'standard' }
     )
 
     expect(manager.updateData(requestId, { feeTier: 'fast' })).toBe(true)
@@ -61,27 +73,15 @@ test.describe('Pending request context cancellation', () => {
 
   test('cancels only requests bound to a removed Account or Wallet', () => {
     const manager = new PendingRequestsManager()
-    const removedAccount = manager.create(
-      'https://one.example',
-      'send',
-      {},
-      'wallet-1',
-      'account-1'
-    )
-    const retainedAccount = manager.create(
+    const removedAccount = createRequest(manager, 'https://one.example', 'send')
+    const retainedAccount = createRequest(
+      manager,
       'https://two.example',
       'send',
-      {},
       'wallet-1',
       'account-2'
     )
-    const retainedWallet = manager.create(
-      'https://three.example',
-      'sign',
-      {},
-      'wallet-2',
-      'account-1'
-    )
+    const retainedWallet = createRequest(manager, 'https://three.example', 'sign', 'wallet-2')
 
     expect(manager.cancelContext('wallet-1', 'account-1')).toBe(1)
     expect(manager.get(removedAccount)).toBeNull()
@@ -95,9 +95,9 @@ test.describe('Pending request context cancellation', () => {
 
   test('cancels only matching approval actions for one origin', () => {
     const manager = new PendingRequestsManager()
-    const zcash = manager.create('https://one.example', 'signMessage', {}, 'wallet-1', 'account-1')
-    const evm = manager.create('https://one.example', 'evmMessage', {}, 'wallet-1', 'account-1')
-    const other = manager.create('https://two.example', 'signMessage', {}, 'wallet-1', 'account-1')
+    const zcash = createRequest(manager, 'https://one.example', 'signMessage')
+    const evm = createRequest(manager, 'https://one.example', 'evmMessage')
+    const other = createRequest(manager, 'https://two.example', 'signMessage')
 
     expect(manager.cancelOrigin('https://one.example', action => action === 'signMessage')).toBe(1)
     expect(manager.get(zcash)).toBeNull()
@@ -110,25 +110,13 @@ test.describe('Pending request context cancellation', () => {
 
   test('counts and cancels matching actions only within one Account context', () => {
     const manager = new PendingRequestsManager()
-    const evmTransaction = manager.create(
-      'https://one.example',
-      'evmTransaction',
-      {},
-      'wallet-1',
-      'account-1'
-    )
-    const evmMessage = manager.create(
-      'https://two.example',
-      'evmMessage',
-      {},
-      'wallet-1',
-      'account-1'
-    )
-    const zcash = manager.create('https://one.example', 'signMessage', {}, 'wallet-1', 'account-1')
-    const otherAccount = manager.create(
+    const evmTransaction = createRequest(manager, 'https://one.example', 'evmTransaction')
+    const evmMessage = createRequest(manager, 'https://two.example', 'evmMessage')
+    const zcash = createRequest(manager, 'https://one.example', 'signMessage')
+    const otherAccount = createRequest(
+      manager,
       'https://three.example',
       'evmTransaction',
-      {},
       'wallet-1',
       'account-2'
     )

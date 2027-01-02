@@ -1,29 +1,21 @@
-import { type SwapToken } from '@/core/services/intents-api'
+import { type SwapToken } from '@/core/chains/swap-token-catalog'
 import { cn } from '@/lib/utils'
 import { formatSymbol } from '@/lib/format'
-import {
-  findBundledWalletMarketAssetId,
-  isBundledWalletAsset
-} from '@/core/prices/bundled-market-assets'
-import { MARKET_ASSETS } from '@/config/asset-market-assets'
-import {
-  getTokenIconCandidates,
-  isBundledEthIconIdentity
-} from '@/popup/services/token-icon-candidates'
+import { getTokenIconCandidates } from '@/services/tokens/token-icon-candidates'
 import {
   clearTokenIconUrlFailure,
   hasTokenIconUrlFailed,
   recordTokenIconUrlFailure
-} from '@/popup/services/token-icon-failure-cache'
+} from '@/services/tokens/token-icon-failure-cache'
 import { ChainIcon } from '../common/ChainIcon'
 import { Icon } from '@iconify/react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
   lookupTokenContractIcon,
   resolveAssetIdContractIconIdentity,
   resolveTokenContractIconIdentity
-} from '@/popup/services/token-contract-icon'
+} from '@/services/tokens/token-contract-icon'
 
 interface TokenIconProps {
   token?: SwapToken
@@ -32,11 +24,20 @@ interface TokenIconProps {
   icon?: string
   blockchain?: string
   nativeChain?: string
+  contractAddress?: string | null
+  isNative?: boolean
+  nativeReceipt?: boolean
   size?: number | 'sm' | 'md' | 'lg' | 'xl'
   className?: string
   showChainBadge?: boolean
   showBadge?: boolean
   badgeType?: 'send' | 'receive'
+}
+
+function readTokenIsNative(token: SwapToken | undefined, explicit: boolean | undefined) {
+  if (explicit !== undefined) return explicit
+  if (!token || !('isNative' in token)) return undefined
+  return typeof token.isNative === 'boolean' ? token.isNative : undefined
 }
 
 const sizeMap = {
@@ -46,12 +47,6 @@ const sizeMap = {
   xl: 64
 }
 
-const bundledTokenIcons: Readonly<Record<string, string>> = Object.freeze({
-  ETH: 'https://coin-images.coingecko.com/coins/images/279/large/ethereum.png',
-  USDC: 'https://coin-images.coingecko.com/coins/images/6319/large/usdc.png',
-  ZEC: 'https://coin-images.coingecko.com/coins/images/486/large/circle-zcash-color.png'
-})
-
 export function TokenIcon({
   token,
   assetId: assetIdProp,
@@ -59,6 +54,9 @@ export function TokenIcon({
   icon: iconProp,
   blockchain: blockchainProp,
   nativeChain,
+  contractAddress,
+  isNative,
+  nativeReceipt,
   size = 32,
   className,
   showChainBadge = true,
@@ -74,32 +72,31 @@ export function TokenIcon({
     swapTokenCatalogClient.getIcon(assetId, contractIdentity)
   )
   const blockchain = blockchainProp || token?.blockchain
-  const bundledIconForSymbol = bundledTokenIcons[symbol.toUpperCase()]
-  const marketAsset = assetId ? findBundledWalletMarketAssetId(assetId) : null
-  const mappedIcon = isBundledEthIconIdentity(assetId, token, symbol)
-    ? bundledTokenIcons.ETH
-    : marketAsset === MARKET_ASSETS.usdc
-      ? bundledTokenIcons.USDC
-      : marketAsset === MARKET_ASSETS.zec
-        ? bundledTokenIcons.ZEC
-        : undefined
-  const nativeToken =
-    (token !== undefined && token.contractAddress == null) || nativeChain !== undefined
-  const bundledIcon =
-    mappedIcon ??
-    ((assetId && isBundledWalletAsset(assetId)) || nativeToken ? bundledIconForSymbol : undefined)
   const [contractIcon, setContractIcon] = useState<{
     identity: string
     icon: string
   } | null>(null)
+  const holdingIsNative = readTokenIsNative(token, isNative)
   const iconCandidates = getTokenIconCandidates({
-    token,
-    icon: iconProp ?? catalogIcon,
+    token:
+      token || contractAddress !== undefined || holdingIsNative !== undefined
+        ? {
+            blockchain: token?.blockchain,
+            contractAddress:
+              contractAddress !== undefined ? contractAddress : (token?.contractAddress ?? null),
+            icon: token?.icon,
+            coingeckoIcon: token?.coingeckoIcon,
+            isNative: holdingIsNative
+          }
+        : undefined,
+    icon: iconProp,
+    catalogIcon,
+    contractIdentity,
     assetId,
     symbol,
     blockchain,
     nativeChain,
-    bundledIcon,
+    nativeReceipt,
     contractIcon: contractIcon?.identity === contractIdentity ? contractIcon.icon : undefined
   })
   const iconIdentity = `${assetId ?? ''}:${blockchain ?? ''}:${symbol}`
@@ -150,12 +147,13 @@ export function TokenIcon({
         </span>
       </div>
       {iconUrl && (
+        // Same plate as the letter placeholder, so transparent artwork does not reveal it.
         <img
           key={iconIdentity}
           src={iconUrl}
           crossOrigin="anonymous"
           alt={symbol}
-          className="absolute inset-0 h-full w-full rounded-full object-cover"
+          className="absolute inset-0 h-full w-full rounded-full bg-[#34343f] object-cover"
           onLoad={() => {
             clearTokenIconUrlFailure(iconUrl)
           }}

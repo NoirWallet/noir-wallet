@@ -11,6 +11,11 @@ const shared = new Set([
   '.npmrc',
   'scripts/ci-validated-scope.mjs'
 ])
+const testInputs = new Set([
+  ...shared,
+  'scripts/register-test-loader.mjs',
+  'scripts/typescript-test-loader.mjs'
+])
 const scopes = {
   sdk: {
     workflow: 'sdk.yml',
@@ -18,11 +23,9 @@ const scopes = {
       path.startsWith('packages/sdk/') ||
       path === 'packages/extension/src/config/networks.ts' ||
       path.startsWith('packages/zcash-verify/') ||
-      shared.has(path) ||
+      testInputs.has(path) ||
       path === 'scripts/sdk-release.mjs' ||
       path === 'scripts/sdk-package-check.mjs' ||
-      path === 'scripts/register-test-loader.mjs' ||
-      path === 'scripts/typescript-test-loader.mjs' ||
       path === '.github/workflows/sdk.yml' ||
       path === '.github/workflows/publish-sdk.yml'
   },
@@ -33,6 +36,14 @@ const scopes = {
       path.startsWith('packages/sdk/') ||
       shared.has(path) ||
       path === '.github/workflows/docs.yml'
+  },
+  'web-vote': {
+    workflow: 'web-vote.yml',
+    relevant: path =>
+      path.startsWith('packages/web-vote/') ||
+      path.startsWith('packages/web/') ||
+      testInputs.has(path) ||
+      path === '.github/workflows/web-vote.yml'
   }
 }
 

@@ -1,7 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { testDevice, testEvmCredential } from '../hardware/test-device.mjs'
+import { verifyMessage, verifyTypedData } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 
-import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
+import { BackgroundEvmDAppHandler } from '../../../src/background/dapp/evm/evm-dapp-handler.ts'
+import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks.ts'
@@ -45,6 +55,7 @@ function harness(overrides = {}) {
     approvalReview,
     rpc: rpcOverrides,
     transferController: transferControllerOverrides,
+    messageExecution: messageExecutionOverrides,
     ...optionOverrides
   } = overrides
   let authorization = null
@@ -56,13 +67,12 @@ function harness(overrides = {}) {
   const persistedOperations = []
   const preparedContractCalls = []
   const preparedTransfers = []
-  const signerPreparePayloads = []
+  const messageRequests = []
   const cancelledSigningCommands = []
   const rpcReads = []
   const privateTransferCalls = []
   const privateTransferExecutions = []
   const privateTransferCancellations = []
-  let preparedSignerAddress = account.chainAccount.identity.value
   const manager = {
     async getAllConnections() {
       return authorization
@@ -134,23 +144,20 @@ function harness(overrides = {}) {
       return 1
     }
   }
-  const signer = {
-    async prepare(keyDomainId, payload) {
-      signerPreparePayloads.push({ keyDomainId, payload })
-      preparedSignerAddress = payload.kind.startsWith('pea-')
-        ? privateExecutionAddress
-        : account.chainAccount.identity.value
+  const messageExecution = {
+    async prepare(payload) {
+      messageRequests.push(payload)
       return {
         commandId: 'signing-1',
-        chainId: payload.chainId,
-        operation: 'message',
+        scope: { keyDomainId: 'wallet-1', accountId: 'account-1' },
+        generationId: account.generationId,
         summary: {
-          schema: 'evm.personal-message.v1',
+          schema: 'message' in payload ? 'evm.personal-message.v1' : 'evm.typed-data.v1',
           chainId: payload.chainId,
           operation: 'message',
           review: { level: 'standard', issues: [] },
           fields: {
-            signer: preparedSignerAddress,
+            signer: payload.address,
             message: {
               encoding: 'utf8',
               value: 'Hello',
@@ -159,22 +166,18 @@ function harness(overrides = {}) {
             }
           }
         },
-        payloadFingerprint: { algorithm: 'sha256', digestHex: '00'.repeat(32) },
-        execution: { kind: 'internal' },
+        payloadFingerprint: '00'.repeat(32),
         expiresAt: Date.now() + 60_000
       }
     },
-    async confirm() {
-      return {
-        kind: 'signature',
-        signature: { encoding: 'hex', value: `0x${'11'.repeat(65)}` },
-        publicKey: `0x${'22'.repeat(65)}`,
-        address: preparedSignerAddress
-      }
+    async confirm(_request, _review, validate) {
+      await validate()
+      return `0x${'11'.repeat(65)}`
     },
-    async cancel(_keyDomainId, commandId) {
+    async cancel({ commandId }) {
       cancelledSigningCommands.push(commandId)
-    }
+    },
+    ...messageExecutionOverrides
   }
   const transferController = {
     async prepare(...args) {
@@ -228,7 +231,7 @@ function harness(overrides = {}) {
     manager,
     approval,
     loadActiveContext: async () => account,
-    hasUnlockSession: async () => true,
+    getUnlockEpoch: async () => 'epoch-1',
     runActiveOperation: operation => operation(),
     transferController,
     privateTransfer: {
@@ -265,7 +268,7 @@ function harness(overrides = {}) {
       put: async record => persistedOperations.push(record),
       delete: async transactionId => persistedOperations.push({ deleted: transactionId })
     },
-    signer,
+    messageExecution,
     rpc: {
       requestDAppRead: async () => '0x2a',
       getNativeBalance: async () => '42',
@@ -298,7 +301,7 @@ function harness(overrides = {}) {
     rejectedTransfers,
     preparedContractCalls,
     preparedTransfers,
-    signerPreparePayloads,
+    messageRequests,
     cancelledSigningCommands,
     rpcReads,
     persistedOperations,
@@ -320,7 +323,7 @@ test.describe('Background EVM dApp handler', () => {
     const frame = dappSiteKey(origin, 'https://top.example')
     const main = account.chainAccount.identity.value
     let identity = { mode: 'main', address: main }
-    const { handler, events, approvalCalls, signerPreparePayloads } = harness({
+    const { handler, events, approvalCalls, messageRequests } = harness({
       manager,
       resolveExecutionIdentity: async () => identity
     })
@@ -340,14 +343,21 @@ test.describe('Background EVM dApp handler', () => {
         {}
       )
     ).rejects.toMatchObject({ code: 4100 })
-    expect(signerPreparePayloads).toHaveLength(0)
+    expect(messageRequests).toHaveLength(0)
     expect(await handler.request(connect, frame, {})).toEqual([privateExecutionAddress])
     expect(approvalCalls.at(-1).data.executionMode).toBe('private')
     expect(await handler.getSessionAccounts(frame)).toEqual([privateExecutionAddress])
   })
 
   test('a replaced document cannot persist a connection or confirm a prepared message', async () => {
-    const { handler, getAuthorization, cancelledSigningCommands } = harness()
+    let confirmed = false
+    const { handler, getAuthorization, cancelledSigningCommands } = harness({
+      messageExecution: {
+        async confirm() {
+          confirmed = true
+        }
+      }
+    })
     const origin = 'https://dapp.example'
     const expired = {
       sourceDocument: { check: () => Promise.reject(new Error('Document changed')) }
@@ -362,7 +372,8 @@ test.describe('Background EVM dApp handler', () => {
         origin,
         expired
       )
-    ).rejects.toThrow('Document changed')
+    ).rejects.toMatchObject({ code: -32000, message: 'Unable to sign the reviewed message.' })
+    expect(confirmed).toBe(false)
     expect(cancelledSigningCommands).toEqual(['signing-1'])
   })
 
@@ -444,7 +455,7 @@ test.describe('Background EVM dApp handler', () => {
     })
     await expect(sendFromPreviousAccount()).rejects.toMatchObject({ code: 4100 })
 
-    const locked = harness({ hasUnlockSession: async () => false })
+    const locked = harness({ getUnlockEpoch: async () => null })
     await expect(locked.handler.connectCurrentAccountToDApp(origin)).rejects.toMatchObject({
       code: 4100
     })
@@ -660,7 +671,7 @@ test.describe('Background EVM dApp handler', () => {
 
   test('hides accounts while locked without deleting the persistent permission', async () => {
     let unlocked = true
-    const state = harness({ hasUnlockSession: async () => unlocked })
+    const state = harness({ getUnlockEpoch: async () => (unlocked ? 'epoch-1' : null) })
     await state.handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
     unlocked = false
 
@@ -1008,6 +1019,26 @@ test.describe('Background EVM dApp handler', () => {
     })
   })
 
+  test('never publishes the old public account list after switching to Private during discovery', async () => {
+    const origin = 'https://dapp.example'
+    let mode = 'main'
+    let switchDuringRead = false
+    const { handler } = harness({
+      resolveExecutionIdentity: async () => ({
+        mode,
+        address: mode === 'private' ? privateExecutionAddress : account.chainAccount.identity.value
+      }),
+      listAccounts: async () => {
+        if (switchDuringRead) mode = 'private'
+        return []
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, origin, {})
+    switchDuringRead = true
+    expect(await handler.request({ method: 'eth_accounts' }, origin, {})).toEqual([])
+    expect(await handler.getSessionAccounts(origin)).toEqual([privateExecutionAddress])
+  })
+
   test('limits a wallet-side account event to the requested site', async () => {
     const state = harness()
     const origin = 'https://dapp.example'
@@ -1030,7 +1061,7 @@ test.describe('Background EVM dApp handler', () => {
     ).toEqual([origin, other])
   })
 
-  test('routes Private transactions and messages to the PEA execution context', async () => {
+  test('binds Private transactions and messages to the reviewed identity and origin', async () => {
     const state = harness({
       resolveExecutionIdentity: async () => ({
         mode: 'private',
@@ -1088,21 +1119,19 @@ test.describe('Background EVM dApp handler', () => {
       recipient: '0x2222222222222222222222222222222222222222',
       amountRaw: '1'
     })
-    expect(state.preparedTransfers[0][4]).toMatchObject({
-      kind: 'pea',
-      address: privateExecutionAddress,
-      addressIndex: 0
-    })
+    expect(state.preparedTransfers[0][3]).toBe('private')
     expect(state.privateTransferCalls).toHaveLength(0)
     expect(state.approvalCalls[1].data).toMatchObject({
       executionMode: 'private',
       sendPrivately: false,
       privacyTransferAvailable: true
     })
-    expect(state.signerPreparePayloads[0].payload).toMatchObject({
-      kind: 'pea-evm-personal-message',
+    expect(state.messageRequests[0]).toMatchObject({
+      mode: 'private',
       chainId: 'eip155:1',
-      addressIndex: 0
+      address: privateExecutionAddress,
+      message: new TextEncoder().encode('Hello'),
+      origin: 'https://dapp.example'
     })
     expect(state.approvalCalls.map(call => call.action)).toEqual([
       'evmConnect',
@@ -1307,7 +1336,7 @@ test.describe('Background EVM dApp handler', () => {
     expect(state.preparedTransfers).toHaveLength(0)
   })
 
-  test('requires a separate approval for messages and returns the WASM signature', async () => {
+  test('requires a separate approval for messages and returns the verified signature', async () => {
     const { handler, approvalCalls } = harness()
     await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
 
@@ -1329,6 +1358,35 @@ test.describe('Background EVM dApp handler', () => {
       favicon: 'https://dapp.example/icon.png',
       faviconPageUrl: 'https://dapp.example/sign'
     })
+  })
+
+  test('closes rejected message reviews without returning a retryable internal error', async () => {
+    const origin = 'https://dapp.example'
+    for (const [error, code] of [
+      [new Eip1193ProviderError(4001, 'User rejected the signature request.'), 4001],
+      [new Error('Signing failed'), -32000]
+    ]) {
+      const state = harness({
+        messageExecution: {
+          async confirm() {
+            throw error
+          }
+        }
+      })
+      await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
+      const outcome = await state.handler
+        .request(
+          {
+            method: 'personal_sign',
+            params: ['0x48656c6c6f', account.chainAccount.identity.value]
+          },
+          origin,
+          {}
+        )
+        .catch(toEip1193ErrorShape)
+      expect(outcome).toMatchObject({ code })
+      expect(state.cancelledSigningCommands).toEqual(['signing-1'])
+    }
   })
 
   test('cancels an approved message command when the active Account changed', async () => {
@@ -1398,47 +1456,39 @@ test.describe('Background EVM dApp handler', () => {
     expect(state.cancelledSigningCommands).toEqual(['signing-1'])
   })
 
-  test('does not return a signature when the unlock session ends during confirmation', async () => {
-    let unlocked = true
-    const cancelledSigningCommands = []
-    const state = harness({
-      hasUnlockSession: async () => unlocked,
-      signer: {
-        prepare: async () => ({
-          commandId: 'signing-session-ended',
-          chainId: account.chainAccount.scope.chainId,
-          operation: 'message',
-          summary: {},
-          payloadFingerprint: { algorithm: 'sha256', digestHex: '00'.repeat(32) },
-          execution: { kind: 'internal' },
-          expiresAt: Date.now() + 60_000
-        }),
-        confirm: async () => {
-          unlocked = false
-          return {
-            kind: 'signature',
-            signature: { encoding: 'hex', value: `0x${'11'.repeat(65)}` },
-            publicKey: `0x${'22'.repeat(65)}`,
-            address: account.chainAccount.identity.value
+  for (const change of ['lock', 'unlock again', 'reconnect', 'switch mode twice']) {
+    test(`discards a late message signature after ${change}`, async () => {
+      let epoch = 'epoch-1'
+      let revision = 0
+      const origin = 'https://dapp.example'
+      const address = account.chainAccount.identity.value
+      const state = harness({
+        getUnlockEpoch: async () => epoch,
+        resolveExecutionIdentity: async () => ({ mode: 'main', address, revision }),
+        messageExecution: {
+          async confirm() {
+            if (change === 'lock') epoch = null
+            if (change === 'unlock again') epoch = 'epoch-2'
+            if (change === 'switch mode twice') revision += 2
+            if (change === 'reconnect') {
+              await state.manager.removeEvmAuthorization(origin)
+              await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
+            }
+            return `0x${'11'.repeat(65)}`
           }
-        },
-        cancel: async (_keyDomainId, commandId) => cancelledSigningCommands.push(commandId)
-      }
+        }
+      })
+      await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
+      await expect(
+        state.handler.request(
+          { method: 'personal_sign', params: ['0x48656c6c6f', address] },
+          origin,
+          {}
+        )
+      ).rejects.toMatchObject({ code: 4100 })
+      expect(state.cancelledSigningCommands).toEqual(['signing-1'])
     })
-    await state.handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
-
-    await expect(
-      state.handler.request(
-        {
-          method: 'personal_sign',
-          params: ['0x48656c6c6f', account.chainAccount.identity.value]
-        },
-        'https://dapp.example',
-        {}
-      )
-    ).rejects.toMatchObject({ code: 4100 })
-    expect(cancelledSigningCommands).toEqual(['signing-session-ended'])
-  })
+  }
 
   test('returns the signed network transaction hash after transfer approval', async () => {
     const { handler, approvalCalls, persistedOperations } = harness()
@@ -1464,6 +1514,429 @@ test.describe('Background EVM dApp handler', () => {
     expect(approvalCalls.at(-1).data).toMatchObject({
       faviconPageUrl: 'https://dapp.example/send'
     })
+  })
+
+  const stationReviewFields = from => ({
+    from,
+    to: '0x2222222222222222222222222222222222222222',
+    nonce: '7',
+    valueWei: '1',
+    gasLimit: '21000',
+    maximumFeeWei: '3000',
+    gasPriceWei: null,
+    maxFeePerGasWei: '150',
+    maxPriorityFeePerGasWei: '30',
+    accessList: [],
+    calldata: { encoding: 'hex', value: '0x', byteLength: 0, sha256: '00'.repeat(32) },
+    methodSelector: null,
+    transactionType: 'eip1559'
+  })
+
+  const stationShortage = Object.freeze({
+    requiredNativeBalanceRaw: '10',
+    availableNativeBalanceRaw: '2',
+    shortfallRaw: '8',
+    maximumGasCostRaw: '9',
+    transactionValueRaw: '1'
+  })
+
+  test('a gas shortfall retries with Gas Station and re-checks the balance before signing', async () => {
+    const prepareCalls = []
+    const approveCalls = []
+    const { handler, approvalCalls, rejectedTransfers } = harness({
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000', l1FeeWei: '100' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(account.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, fingerprint, authorize) {
+          approveCalls.push([transactionId, fingerprint])
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject(transactionId) {
+          rejectedTransfers.push(transactionId)
+        }
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        { pageUrl: 'https://dapp.example/send' }
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(prepareCalls).toHaveLength(2)
+    expect(prepareCalls[0][11]).toBe(false)
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(approveCalls).toHaveLength(1)
+    // The approved transaction stays the Station-prepared review, fingerprint unchanged.
+    expect(approveCalls[0]).toEqual(['transaction:evm:station', '44'.repeat(32)])
+    expect(approvalCalls.at(-1).data).toMatchObject({
+      stationPaysGas: true,
+      nativeBalanceRaw: '5000',
+      feeQuote: { l1FeeWei: '100', standardFeeAmountRaw: '3000' }
+    })
+    expect(rejectedTransfers).toHaveLength(0)
+  })
+
+  test('a principal shortfall does not retry with Gas Station', async () => {
+    const prepareCalls = []
+    let availableCalls = 0
+    const { handler } = harness({
+      gasStation: {
+        available: async () => {
+          availableCalls += 1
+          return true
+        },
+        coversNetworkFee: async () => true
+      },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          throw new EvmTransactionError(
+            'insufficient-funds',
+            'EVM account needs 5 more wei for transaction value and maximum Gas',
+            Object.freeze({
+              requiredNativeBalanceRaw: '5',
+              availableNativeBalanceRaw: '0',
+              shortfallRaw: '5',
+              maximumGasCostRaw: '4',
+              transactionValueRaw: '1'
+            })
+          )
+        },
+        async approveForDApp() {
+          throw new Error('must not sign')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls).toHaveLength(1)
+    expect(availableCalls).toBe(0)
+  })
+
+  test('a failed Gas Station retry reports the first preparation error', async () => {
+    const prepareCalls = []
+    const { handler } = harness({
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          throw new EvmTransactionError('nonce-queue-unavailable', 'Send queue unavailable')
+        },
+        async approveForDApp() {
+          throw new Error('must not sign')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls).toHaveLength(2)
+  })
+
+  test('a Station-paid transaction is not signed when the funded balance is still short', async () => {
+    const prepareCalls = []
+    const approveCalls = []
+    const { handler, rejectedTransfers } = harness({
+      rpc: { getNativeBalance: async () => '5' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000', l1FeeWei: '100' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(account.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp() {
+          approveCalls.push('called')
+          throw new Error('must not sign')
+        },
+        async reject(transactionId) {
+          rejectedTransfers.push(transactionId)
+        }
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: account.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Insufficient funds for the transaction and network fee.'
+    })
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(approveCalls).toHaveLength(0)
+    expect(rejectedTransfers).toEqual(['transaction:evm:station'])
+  })
+
+  test('Incognito picks the Gas Station review when its balance covers the fee', async () => {
+    const prepareCalls = []
+    const coversCalls = []
+    let identity = { mode: 'main', address: account.chainAccount.identity.value }
+    const { handler, approvalCalls } = harness({
+      resolveExecutionIdentity: async () => identity,
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: {
+        available: async () => true,
+        coversNetworkFee: async input => {
+          coversCalls.push(input)
+          return true
+        }
+      },
+      transferController: {
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000' }
+        },
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'Private Execution Address needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(privateExecutionAddress)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, _fingerprint, authorize) {
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    identity = { mode: 'private', address: privateExecutionAddress }
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: privateExecutionAddress,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(approvalCalls.map(call => call.action)).toEqual(['evmConnect', 'evmTransaction'])
+    expect(prepareCalls).toHaveLength(2)
+    expect(prepareCalls[1][11]).toBe(true)
+    expect(coversCalls).toEqual([{ feeRaw: '9', standardFeeRaw: '9' }])
+  })
+
+  test('Incognito keeps the Confidential funding flow when the Station cannot cover the fee', async () => {
+    const prepareCalls = []
+    const { handler, approvalCalls } = harness({
+      resolveExecutionIdentity: async () => ({
+        mode: 'private',
+        address: privateExecutionAddress
+      }),
+      gasStation: {
+        available: async () => true,
+        coversNetworkFee: async () => false
+      },
+      transferController: {
+        async prepare(...args) {
+          prepareCalls.push(args)
+          if (prepareCalls.length === 1) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'Private Execution Address needs 8 more wei for transaction value and maximum Gas',
+              stationShortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:direct' } },
+            review: {
+              chainId: 'eip155:1',
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(privateExecutionAddress)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp(transactionId, _fingerprint, authorize) {
+          await authorize(account)
+          return {
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId },
+              segments: [{ role: 'origin', evidence: { transactionHash: `0x${'55'.repeat(32)}` } }]
+            }
+          }
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: privateExecutionAddress,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).resolves.toBe(`0x${'55'.repeat(32)}`)
+    expect(approvalCalls.map(call => call.action)).toEqual([
+      'evmConnect',
+      'evmGasFunding',
+      'evmTransaction'
+    ])
+    expect(prepareCalls.map(call => call[11])).toEqual([false, false])
   })
 
   test('re-prepares the immutable EVM review when the user changes the fee tier', async () => {
@@ -1547,9 +2020,12 @@ test.describe('Background EVM dApp handler', () => {
     )
 
     expect(prepareCalls).toHaveLength(2)
+    // standard: the Station fee quote; low/standard/fast: tier previews; fast: the refreshed quote.
     expect(estimateCalls).toEqual([
+      { kind: 'tier', tier: 'standard' },
       { kind: 'tier', tier: 'low' },
       { kind: 'tier', tier: 'standard' },
+      { kind: 'tier', tier: 'fast' },
       { kind: 'tier', tier: 'fast' }
     ])
     expect(prepareCalls[1][2]).toEqual({ kind: 'tier', tier: 'fast' })
@@ -1661,13 +2137,15 @@ test.describe('Background EVM dApp handler', () => {
     })
   })
 
-  test('reports a blocked send queue without opening or persisting a signing review', async () => {
-    const notices = []
+  test('reports an unverifiable send queue without opening or persisting a signing review', async () => {
+    let notices = 0
     const { handler, approvalCalls, persistedOperations } = harness({
-      onSendQueueBlocked: async reason => notices.push(reason),
+      onSendQueueBlocked: async () => {
+        notices++
+      },
       transferController: {
         prepareContractCall: async () => {
-          throw new EvmTransactionError('nonce-recovery-required', 'Internal nonce details')
+          throw new EvmTransactionError('nonce-queue-unavailable', 'Internal nonce details')
         }
       }
     })
@@ -1689,10 +2167,13 @@ test.describe('Background EVM dApp handler', () => {
         origin,
         {}
       )
-    ).rejects.toMatchObject({ code: -32000, message: expect.stringContaining('Open Activity') })
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Unable to verify the send queue. Try again.'
+    })
     expect(approvalCalls.map(call => call.action)).toEqual(['evmConnect'])
     expect(persistedOperations).toEqual([])
-    expect(notices).toEqual(['nonce-recovery-required'])
+    expect(notices).toBe(1)
   })
 
   test('rejects and releases a prepared transfer when permission is revoked after approval', async () => {
@@ -1730,75 +2211,160 @@ test.describe('Background EVM dApp handler', () => {
     expect(state.rejectedTransfers).toEqual([`0x${'33'.repeat(32)}`])
   })
 
-  test('allows Keystone account discovery but rejects dApp signing before any software signer call', async () => {
-    let transferPrepareCalls = 0
-    let signerPrepareCalls = 0
-    const { handler, approvalCalls } = harness({
-      loadActiveContext: async () => hardwareAccount,
-      transferController: {
-        prepare: async () => {
-          transferPrepareCalls += 1
-          throw new Error('must not prepare a hardware dApp transfer')
-        }
-      },
-      signer: {
-        prepare: async () => {
-          signerPrepareCalls += 1
-          throw new Error('must not prepare a hardware dApp signature')
+  test('binds both dApp message methods to the registered device identity and verifies the responses', async t => {
+    const channel = globalThis.__BUILD_CHANNEL__
+    t.after(() => {
+      globalThis.__BUILD_CHANNEL__ = channel
+    })
+    globalThis.__BUILD_CHANNEL__ = 'development'
+    const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)
+    const incognito = privateKeyToAccount(`0x${'22'.repeat(32)}`)
+    const context = {
+      ...account,
+      keyDomainSource: { kind: 'hardware', ...testDevice },
+      chainAccount: {
+        ...account.chainAccount,
+        identity: { kind: 'account-identifier', value: main.address.toLowerCase() }
+      }
+    }
+    const lookup = bindHardwareAdapters({
+      [testDevice.vendor]: {
+        evm: {
+          async sign(signer, payload, approval) {
+            await approval.validate()
+            const key =
+              signer.derivationPath === account.chainAccount.derivation.path ? main : incognito
+            const signatureHex =
+              payload.kind === 'personal-sign'
+                ? await key.signMessage({ message: { raw: payload.messageHex } })
+                : await key.signTypedData(payload.typedData)
+            return { signatureHex }
+          }
         }
       }
     })
-    await expect(
-      handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
-    ).resolves.toEqual([account.chainAccount.identity.value])
-    await expect(
-      handler.request(
-        {
-          method: 'eth_sendTransaction',
-          params: [
-            {
-              from: account.chainAccount.identity.value,
-              to: '0x2222222222222222222222222222222222222222',
-              value: '0x1'
-            }
-          ]
-        },
-        'https://dapp.example',
-        {}
-      )
-    ).rejects.toMatchObject({
-      code: 4200,
-      message: 'Keystone EVM signing is available only from the Noir Wallet transaction screen.'
-    })
-    await expect(
-      handler.request(
-        {
-          method: 'personal_sign',
-          params: ['0x48656c6c6f', account.chainAccount.identity.value]
-        },
-        'https://dapp.example',
-        {}
-      )
-    ).rejects.toMatchObject({ code: 4200 })
+    const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign)
+    const resolver = await testEvmCredential(context, main, incognito)
+    const hardware = bindEvmMessageDevice(resolver, async () => 'session', sign)
+    const loadActiveContext = async () => context
+    const execution = new EvmMessageExecution({ loadContext: loadActiveContext, hardware })
+    const typedData = {
+      types: {
+        EIP712Domain: [{ name: 'chainId', type: 'uint256' }],
+        Mail: [{ name: 'text', type: 'string' }]
+      },
+      primaryType: 'Mail',
+      domain: { chainId: 1 },
+      message: { text: 'Hello' }
+    }
+    for (const mode of ['main', 'private']) {
+      const address = (mode === 'private' ? incognito : main).address.toLowerCase()
+      const { handler } = harness({
+        loadActiveContext,
+        resolveExecutionIdentity: async () => ({
+          mode,
+          address: await execution.resolveAddress(context, mode)
+        }),
+        listAccounts: async () => [
+          {
+            id: 'public',
+            reference: { walletId: 'wallet-1', accountId: 'account-1' },
+            label: 'Account',
+            address: main.address.toLowerCase()
+          }
+        ],
+        messageExecution: {
+          prepare: execution.prepare.bind(execution),
+          confirm: execution.confirm.bind(execution),
+          cancel: execution.cancel.bind(execution)
+        }
+      })
+      const request = (method, params) =>
+        handler.request({ method, params }, 'https://dapp.example', {})
+      expect(await request('eth_requestAccounts')).toEqual([address])
+      const personal = await request('personal_sign', ['0x48656c6c6f', address])
+      expect(await verifyMessage({ address, message: 'Hello', signature: personal })).toBe(true)
+      const typed = await request('eth_signTypedData_v4', [address, JSON.stringify(typedData)])
+      expect(await verifyTypedData({ ...typedData, address, signature: typed })).toBe(true)
+    }
+  })
+
+  test('gates device signing by channel and only exposes the selected execution address', async () => {
+    const channel = globalThis.__BUILD_CHANNEL__
+    const origin = 'https://dapp.example'
     const typedData = JSON.stringify({
       types: { EIP712Domain: [{ name: 'chainId', type: 'uint256' }], Mail: [] },
       primaryType: 'Mail',
       domain: { chainId: 1 },
       message: {}
     })
-    await expect(
-      handler.request(
-        {
-          method: 'eth_signTypedData_v4',
-          params: [account.chainAccount.identity.value, typedData]
-        },
-        'https://dapp.example',
-        {}
-      )
-    ).rejects.toMatchObject({ code: 4200 })
-    expect(transferPrepareCalls).toBe(0)
-    expect(signerPrepareCalls).toBe(0)
-    expect(approvalCalls.map(call => call.action)).toEqual(['evmConnect'])
+    try {
+      for (const [vendor, mode, build, enabled] of [
+        ['keystone', 'main', 'production', false],
+        ['ledger', 'main', 'production', true],
+        ['ledger', 'private', 'production', true],
+        ['keystone', 'main', 'development', true],
+        ['keystone', 'private', 'development', true],
+        ['ledger', 'private', 'development', true]
+      ]) {
+        globalThis.__BUILD_CHANNEL__ = build
+        const address =
+          mode === 'private' ? privateExecutionAddress : account.chainAccount.identity.value
+        const context = {
+          ...hardwareAccount,
+          keyDomainSource: { ...hardwareAccount.keyDomainSource, vendor }
+        }
+        const state = harness({
+          loadActiveContext: async () => context,
+          resolveExecutionIdentity: async () => ({ mode, address }),
+          listAccounts: async () => [
+            {
+              id: 'public',
+              reference: { walletId: 'wallet-1', accountId: 'account-1' },
+              label: 'Account',
+              address: account.chainAccount.identity.value
+            }
+          ]
+        })
+        const request = (method, params) => state.handler.request({ method, params }, origin, {})
+        expect(await request('eth_requestAccounts')).toEqual([address])
+        expect(await request('eth_accounts')).toEqual([address])
+        expect(await state.handler.getSessionAccounts(origin)).toEqual([address])
+        expect((await request('wallet_getPermissions'))[0].caveats[0].value).toEqual([address])
+        if (mode === 'private') {
+          await expect(
+            request('personal_sign', ['0x01', account.chainAccount.identity.value])
+          ).rejects.toMatchObject({ code: 4100 })
+        }
+        const calls = [
+          [
+            'eth_sendTransaction',
+            [{ from: address, to: '0x2222222222222222222222222222222222222222', value: '0x1' }],
+            `0x${'55'.repeat(32)}`
+          ],
+          ['personal_sign', ['0x48656c6c6f', address], `0x${'11'.repeat(65)}`],
+          ['eth_signTypedData_v4', [address, typedData], `0x${'11'.repeat(65)}`]
+        ]
+        for (const [method, params, result] of calls) {
+          if (enabled) await expect(request(method, params)).resolves.toBe(result)
+          else await expect(request(method, params)).rejects.toMatchObject({ code: 4200 })
+        }
+        if (enabled) {
+          expect(state.preparedTransfers[0][3]).toBe(mode)
+          expect(state.messageRequests).toMatchObject([
+            { address, origin, mode },
+            { address, origin, mode, typedDataJson: typedData }
+          ])
+        } else {
+          expect(state.approvalCalls.map(call => call.action)).toEqual(['evmConnect'])
+          expect(state.preparedTransfers).toEqual([])
+          expect(state.messageRequests).toEqual([])
+        }
+      }
+    } finally {
+      if (channel === undefined) delete globalThis.__BUILD_CHANNEL__
+      else globalThis.__BUILD_CHANNEL__ = channel
+    }
   })
 
   test('rejects a denied transaction and cancels its prepared transfer', async () => {
@@ -1821,7 +2387,7 @@ test.describe('Background EVM dApp handler', () => {
         broadcastProviderEvent: async () => {}
       },
       loadActiveContext: async () => account,
-      hasUnlockSession: async () => true,
+      getUnlockEpoch: async () => 'epoch-1',
       runActiveOperation: operation => operation(),
       transferController: {
         prepare: async () => ({
@@ -1843,7 +2409,7 @@ test.describe('Background EVM dApp handler', () => {
         put: async record => state.persistedOperations.push(record),
         delete: async transactionId => state.persistedOperations.push({ deleted: transactionId })
       },
-      signer: {},
+      messageExecution: {},
       rpc: { requestDAppRead: async () => '0x0' }
     })
 
@@ -2071,5 +2637,77 @@ test.describe('Background EVM dApp handler', () => {
         data: [account.chainAccount.identity.value]
       }
     ])
+  })
+  test('a Station OP Stack review without an L1 quote is refused instead of under-counted', async () => {
+    const shortage = Object.freeze({
+      requiredNativeBalanceRaw: '10',
+      availableNativeBalanceRaw: '2',
+      shortfallRaw: '8',
+      maximumGasCostRaw: '9',
+      transactionValueRaw: '1'
+    })
+    const base = BUILTIN_EVM_NETWORKS.mainnet.find(network => network.chainId === 'eip155:8453')
+    const baseAccount = {
+      ...account,
+      chainAccount: {
+        ...account.chainAccount,
+        scope: { ...account.chainAccount.scope, chainId: base.chainId }
+      }
+    }
+    const { handler } = harness({
+      network: base,
+      loadActiveContext: async () => baseAccount,
+      rpc: { getNativeBalance: async () => '5000' },
+      gasStation: { available: async () => true, coversNetworkFee: async () => true },
+      transferController: {
+        // The quote never carries an L1 component, so the pre-sign total is unknown.
+        async estimateTransferFee() {
+          return { maximumFeeWei: '3000' }
+        },
+        async prepare(...args) {
+          if (args[11] !== true) {
+            throw new EvmTransactionError(
+              'insufficient-funds',
+              'EVM account needs 8 more wei for transaction value and maximum Gas',
+              shortage
+            )
+          }
+          return {
+            graph: { root: { id: 'transaction:evm:station' } },
+            review: {
+              chainId: base.chainId,
+              operation: 'transaction',
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: stationReviewFields(baseAccount.chainAccount.identity.value)
+              },
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '44'.repeat(32) },
+              expiresAt: Date.now() + 60_000
+            }
+          }
+        },
+        async approveForDApp() {
+          throw new Error('must not sign with an unknown L1 fee')
+        },
+        async reject() {}
+      }
+    })
+    await handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
+    await expect(
+      handler.request(
+        {
+          method: 'eth_sendTransaction',
+          params: [
+            {
+              from: baseAccount.chainAccount.identity.value,
+              to: '0x2222222222222222222222222222222222222222',
+              value: '0x1'
+            }
+          ]
+        },
+        'https://dapp.example',
+        { pageUrl: 'https://dapp.example/send' }
+      )
+    ).rejects.toThrow('network fee could not be verified')
   })
 })

@@ -1,5 +1,5 @@
 import { Icon } from '@iconify/react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { cn } from '@/lib/utils'
@@ -64,31 +64,37 @@ export function DAppRequestHeader({
   domain,
   pageUrl,
   embeddingHost,
+  favicon,
   action,
   emphasizesDomain = false,
   description,
   tone = 'standard'
 }: DAppRequestHeaderProps) {
   const { t } = useTranslation()
-  const [faviconFailed, setFaviconFailed] = useState(false)
-  const faviconUrl = createBrowserFaviconUrl(pageUrl)
+  const browserFaviconUrl = createBrowserFaviconUrl(pageUrl)
+  const faviconSources = favicon ? [favicon, browserFaviconUrl] : [browserFaviconUrl]
+  const [faviconAttempt, setFaviconAttempt] = useState(0)
+  useEffect(() => {
+    setFaviconAttempt(0)
+  }, [favicon, pageUrl])
+  const faviconUrl = faviconSources[faviconAttempt]
 
   return (
     <header>
       <div className="flex items-center gap-3">
         <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-card">
-          {faviconFailed ? (
-            <span className="text-lg font-semibold text-foreground/80" aria-hidden="true">
-              {domain.charAt(0).toUpperCase() || '?'}
-            </span>
-          ) : (
+          {faviconUrl ? (
             <img
               src={faviconUrl}
               alt={t('dapp.favicon', { domain })}
               data-testid="dapp-favicon"
               className="size-full object-cover"
-              onError={() => setFaviconFailed(true)}
+              onError={() => setFaviconAttempt(attempt => attempt + 1)}
             />
+          ) : (
+            <span className="text-lg font-semibold text-foreground/80" aria-hidden="true">
+              {domain.charAt(0).toUpperCase() || '?'}
+            </span>
           )}
         </div>
         <div className="min-w-0 flex-1">
@@ -136,6 +142,7 @@ interface DAppConnectionHeaderProps {
   readonly domain: string
   readonly pageUrl: string
   readonly embeddingHost?: string
+  readonly favicon?: string
   // What connecting lets the site do, when that is more than an ordinary connection.
   readonly description?: string
 }
@@ -298,5 +305,20 @@ export function DAppNetworkCard({ chain, network, chainId, fee }: DAppNetworkCar
         </div>
       )}
     </section>
+  )
+}
+
+export function ApprovalDetailRow({
+  label,
+  children
+}: {
+  readonly label: string
+  readonly children: ReactNode
+}) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-muted">{label}</span>
+      <span className="min-w-0 text-right">{children}</span>
+    </div>
   )
 }

@@ -1,26 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import Big from '@/lib/big'
+import { gasStationFeedback, quoteFailureMessage } from '@/services/gas-station/errors'
+import { getZcashChainId } from '@/core/chains/registry'
 import {
   formatBaseUnitDecimalAmount,
   isAmountDraft,
-  parseDisplayUnitAmount,
-  parsePositiveDisplayUnitAmount
+  parseDisplayUnitAmount
 } from '@/lib/number-format'
-import { getZcashChainId } from '@/core/chains/registry'
-import type { QuoteParams, QuoteResult } from '@/core/services/intents-api'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { gasStationApi } from '../api/popup-client'
+import type {
+  QuoteParams,
+  QuoteResult
+} from '@/services/clients/near-intents/one-click/intents-api'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
+import {
+  resolveGasStationPrimaryZecCreditAddress,
+  resolveGasStationZcashQuoteViewer
+} from '@/services/gas-station/ensure-binding'
+import {
+  estimateGasStationNativeDepositMaximum,
+  gasStationDepositPaysFeeFromNativeAsset,
+  provisionalGasStationZcashDepositMaximumRaw
+} from '@/services/gas-station/deposit-maximum'
 import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
-import { toast } from '@/store/toast-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { useSettingsStore } from '@/store/settings-store'
 import { useTransaction } from '@/popup/hooks/useTransaction'
-import { readGasStationAccountIdentitySync } from '../account-scope'
+import { interactWithZcashQuoteSigner } from '@/popup/lib/wallet-signing'
+import { toast } from '@/store/toast-store'
+import { readGasStationAccountContext } from '@/services/gas-station/account-scope'
+import { useSettingsStore } from '@/store/settings-store'
 import { useGasStationAccountScope } from './use-gas-station-account-scope'
 import {
   gasStationBalanceScope,
@@ -28,45 +39,37 @@ import {
   useGasStationChainStore
 } from '@/store/gas-station-store'
 import {
-  resolveWalletOwnedQuoteAsset,
-  selectWalletOwnedQuoteAssetExecution
-} from '@/popup/services/quote-deposit-transfer-client'
-import {
-  approveGasStationDepositSend,
-  isBroadcastGasStationDeposit,
-  prepareGasStationDepositSend,
   rejectGasStationDepositSend,
-  type GasStationDepositSource,
   type PreparedDepositSend
-} from '../deposit-modal/send'
+} from '@/services/gas-station/deposit-client'
 import {
-  DEPOSIT_USD_DECIMALS,
+  prepareGasStationDeposit,
+  resolveGasStationDepositSource,
+  submitGasStationDeposit
+} from '@/services/gas-station/deposit-submission'
+import {
   listDepositAssets,
-  resolveDepositTokenAmount,
+  resolveDepositAmountSnapshot,
   tokenToUsd,
   usdToToken,
   type DepositAsset
-} from '../deposit-modal/deposit-assets'
+} from '@/services/gas-station/deposit-assets'
 import {
   gasStationDepositIntentKey,
   isCurrentGasStationDepositIntent,
   type GasStationDepositIntent
-} from '../deposit-modal/intent'
+} from '@/core/gas-station/deposit-intent'
 import {
   fetchGasStationDepositQuote,
-  gasStationAccountNeedsZecDepositCredit,
+  resolveGasStationDepositAccounts,
+  gasStationPrimaryNeedsZecDepositCredit,
   resolveGasStationDepositGasCredit,
-  resolveGasStationDepositOrigin,
   resolveGasStationDepositPair,
   resolveGasStationDepositZcashRefund,
-  resolveGasStationZcashDepositSource
-} from '../deposit-modal/quote'
-import { provisionalGasStationZcashDepositMaximumRaw } from '../deposit-modal/maximum'
-import {
-  ensureGasStationAddressBound,
-  resolveGasStationZcashQuoteViewer,
-  resolveGasStationZecBindingAddress
-} from '../ensure-binding'
+  resolveGasStationZcashDepositSource,
+  selectDefaultGasStationDepositAsset,
+  validateGasStationDepositQuoteTerms
+} from '@/services/gas-station/deposit-quote'
 
 interface UseDepositOptions {
   open: boolean
@@ -81,8 +84,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [amount, setAmount] = useState('')
   const [amountUnit, setAmountUnit] = useState<'usd' | 'token'>('usd')
   const [selectedAmount, setSelectedAmount] = useState<string | null>(null)
-  const [maxSelected, setMaxSelected] = useState(false)
   const [frozenMaxRaw, setFrozenMaxRaw] = useState<string | null>(null)
+  const [maxEstimating, setMaxEstimating] = useState(false)
+  const maxEstimateRef = useRef(0)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [selectedAsset, setSelectedAsset] = useState<{
     asset: DepositAsset
@@ -90,10 +94,22 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     accountId: string
     context: string
   } | null>(null)
-  const { network, walletId, accountId, activeAccount, contextChanging } =
-    useGasStationAccountScope()
+  const {
+    network,
+    walletId,
+    accountId,
+    activeAccount,
+    catalog: accountCatalog,
+    contextChanging,
+    loading: accountCatalogLoading,
+    catalogLoading,
+    error: accountCatalogError
+  } = useGasStationAccountScope()
   const validScope =
     !contextChanging &&
+    !accountCatalogLoading &&
+    !catalogLoading &&
+    !accountCatalogError &&
     activeAccount?.walletId === walletId &&
     activeAccount?.accountId === accountId
   const selectedInContext = selectedAsset?.context === `${network}:${walletId}:${accountId}`
@@ -111,8 +127,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const depositTarget = useGasStationChainStore(state =>
     selectGasStationDepositTarget(state, network)
   )
-  const [preparedSend, setPreparedSend] = useState<PreparedDepositSend | null>(null)
-  const [preparedKey, setPreparedKey] = useState<string | null>(null)
+  const [prepared, setPrepared] = useState<{ send: PreparedDepositSend; key: string } | null>(null)
   const preparedRef = useRef<PreparedDepositSend | null>(null)
   const quoteRequestRef = useRef<{
     key: string
@@ -120,18 +135,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     timer: number
   } | null>(null)
   const quoteFetchRef = useRef<{
-    assetId: string
-    network: typeof network
-    portfolio: NonNullable<typeof portfolio.model>
-    catalog: typeof catalog
-    target: typeof depositTarget
-    amount: string
-    availableRaw: string
-    refundTo: string
-    creditAccount: NonNullable<typeof creditAccount>
-    family: typeof family
-    viewer: NonNullable<typeof viewer>
-    quoteInputKey: string
+    key: string
+    request: Omit<Parameters<typeof fetchGasStationDepositQuote>[0], 'signal'>
   } | null>(null)
   const busyRef = useRef(false)
   const openRef = useRef(open)
@@ -140,14 +145,11 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const selectedAssetRef = useRef<typeof selectedAsset>(null)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  // Post-submit warnings must survive a later quote refresh so the user does not send twice.
-  const keepSendErrorRef = useRef(false)
-  const [pendingReport, setPendingReport] = useState<{
-    address: string
-    scope: string
-  } | null>(null)
+  // Post-submit warnings must survive a later quote refresh of the same amount.
+  const sendErrorAmountRef = useRef<string | null>(null)
+  const [pendingReport, setPendingReport] = useState(false)
   const [catalog, setCatalog] = useState<
-    readonly import('@/core/services/intents-api').SwapToken[]
+    readonly import('@/core/chains/swap-token-catalog').SwapToken[]
   >([])
   const [receiveTargets, setReceiveTargets] = useState<{
     scope: string
@@ -159,10 +161,14 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     quote: QuoteResult
   } | null>(null)
   const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
-  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
+  const [quoteError, setQuoteError] = useState<{ key: string; message?: string } | null>(null)
   const [failedQuoteInputKey, setFailedQuoteInputKey] = useState<string | null>(null)
-  const [zcashViewer, setZcashViewer] = useState<NonNullable<QuoteParams['viewer']> | null>(null)
-  const [zecCreditAddress, setZecCreditAddress] = useState<string | null>(null)
+  const [zcashViewer, setZcashViewer] = useState<{
+    key: string
+    viewer: NonNullable<QuoteParams['viewer']>
+  } | null>(null)
+  const [viewerErrorKey, setViewerErrorKey] = useState<string | null>(null)
+  const [zecCredit, setZecCredit] = useState<{ key: string; address: string | null } | null>(null)
   const assets = listDepositAssets(validScope ? portfolio.model : null, {
     network,
     zcash,
@@ -176,28 +182,10 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
             item.fundingSource === selectedAsset.asset.fundingSource
         ) ?? null)
       : null
-    : (assets.find(
-        item =>
-          item.available !== '0' &&
-          item.chainId !== getZcashChainId(network) &&
-          portfolio.model &&
-          catalog.length > 0 &&
-          resolveGasStationDepositOrigin({
-            assetId: item.assetId,
-            network,
-            portfolio: portfolio.model,
-            catalog,
-            requireFresh: false
-          })
-      ) ?? null)
+    : selectDefaultGasStationDepositAsset(assets, network, portfolio.model, catalog)
   const price = asset ? (findAssetPrice(prices, asset.assetId)?.priceUsd ?? null) : null
-  const amountDecimals = amountUnit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
-  const amountDraft = isAmountDraft(amount, amountDecimals) ? amount : null
-  const zcashMaxAsset = Boolean(
-    asset &&
-    asset.chainId === getZcashChainId(network) &&
-    (asset.fundingSource === 'transparent' || asset.fundingSource === 'shielded')
-  )
+  const nativeFeeMaxAsset = Boolean(asset && gasStationDepositPaysFeeFromNativeAsset(asset))
+  const isZcash = asset?.chainId === getZcashChainId(network)
   let sourceAvailableRaw: string | null = null
   if (asset) {
     try {
@@ -206,23 +194,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       sourceAvailableRaw = null
     }
   }
-  const tokenAmount = asset
-    ? maxSelected && zcashMaxAsset
-      ? frozenMaxRaw
-        ? formatBaseUnitDecimalAmount(frozenMaxRaw, asset.decimals)
-        : null
-      : amountDraft !== null
-        ? amountUnit === 'token'
-          ? resolveDepositTokenAmount(amountDraft, asset.decimals)
-          : usdToToken(amountDraft || '0', price, asset.decimals)
-        : null
-    : null
-  const usdAmount =
-    amountUnit === 'usd'
-      ? amountDraft
-      : tokenAmount === null
-        ? null
-        : tokenToUsd(tokenAmount, price)
   const selectedWalletId = selectedInContext ? selectedAsset!.walletId : walletId
   const selectedAccountId = selectedInContext ? selectedAsset!.accountId : accountId
   const scope =
@@ -244,90 +215,97 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           target: depositTarget
         }
       : null
-  const pair = pairInput ? resolveGasStationDepositPair(pairInput) : null
   // Route matching can ignore freshness so a stale balance still counts as quote-ready.
   const routePair = pairInput
     ? resolveGasStationDepositPair({ ...pairInput, requireFresh: false })
     : null
-  const zcashRefund = resolveGasStationDepositZcashRefund(
-    activeAccount,
-    network,
-    asset?.fundingSource
-  )
-  const assetFresh =
-    portfolio.model?.assets.find(item => item.asset.id === asset?.assetId)?.freshness === 'fresh'
-  const target =
-    receiveTargets?.scope === scope
-      ? receiveTargets.targets?.targets.find(item => item.chain.id === asset?.chainId)
-      : null
-  const family = zcashRefund ? 'zcash' : target?.chain.family
-  const refundTo = zcashRefund ?? (target && target.kind === family ? target.address : '')
-  const normalizedRefund = family === 'evm' || family === 'near' ? refundTo.toLowerCase() : refundTo
-  const catalogCredit =
-    family === 'evm' || family === 'solana' || family === 'near' || family === 'zcash'
-      ? resolveGasStationDepositGasCredit(activeAccount, family, asset?.chainId ?? '')
-      : null
-  const needsZecCredit = Boolean(
-    family === 'zcash' &&
+  const targets = receiveTargets?.scope === scope ? receiveTargets.targets : null
+  const accounts = isZcash
+    ? null
+    : resolveGasStationDepositAccounts(asset?.chainId, targets, accountCatalog)
+  const zcashRefund = isZcash
+    ? resolveGasStationDepositZcashRefund(activeAccount, network, asset?.fundingSource)
+    : null
+  const refundTo = zcashRefund ?? accounts?.refundTo
+  const catalogCredit = isZcash
+    ? resolveGasStationDepositGasCredit(accountCatalog, 'zcash', asset?.chainId ?? '')
+    : accounts?.creditAccount
+  const zecCreditKey =
+    scope &&
+    refundTo &&
     !catalogCredit &&
-    gasStationAccountNeedsZecDepositCredit(activeAccount, family, asset?.chainId ?? '')
-  )
+    asset &&
+    gasStationPrimaryNeedsZecDepositCredit(
+      accountCatalog,
+      isZcash ? 'zcash' : (accounts?.viewer?.chainFamily ?? ''),
+      asset.chainId
+    )
+      ? JSON.stringify([scope, accountCatalog?.generationId])
+      : null
+  const currentZecCredit = zecCredit?.key === zecCreditKey ? zecCredit : null
   const creditAccount =
-    family === 'zcash'
-      ? catalogCredit
-        ? catalogCredit
-        : needsZecCredit && zecCreditAddress
-          ? { chainFamily: 'zec' as const, address: zecCreditAddress }
-          : null
-      : family === 'evm' || family === 'solana' || family === 'near'
-        ? { chainFamily: family, address: normalizedRefund }
-        : null
-  const viewer =
-    family === 'zcash'
-      ? zcashViewer
-      : family === 'evm' || family === 'solana' || family === 'near'
-        ? {
-            chainFamily: family,
-            walletAddress: normalizedRefund,
-            signingMode: 'public' as const
-          }
-        : null
-  const quoteAmount =
-    tokenAmount && asset ? parsePositiveDisplayUnitAmount(tokenAmount, asset.decimals) : null
+    catalogCredit ??
+    (currentZecCredit?.address
+      ? { chainFamily: 'zec' as const, address: currentZecCredit.address }
+      : null)
+  const viewerKey =
+    scope && zcashRefund ? JSON.stringify([scope, zcashRefund, asset?.fundingSource]) : null
+  const viewer = isZcash
+    ? zcashViewer && zcashViewer.key === viewerKey
+      ? zcashViewer.viewer
+      : null
+    : accounts?.viewer
   // Reviewed inputs stay stable across live balance, freshness, and price updates.
-  const quoteInputKey = JSON.stringify([
+  const quoteKey = JSON.stringify([
     scope,
     open,
     ownedSelection,
     asset?.assetId,
     asset?.fundingSource,
-    maxSelected && zcashMaxAsset ? frozenMaxRaw : amount,
+    asset?.decimals,
+    amount,
+    frozenMaxRaw,
     amountUnit,
-    maxSelected,
-    normalizedRefund,
+    refundTo,
     creditAccount?.chainFamily,
     creditAccount?.address,
     viewer?.walletAddress,
     viewer?.signingMode,
+    accountCatalog?.generationId,
     routePair?.recipient,
     routePair?.origin.assetId,
     routePair?.destination.assetId
   ])
-  // USD conversion follows the fast ZEC price feed; that live amount is not a new quote input.
-  const quoteKey = quoteInputKey
-  const quoteAttemptFailed = failedQuoteInputKey === quoteInputKey
-  const amountWithinBalance = Boolean(
-    quoteAmount && sourceAvailableRaw && new Big(quoteAmount).lte(sourceAvailableRaw)
-  )
-  const quotedAmount = quoteState?.key === quoteKey ? quoteState.amount : null
-  const quotedAmountWithinBalance = Boolean(
-    quotedAmount && sourceAvailableRaw && new Big(quotedAmount).lte(sourceAvailableRaw)
+  const viewerError =
+    (viewerKey && viewerErrorKey === viewerKey && !viewer) || currentZecCredit?.address === null
+      ? { key: quoteKey, message: undefined }
+      : null
+  const quoteAttemptFailed = failedQuoteInputKey === quoteKey
+  const currentQuote =
+    quoteState?.key === quoteKey &&
+    Date.parse(quoteState.quote.quoteSuccessResult?.quote.deadline ?? '') > Date.now()
+      ? quoteState
+      : null
+  const {
+    amountDecimals,
+    invalidAmount,
+    tokenAmount,
+    usdAmount,
+    amountRaw: quoteAmount
+  } = resolveDepositAmountSnapshot({
+    amount,
+    unit: amountUnit,
+    price,
+    asset,
+    maximumRaw: frozenMaxRaw,
+    quotedRaw: currentQuote?.amount ?? null
+  })
+  const covered = Boolean(
+    quoteAmount && sourceAvailableRaw && BigInt(quoteAmount) <= BigInt(sourceAvailableRaw)
   )
   const shownQuote =
-    quoteState?.key === quoteKey &&
-    quotedAmountWithinBalance &&
-    Date.parse(quoteState.quote.quoteSuccessResult?.quote.deadline ?? '') > Date.now()
-      ? quoteState.quote.quoteSuccessResult?.quote
+    covered && currentQuote?.amount === quoteAmount
+      ? currentQuote.quote.quoteSuccessResult?.quote
       : null
   const quoteInputsReady = Boolean(
     open &&
@@ -338,100 +316,106 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     chains &&
     depositTarget &&
     routePair &&
-    family &&
-    normalizedRefund &&
+    refundTo &&
     creditAccount &&
-    viewer &&
-    quoteAmount &&
-    quoteAmount !== '0' &&
-    amountWithinBalance &&
-    (family === 'zcash' || target) &&
-    (family === 'evm' || family === 'solana' || family === 'near' || family === 'zcash')
+    covered
   )
-  // Stale balances are not quoted; wait for a fresh snapshot instead of skipping the request.
-  const waitingForFreshQuote = quoteInputsReady && family !== 'zcash' && !assetFresh
+  const assetFresh =
+    portfolio.model?.assets.find(item => item.asset.id === asset?.assetId)?.freshness === 'fresh'
   const quoteEligible =
     quoteInputsReady &&
-    Boolean(family === 'zcash' ? routePair : pair) &&
-    (family === 'zcash' || assetFresh) &&
+    Boolean(viewer) &&
+    (isZcash || assetFresh) &&
     !shownQuote &&
     !quoteAttemptFailed
-  const quoteLoading = Boolean(
-    !shownQuote &&
-    !quoteAttemptFailed &&
-    quoteError?.key !== quoteKey &&
-    ((family === 'zcash' && Boolean(normalizedRefund) && Boolean(quoteAmount) && !zcashViewer) ||
-      (needsZecCredit && Boolean(normalizedRefund) && Boolean(quoteAmount) && !zecCreditAddress) ||
-      waitingForFreshQuote ||
-      (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey)))
-  )
-  const source =
-    pair && portfolio.model && receiveTargets?.scope === scope
-      ? resolveWalletOwnedQuoteAsset(pair.origin, portfolio.model, receiveTargets.targets)
-      : null
-  const sendSource = source
-    ? selectWalletOwnedQuoteAssetExecution(source, 'main', undefined, true)
-    : null
+  const quoteLoading =
+    maxEstimating ||
+    Boolean(
+      !shownQuote &&
+      !quoteAttemptFailed &&
+      !viewerError &&
+      quoteError?.key !== quoteKey &&
+      ((zecCreditKey && !currentZecCredit && quoteAmount) ||
+        (quoteInputsReady && (isZcash ? !viewer : !assetFresh)) ||
+        (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey)))
+    )
   const zcashSource =
-    family === 'zcash' && asset && portfolio.model && catalog.length && sourceAvailableRaw
+    isZcash && asset && portfolio.model && routePair && refundTo && sourceAvailableRaw
       ? resolveGasStationZcashDepositSource({
           assetId: asset.assetId,
           network,
           portfolio: portfolio.model,
           catalog,
           fundingSource: asset.fundingSource,
-          refundAddress: normalizedRefund,
-          viewerAddress: zcashViewer?.walletAddress ?? null,
+          refundAddress: refundTo,
+          viewerAddress: viewer?.walletAddress ?? null,
           availableRaw: sourceAvailableRaw
         })
       : null
-  const boundSource: GasStationDepositSource | null =
-    zcashSource ??
-    (sendSource &&
-    sendSource.family !== 'bitcoin' &&
-    (sendSource.family === 'evm' || sendSource.family === 'near'
-      ? sendSource.refundAddress.toLowerCase() === normalizedRefund
-      : sendSource.refundAddress === normalizedRefund)
-      ? sendSource
-      : null)
+  const boundSource = isZcash
+    ? zcashSource
+    : routePair && portfolio.model && accounts && assetFresh
+      ? resolveGasStationDepositSource(
+          routePair.origin,
+          portfolio.model,
+          targets,
+          accounts.refundTo
+        )
+      : null
   const depositIntent: GasStationDepositIntent = {
     network,
     walletId,
     accountId,
-    amount,
+    amount: `${amountUnit}:${amount}`,
     selectedAssetId: selectedAsset?.asset.assetId ?? null,
     selectedFundingSource: selectedAsset?.asset.fundingSource ?? null,
     selectedWalletId: selectedAsset?.walletId ?? null,
     selectedAccountId: selectedAsset?.accountId ?? null
   }
   const depositIntentKey = gasStationDepositIntentKey(depositIntent)
-  amountRef.current = amount
+  amountRef.current = depositIntent.amount
   selectedAssetRef.current = selectedAsset
+  const reviewKey = JSON.stringify([depositIntentKey, quoteKey, currentQuote?.amount, feeTier])
+  const reviewKeyRef = useRef(reviewKey)
+  reviewKeyRef.current = reviewKey
+  const reviewActive = prepared?.key === reviewKey ? prepared.send : null
+  const maxSource = boundSource && boundSource.family !== 'zcash' ? boundSource : null
+  const maxDisabled =
+    !asset || busy || maxEstimating || (nativeFeeMaxAsset && !isZcash && !maxSource)
+  const maxKey = JSON.stringify([reviewKey, maxSource?.refundAddress, sourceAvailableRaw])
+  useEffect(() => {
+    setMaxEstimating(false)
+    return () => {
+      maxEstimateRef.current += 1
+    }
+  }, [maxKey])
   quoteFetchRef.current =
+    quoteEligible &&
     asset &&
     portfolio.model &&
+    depositTarget &&
     quoteAmount &&
     sourceAvailableRaw &&
     creditAccount &&
-    family &&
-    normalizedRefund &&
+    refundTo &&
     viewer
       ? {
-          assetId: asset.assetId,
-          network,
-          portfolio: portfolio.model,
-          catalog,
-          target: depositTarget,
-          amount: quoteAmount,
-          availableRaw: sourceAvailableRaw,
-          refundTo: normalizedRefund,
-          creditAccount,
-          family,
-          viewer,
-          quoteInputKey
+          key: quoteKey,
+          request: {
+            assetId: asset.assetId,
+            network,
+            portfolio: portfolio.model,
+            catalog,
+            target: depositTarget,
+            amount: quoteAmount,
+            availableRaw: sourceAvailableRaw,
+            refundTo,
+            creditAccount,
+            accountCatalog,
+            viewer
+          }
         }
       : null
-  const reviewActive = preparedKey === depositIntentKey ? preparedSend : null
 
   useEffect(() => {
     if (!open || !scope) return
@@ -457,80 +441,63 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     }
   }, [open, scope, selectedWalletId, selectedAccountId])
 
+  const fundingSource = asset?.fundingSource
+  const hasQuoteAmount = Boolean(quoteAmount)
   useEffect(() => {
-    if (!open || family !== 'zcash' || !normalizedRefund) {
+    if (!open || !viewerKey || !zcashRefund || !hasQuoteAmount) {
       setZcashViewer(null)
+      setViewerErrorKey(null)
       return
     }
-    const fundingSource = asset?.fundingSource
     if (fundingSource !== 'transparent' && fundingSource !== 'shielded') {
       setZcashViewer(null)
       return
     }
     let cancelled = false
-    setZcashViewer(null)
-    setQuoteError(null)
-    void resolveGasStationZcashQuoteViewer({ fundingSource, refundTo: normalizedRefund })
+    setViewerErrorKey(null)
+    void resolveGasStationZcashQuoteViewer({ fundingSource, refundTo: zcashRefund })
       .then(viewer => {
-        if (!cancelled) setZcashViewer(viewer)
+        if (!cancelled) setZcashViewer({ key: viewerKey, viewer })
       })
       .catch(() => {
         if (!cancelled) {
           setZcashViewer(null)
-          setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
+          setViewerErrorKey(viewerKey)
         }
       })
     return () => {
       cancelled = true
     }
-  }, [open, family, normalizedRefund, asset?.fundingSource, Boolean(quoteAmount)])
+  }, [open, viewerKey, zcashRefund, fundingSource, hasQuoteAmount])
 
   useEffect(() => {
-    if (!open || !needsZecCredit) {
-      setZecCreditAddress(null)
+    return () => {
+      const request = quoteRequestRef.current
+      if (request?.key !== quoteKey) return
+      window.clearTimeout(request.timer)
+      request.controller.abort()
+      quoteRequestRef.current = null
+    }
+  }, [quoteKey])
+
+  useEffect(() => {
+    if (!open || !zecCreditKey) {
+      setZecCredit(null)
       return
     }
     let cancelled = false
-    setZecCreditAddress(null)
-    void resolveGasStationZecBindingAddress()
+    void resolveGasStationPrimaryZecCreditAddress()
       .then(address => {
-        if (!cancelled) setZecCreditAddress(address)
+        if (!cancelled) setZecCredit({ key: zecCreditKey, address })
       })
       .catch(() => {
-        if (!cancelled) {
-          setZecCreditAddress(null)
-          setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
-        }
+        if (!cancelled) setZecCredit({ key: zecCreditKey, address: null })
       })
     return () => {
       cancelled = true
     }
-  }, [open, needsZecCredit])
-
-  useEffect(() => {
-    if (!waitingForFreshQuote) return
-    let cancelled = false
-    // Refresh the selected chain even if the wallet page is not considered active.
-    void portfolio.refresh(true, { chainIds: [asset!.chainId] }).then(async ok => {
-      if (cancelled) return
-      const latest = await portfolio.readLatest()
-      if (cancelled) return
-      const freshness = latest?.assets.find(item => item.asset.id === asset?.assetId)?.freshness
-      if (!ok || freshness !== 'fresh') {
-        setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
-      }
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [
-    waitingForFreshQuote,
-    portfolio.refresh,
-    portfolio.readLatest,
-    asset?.assetId,
-    asset?.chainId,
-    quoteKey
-  ])
+    // Index-zero ZEC identity is independent of the reviewed amount.
+  }, [open, zecCreditKey])
 
   // Quote requests are keyed by the reviewed inputs, not by changing portfolio/catalog object identity.
   // A failed request stays failed until those inputs change. Zcash sync and confirmed-balance
@@ -538,62 +505,49 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   useEffect(() => {
     if (!quoteEligible) return
     if (quoteRequestRef.current?.key === quoteKey) return
-    if (quoteRequestRef.current) {
-      window.clearTimeout(quoteRequestRef.current.timer)
-      quoteRequestRef.current.controller.abort()
-      quoteRequestRef.current = null
-    }
     const scheduled = quoteFetchRef.current
-    if (!scheduled || scheduled.quoteInputKey !== quoteKey) return
+    if (!scheduled || scheduled.key !== quoteKey) return
     const controller = new AbortController()
     setQuoteLoadingKey(quoteKey)
     // A previous failure for these inputs must not keep showing while a new quote is in flight.
     setQuoteError(null)
     const timer = window.setTimeout(() => {
       const latest = quoteFetchRef.current
-      const request = latest?.quoteInputKey === quoteKey ? latest : scheduled
+      if (latest?.key !== quoteKey) {
+        quoteRequestRef.current = null
+        setQuoteLoadingKey(current => (current === quoteKey ? null : current))
+        return
+      }
+      const { request } = latest
       void fetchGasStationDepositQuote({
-        assetId: request.assetId,
-        network: request.network,
-        portfolio: request.portfolio,
-        catalog: request.catalog,
-        target: request.target,
-        amount: request.amount,
-        availableRaw: request.availableRaw,
-        refundTo: request.refundTo,
-        creditAccount: request.creditAccount,
-        requireFresh: request.family !== 'zcash',
-        viewer: request.viewer,
+        ...request,
         signal: controller.signal
       })
         .then(quote => {
           if (controller.signal.aborted) return
           if (quote.quoteStatus === 'error') {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: quote.message ?? 'Quote unavailable' })
-          } else if (
-            quote.quoteSuccessResult &&
-            !quote.quoteSuccessResult.quote.depositMemo &&
-            Date.parse(quote.quoteSuccessResult.quote.deadline) > Date.now()
-          ) {
+            setQuoteError({ key: quoteKey, message: quoteFailureMessage(quote.message) })
+          } else if (validateGasStationDepositQuoteTerms(quote, request.amount)) {
             setQuoteState({ key: quoteKey, amount: request.amount, quote })
             setFailedQuoteInputKey(null)
             setQuoteError(null)
-            quoteRequestRef.current = null
           } else {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
+            setQuoteError({ key: quoteKey })
           }
         })
         .catch(() => {
           if (!controller.signal.aborted) {
             setFailedQuoteInputKey(quoteKey)
-            setQuoteError({ key: quoteKey, message: 'Deposit quote unavailable' })
+            setQuoteError({ key: quoteKey })
           }
         })
         .finally(() => {
-          if (!controller.signal.aborted)
+          if (!controller.signal.aborted) {
+            quoteRequestRef.current = null
             setQuoteLoadingKey(current => (current === quoteKey ? null : current))
+          }
         })
     }, 350)
     quoteRequestRef.current = { key: quoteKey, controller, timer }
@@ -602,58 +556,28 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }, [quoteEligible, quoteKey])
 
   useEffect(() => {
-    if (open) return
-    if (!quoteRequestRef.current) return
-    window.clearTimeout(quoteRequestRef.current.timer)
-    quoteRequestRef.current.controller.abort()
-    quoteRequestRef.current = null
-  }, [open])
-
-  useEffect(() => {
-    return () => {
-      if (!quoteRequestRef.current) return
-      window.clearTimeout(quoteRequestRef.current.timer)
-      quoteRequestRef.current.controller.abort()
-      quoteRequestRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    // A new quote is a new deposit try, unless the previous submit outcome is still unknown.
-    if (keepSendErrorRef.current) return
+    // Keep the uncertain-submit warning across automatic quote refreshes of the same amount.
+    // A different amount is a new deposit try and must clear that warning before the next quote.
+    if (sendErrorAmountRef.current === amount) return
+    sendErrorAmountRef.current = null
     setSendError(null)
-  }, [quoteKey])
+  }, [amount, quoteKey])
 
   useEffect(() => {
-    if (!preparedSend || (open && preparedKey === depositIntentKey)) return
-    preparedRef.current = null
-    setPreparedSend(null)
-    setPreparedKey(null)
-    if (!busyRef.current) void rejectGasStationDepositSend(preparedSend).catch(() => {})
-  }, [open, preparedSend, preparedKey, depositIntentKey])
+    if (!prepared || (open && prepared.key === reviewKey)) return
+    clearPrepared()
+    if (!busyRef.current) void rejectGasStationDepositSend(prepared.send).catch(() => {})
+  }, [open, prepared, reviewKey])
 
-  async function report(address: string, expectedScope: string) {
-    const state = useWalletStore.getState()
-    const identity = readGasStationAccountIdentitySync()
-    if (
-      !validScope ||
-      expectedScope !== scope ||
-      state.currentNetwork !== network ||
-      identity?.walletId !== walletId ||
-      identity?.accountId !== accountId
-    )
-      throw new Error('Wallet changed; return to this account before reporting')
-    return gasStationApi.reportDeposit({ deposit_address: address })
+  function clearPrepared() {
+    preparedRef.current = null
+    setPrepared(null)
   }
 
   function readDepositIntent(): GasStationDepositIntent {
-    const state = useWalletStore.getState()
-    const identity = readGasStationAccountIdentitySync()
     const selected = selectedAssetRef.current
     return {
-      network: state.currentNetwork,
-      walletId: identity?.walletId ?? null,
-      accountId: identity?.accountId ?? null,
+      ...readGasStationAccountContext(),
       amount: amountRef.current,
       selectedAssetId: selected?.asset.assetId ?? null,
       selectedFundingSource: selected?.asset.fundingSource ?? null,
@@ -668,108 +592,56 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       !scope ||
       !portfolio.model ||
       !asset ||
-      !quoteState ||
-      quoteState.key !== quoteKey ||
+      !currentQuote ||
       !shownQuote ||
       quoteLoading ||
       !boundSource ||
       !routePair ||
       !depositTarget ||
-      !quoteState.amount ||
-      !family ||
-      !normalizedRefund ||
+      !quoteAmount ||
       !creditAccount ||
-      network !== 'mainnet'
+      !selectedWalletId ||
+      !selectedAccountId
     )
       return
     busyRef.current = true
     setBusy(true)
-    keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     const startedIntent = readDepositIntent()
     const depositStillCurrent = () =>
-      openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
+      openRef.current &&
+      reviewKeyRef.current === reviewKey &&
+      isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
-      if (family === 'zcash') {
-        if (activeAccount?.walletSource.kind === 'software') {
-          const address = await resolveGasStationZecBindingAddress()
-          if (!depositStillCurrent()) return
-          await ensureGasStationAddressBound({
-            scope,
-            family: 'zec',
-            address,
-            api: gasStationApi,
-            isCurrent: depositStillCurrent,
-            bindFailureMessage:
-              'Unable to bind this refund address. Verify the active account and try again.'
-          })
-        }
-      } else if (family === 'evm' || family === 'solana' || family === 'near') {
-        await ensureGasStationAddressBound({
-          scope,
-          family,
-          address: normalizedRefund,
-          api: gasStationApi,
-          isCurrent: depositStillCurrent,
-          bindFailureMessage:
-            'Unable to bind this refund address. Verify the active account and try again.'
-        })
-      } else {
-        throw new Error(
-          'Unable to bind this refund address. Verify the active account and try again.'
-        )
-      }
-      if (!depositStillCurrent()) return
-      if (family === 'zcash') {
-        await ensureGasStationAddressBound({
-          scope,
-          family: creditAccount.chainFamily,
-          address: creditAccount.address,
-          api: gasStationApi,
-          isCurrent: depositStillCurrent,
-          bindFailureMessage:
-            'Unable to bind this refund address. Verify the active account and try again.'
-        })
-        if (!depositStillCurrent()) return
-      }
-      const send = await prepareGasStationDepositSend(
-        {
-          context: {
-            network,
-            walletId: selectedWalletId!,
-            accountId: selectedAccountId!,
-            portfolio: portfolio.model,
-            catalog,
-            target: depositTarget,
-            boundRefundAddress: boundSource.refundAddress,
-            isActive: () => {
-              const state = useWalletStore.getState()
-              const identity = readGasStationAccountIdentitySync()
-              return (
-                state.currentNetwork === network &&
-                identity?.walletId === selectedWalletId &&
-                identity?.accountId === selectedAccountId
-              )
-            },
-            feeTier
-          },
-          assetId: asset.assetId,
-          amountRaw: quoteState.amount,
-          quote: quoteState.quote,
-          source: boundSource
+      const send = await prepareGasStationDeposit({
+        context: {
+          network,
+          walletId: selectedWalletId,
+          accountId: selectedAccountId,
+          portfolio: portfolio.model,
+          catalog,
+          target: depositTarget,
+          account: activeAccount,
+          feeTier
         },
-        undefined,
-        { sendTransaction }
-      )
+        assetId: asset.assetId,
+        amountRaw: quoteAmount,
+        quote: currentQuote.quote,
+        source: boundSource,
+        accountCatalog,
+        creditAccount,
+        isCurrent: depositStillCurrent
+      })
+      if (!send) return
       if (!depositStillCurrent() || !send.context.isActive()) {
         await rejectGasStationDepositSend(send)
         return
       }
       preparedRef.current = send
-      setPreparedSend(send)
-      setPreparedKey(gasStationDepositIntentKey(startedIntent))
+      setPrepared({ send, key: reviewKey })
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : 'Unable to prepare deposit')
+      setSendError(gasStationFeedback(error, t, t('gasStation.prepareDepositFailed')))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -781,61 +653,33 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     if (!send || !reviewActive || busyRef.current) return
     busyRef.current = true
     setBusy(true)
-    keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     try {
-      const submission = await approveGasStationDepositSend(send, undefined, { sendTransaction })
-      if (
-        submission.family === 'zcash' &&
-        'step' in submission.value &&
-        submission.value.step === 'failed'
-      ) {
-        preparedRef.current = null
-        setPreparedSend(null)
-        setPreparedKey(null)
-        keepSendErrorRef.current = true
-        setSendError(submission.value.error || t('gasStation.prepareDepositFailed'))
-        return
-      }
-      if (!isBroadcastGasStationDeposit(submission)) {
-        preparedRef.current = null
-        setPreparedSend(null)
-        setPreparedKey(null)
-        keepSendErrorRef.current = true
-        setSendError(
-          'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
-        )
-        return
-      }
-      const pending = {
-        address: send.quote.depositAddress,
-        scope: JSON.stringify([network, send.context.walletId, send.context.accountId])
-      }
-      setPendingReport(pending)
-      keepSendErrorRef.current = false
-      setSendError(null)
-      toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
-      onOpenChange(false)
-      preparedRef.current = null
-      setPreparedSend(null)
-      setPreparedKey(null)
-      try {
-        onUpdate?.()
-      } catch {}
-      try {
-        await report(pending.address, pending.scope)
-      } catch (error) {
-        console.error(error)
-      }
-      setPendingReport(null)
-    } catch (error) {
-      preparedRef.current = null
-      setPreparedSend(null)
-      setPreparedKey(null)
-      keepSendErrorRef.current = true
-      setSendError(
-        `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
+      const warning = await submitGasStationDeposit(
+        send,
+        scope,
+        () => {
+          setPendingReport(true)
+          sendErrorAmountRef.current = null
+          setSendError(null)
+          toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
+          onOpenChange(false)
+          clearPrepared()
+          try {
+            onUpdate?.()
+          } catch {}
+        },
+        { sendTransaction, interact: interactWithZcashQuoteSigner },
+        t
       )
+      if (warning) {
+        clearPrepared()
+        sendErrorAmountRef.current = amount
+        setSendError(warning)
+      } else {
+        setPendingReport(false)
+      }
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -847,30 +691,34 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setAmount('')
       setAmountUnit('usd')
       setSelectedAmount(null)
-      setMaxSelected(false)
-      setFrozenMaxRaw(null)
+      resetMaximum()
       setPickerOpen(false)
       setSelectedAsset(null)
-      keepSendErrorRef.current = false
+      sendErrorAmountRef.current = null
       setSendError(null)
       setQuoteError(null)
       setFailedQuoteInputKey(null)
       setQuoteState(null)
       setZcashViewer(null)
-      setZecCreditAddress(null)
     }
   }, [open])
+
+  function resetMaximum() {
+    maxEstimateRef.current += 1
+    setMaxEstimating(false)
+    setFrozenMaxRaw(null)
+  }
 
   function changeAmount(value: string) {
     setAmount(value)
     setSelectedAmount(null)
-    setMaxSelected(false)
-    setFrozenMaxRaw(null)
+    resetMaximum()
   }
 
   function toggleAmountUnit() {
     if (!asset) return
     if (!amount) {
+      resetMaximum()
       setAmountUnit(current => (current === 'usd' ? 'token' : 'usd'))
       return
     }
@@ -884,50 +732,64 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setAmountUnit('usd')
     }
     setSelectedAmount(null)
-    setMaxSelected(false)
-    setFrozenMaxRaw(null)
+    resetMaximum()
   }
 
-  function selectMax() {
-    if (!asset) return
-    if (zcashMaxAsset) {
-      let availableRaw: string | null = null
-      try {
-        availableRaw = parseDisplayUnitAmount(asset.available, asset.decimals)
-      } catch {
-        availableRaw = null
-      }
-      const maximumRaw = availableRaw
-        ? provisionalGasStationZcashDepositMaximumRaw(availableRaw, feeTier)
-        : null
-      if (!maximumRaw) {
-        setSendError('Insufficient ZEC balance for the deposit amount and network fee')
-        return
-      }
-      const maximum = formatBaseUnitDecimalAmount(maximumRaw, asset.decimals)
-      setAmountUnit('token')
+  function fillMaximum(maximum: string, maximumRaw: string) {
+    if (amountUnit === 'usd') {
+      const nextAmount = tokenToUsd(maximum, price)
+      if (nextAmount === null) return
+      setAmount(nextAmount)
+    } else {
       setAmount(maximum)
-      setSelectedAmount(null)
-      setFrozenMaxRaw(maximumRaw)
-      setMaxSelected(true)
+    }
+    setSelectedAmount(null)
+    setFrozenMaxRaw(maximumRaw)
+  }
+
+  async function selectMax() {
+    if (!asset || maxDisabled || busyRef.current) return
+    if (!nativeFeeMaxAsset) {
+      if (sourceAvailableRaw) fillMaximum(asset.available, sourceAvailableRaw)
       return
     }
-    setAmountUnit('token')
-    setAmount(asset.available)
-    setSelectedAmount(null)
-    setMaxSelected(false)
-    setFrozenMaxRaw(null)
+    if (isZcash) {
+      const maximumRaw = sourceAvailableRaw
+        ? provisionalGasStationZcashDepositMaximumRaw(sourceAvailableRaw, feeTier)
+        : null
+      if (!maximumRaw) {
+        setSendError(t('gasStation.insufficientZecDepositFee'))
+        return
+      }
+      return fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
+    }
+    if (!maxSource) return
+    const generation = ++maxEstimateRef.current
+    const current = () =>
+      generation === maxEstimateRef.current && openRef.current && reviewKeyRef.current === reviewKey
+    setMaxEstimating(true)
+    setSendError(null)
+    try {
+      const maximumRaw = await estimateGasStationNativeDepositMaximum(maxSource, { feeTier })
+      if (current())
+        fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
+    } catch (error) {
+      if (current())
+        setSendError(gasStationFeedback(error, t, t('gasStation.prepareDepositFailed')))
+    } finally {
+      if (generation === maxEstimateRef.current) setMaxEstimating(false)
+    }
   }
 
   function selectPreset(value: string) {
     setAmountUnit('usd')
     setSelectedAmount(value)
     setAmount(Number(value).toFixed(2))
-    setMaxSelected(false)
-    setFrozenMaxRaw(null)
+    resetMaximum()
   }
 
   function presetTokenAmount(value: string) {
+    if (value === selectedAmount) return tokenAmount
     return asset ? usdToToken(value, price, asset.decimals) : null
   }
 
@@ -939,8 +801,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       context: `${network}:${walletId}:${accountId}`
     })
     setSelectedAmount(null)
-    setMaxSelected(false)
-    setFrozenMaxRaw(null)
+    resetMaximum()
     if (amountUnit === 'token' && amount && !isAmountDraft(amount, item.asset.decimals)) {
       setAmount('')
     }
@@ -948,16 +809,14 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
 
   function cancelReview() {
     if (!reviewActive) return
-    preparedRef.current = null
-    setPreparedSend(null)
-    setPreparedKey(null)
+    clearPrepared()
     void rejectGasStationDepositSend(reviewActive).catch(() => {})
   }
 
   return {
     amount,
     amountDecimals,
-    invalidAmount: amountDraft === null,
+    invalidAmount,
     amountUnit,
     selectedAmount,
     pickerOpen,
@@ -969,7 +828,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     price,
     quoteLoading,
     shownQuote,
-    quoteError,
+    quoteError: viewerError ?? quoteError,
     quoteKey,
     ownedSelection,
     boundSource,
@@ -982,6 +841,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     changeAmount,
     toggleAmountUnit,
     selectMax,
+    maxDisabled,
+    maxEstimating,
     selectPreset,
     presetTokenAmount,
     selectAsset,

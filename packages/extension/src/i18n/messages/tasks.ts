@@ -2,14 +2,9 @@ import type { MessageCatalog } from '../translator'
 
 export const tasksMessages = {
   invalidFundingResponse: [
-    'Task funding response is invalid',
-    '작업 자금 응답이 유효하지 않습니다',
-    '任務資金回應無效'
-  ],
-  invalidAddressesResponse: [
-    'Task addresses response is invalid',
-    '작업 주소 응답이 유효하지 않습니다',
-    '任務地址回應無效'
+    'Could not verify the task funding details.',
+    '작업 자금 내역을 확인하지 못했습니다.',
+    '無法驗證任務資金詳情。'
   ],
   fundingFailed: [
     'Task funding request failed',
@@ -468,7 +463,11 @@ export const tasksMessages = {
   timeLeft: ['Time left', '남은 시간', '剩餘時間'],
   spent: ['{symbol} spent', '사용한 {symbol}', '已使用的 {symbol}'],
   ofTotal: ['{amount} of {total}', '{amount} / {total}', '{amount} / {total}'],
-  mayBuy: ['Token it may buy', '구매 가능한 토큰', '可買入的代幣'],
+  tradesWithoutAsking: [
+    'Token traded without asking',
+    '별도 승인 없이 거래하는 토큰',
+    '免授權買賣的代幣'
+  ],
   tokenSpent: ['Token spent', '사용한 토큰', '已使用的代幣'],
   rawUnits: ['raw units', '최소 단위', '最小單位'],
   loadingAuthorizations: [
@@ -621,6 +620,11 @@ export const tasksMessages = {
     '每個任務都使用由 Shield 注資的新任務地址，這些地址與您的主要地址之間沒有鏈上轉帳。資金會計入總餘額，您可以隨時將資金退回 Shield。退回後，這些地址就會停用。'
   ],
   loadingAddresses: ['Loading task addresses', '작업 주소 불러오는 중', '正在載入任務地址'],
+  loadAddressesFailed: [
+    'Could not load task addresses.',
+    '작업 주소를 불러오지 못했습니다.',
+    '無法載入任務地址。'
+  ],
   noFunds: [
     'No task is holding money. Tasks start on a site you connect to.',
     '자금을 보유한 작업이 없습니다. 작업은 지갑을 연결한 사이트에서 시작합니다.',

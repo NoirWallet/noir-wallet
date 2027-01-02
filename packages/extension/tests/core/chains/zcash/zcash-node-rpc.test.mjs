@@ -2,10 +2,7 @@ import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { lightwalletd } from '../../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
 
-import {
-  lookupTransaction,
-  getTransactionConfirmations
-} from '../../../../src/lib/zcash-node-rpc.ts'
+import { lookupTransaction } from '../../../../src/infrastructure/chains/zcash/zcash-node-rpc.ts'
 
 const NODE = { nodeRpcUrl: 'https://node.example', rpcUrl: '' }
 const originalFetch = globalThis.fetch
@@ -148,14 +145,12 @@ test('classifies a mined tx as confirmed with its confirmation count', async () 
   respondOkJson({ jsonrpc: '2.0', id: 1, result: { txid: 'abc', confirmations: 12 } })
 
   assert.deepEqual(await lookupTransaction(NODE, 'abc'), { status: 'confirmed', confirmations: 12 })
-  assert.equal(await getTransactionConfirmations(NODE, 'abc'), 12)
 })
 
 test('classifies a tx with zero confirmations as mempool', async () => {
   respondOkJson({ result: { txid: 'abc', confirmations: 0 } })
 
   assert.deepEqual(await lookupTransaction(NODE, 'abc'), { status: 'mempool' })
-  assert.equal(await getTransactionConfirmations(NODE, 'abc'), 0)
 })
 
 test('treats a missing confirmations field as mempool', async () => {
@@ -168,14 +163,12 @@ test('maps the -5 RPC error to an authoritative notfound', async () => {
   respondOkJson({ error: { code: -5, message: 'No information available about transaction' } })
 
   assert.deepEqual(await lookupTransaction(NODE, 'abc'), { status: 'notfound' })
-  assert.equal(await getTransactionConfirmations(NODE, 'abc'), null)
 })
 
 test('maps any other RPC error code to a transient error', async () => {
   respondOkJson({ error: { code: -8, message: 'boom' } })
 
   assert.deepEqual(await lookupTransaction(NODE, 'abc'), { status: 'error' })
-  assert.equal(await getTransactionConfirmations(NODE, 'abc'), null)
 })
 
 test('maps a network failure to a transient error', async () => {
@@ -184,7 +177,6 @@ test('maps a network failure to a transient error', async () => {
   }
 
   assert.deepEqual(await lookupTransaction(NODE, 'abc'), { status: 'error' })
-  assert.equal(await getTransactionConfirmations(NODE, 'abc'), null)
 })
 
 test('maps a non-2xx HTTP response to a transient error', async () => {

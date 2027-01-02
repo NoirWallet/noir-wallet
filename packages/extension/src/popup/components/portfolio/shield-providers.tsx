@@ -1,13 +1,14 @@
+import type { ReactNode } from 'react'
 import nearLogo from '@/images/figma-near-confidential.svg'
 import zcashLogo from '@/images/figma-zcash-shield.svg'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
-import { shieldSupportAdapters } from '@/popup/services/shield-provider-presentation'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
+import { shieldSupportAdapters } from '@/services/shield/provider-presentation'
 
 export const SHIELD_PROVIDERS: Readonly<
   Record<
@@ -29,6 +30,25 @@ export const SHIELD_PROVIDERS: Readonly<
     logo: zcashLogo,
     tint: '#424252'
   }
+}
+
+export function ShieldProviderLabel({
+  provider,
+  detailed = false,
+  children
+}: {
+  readonly provider: ShieldProvider
+  readonly detailed?: boolean
+  readonly children?: ReactNode
+}) {
+  const { logo, name, detailName } = SHIELD_PROVIDERS[provider]
+  return (
+    <span className="inline-flex items-center gap-2">
+      <img src={logo} alt="" className="size-5 rounded" />
+      {detailed ? detailName : name}
+      {children}
+    </span>
+  )
 }
 
 export function ShieldProviderSupport({

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 export interface V1EncryptedCredentialEnvelope {
   readonly encryptedData: string
   readonly salt: string
@@ -5,12 +6,6 @@ export interface V1EncryptedCredentialEnvelope {
 }
 
 const MAX_V1_ENCRYPTED_DATA_BYTES = 4_096
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
   const keys = Object.keys(value)

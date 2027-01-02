@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { createKeystoneHardwareProvisioningClient } from '../../../src/popup/services/hardware-provisioning-client.ts'
+import { createKeystoneHardwareProvisioningClient } from '../../../src/services/hardware/hardware-provisioning-client.ts'
 
 const credential = createMultiAccountsHardwareCredential({
   type: 'multi-accounts',

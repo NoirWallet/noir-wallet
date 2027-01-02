@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import {
-  initSync,
-  WalletEngine
-} from '../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
+import { initSync, WalletEngine } from '../../src/wasm/multichain/wallet_wasm.js'
 
-const PACKAGE = new URL('../../src/infrastructure/generated/wasm/multichain/', import.meta.url)
+const PACKAGE = new URL('../../src/wasm/multichain/', import.meta.url)
 
 /**
  * The pinned multichain WASM engine, loaded in Node after the integrity check the Worker makes.

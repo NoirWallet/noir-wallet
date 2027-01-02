@@ -5,7 +5,7 @@ import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/
 import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
 import { RetainedV1HardwareInventoryCoordinator } from '../../../src/infrastructure/keyring/migration/retained-v1-hardware-inventory-coordinator.ts'
 import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
 
 const PASSWORD = 'global-hardware-password'
 const CREATED_AT = 1_700_000_000_000

@@ -9,7 +9,7 @@ import {
   type MultichainConnectionAccount,
   type MultichainConnectionAccountOption,
   type MultichainConnectionScope
-} from '@/popup/services/dapp-connection-presentation'
+} from '@/services/dapp/dapp-connection-presentation'
 import { ChainIcon } from '../common/ChainIcon'
 import { ZcashConnectionAddresses } from './ZcashConnectionAddresses'
 

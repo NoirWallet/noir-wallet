@@ -4,7 +4,7 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withActiveEvmChainId
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { createChainEndpointSettingsClient } from '../../../../src/popup/services/chain-endpoint-settings-client.ts'
+import { createChainEndpointSettingsClient } from '../../../../src/services/account/chain-endpoint-settings-client.ts'
 
 test('full endpoint updates send the expected settings snapshot for conflict detection', async () => {
   const expectedSettings = DEFAULT_CHAIN_ENDPOINT_SETTINGS

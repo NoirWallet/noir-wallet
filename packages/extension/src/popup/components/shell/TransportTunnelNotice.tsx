@@ -10,15 +10,12 @@ import {
 import { useTranslation } from '@/i18n'
 import { useSettingsStore } from '@/store/settings-store'
 import { useLocation, useNavigate } from '../../provider/Router'
-import {
-  NETWORK_SETTINGS_PATH,
-  buildNetworkSettingsOptions,
-  networkDetailsRouteState
-} from '../../services/chain-settings-options'
+import { buildNetworkSettingsOptions } from '@/services/account/chain-settings-options'
+import { NETWORK_SETTINGS_PATH, networkDetailsRouteState } from '../../pages/settings/network-route'
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
-} from '../../services/extension-prompt-surface'
+} from '@/popup/surface/extension-prompt-surface'
 
 const SETTINGS_PATH = '/security-privacy'
 

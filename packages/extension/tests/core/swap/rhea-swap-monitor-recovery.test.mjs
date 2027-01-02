@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { privateKeyToAccount } from 'viem/accounts'
 import {
   createRheaSwapSignedOrderGraph,
   parseTransactionId,
@@ -11,24 +12,29 @@ import {
   RHEA_SWAP_TRANSACTION_MONITOR_ALARM,
   RheaSwapTransactionMonitor,
   recoverSignedRheaSwapsAndPoll
-} from '../../../src/background/rhea-swap-transaction-monitor.ts'
-import { ChromeRheaSwapQuoteStore } from '../../../src/background/rhea-swap.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-swap-pending-store.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
+} from '../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
+import { ChromeRheaSwapQuoteStore } from '../../../src/background/swap/rhea/rhea-swap.ts'
+import {
+  ChromeSessionRheaSwapPendingStore,
+  omniReceiptStore
+} from '../../../src/background/swap/rhea/rhea-swap-pending-store.ts'
+import { resolveOmniAccount } from '../../../src/services/swap/omni-trade/account.ts'
+import { RHEA_MCA_MANAGER } from '../../../src/config/intents.ts'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
-import { parseConfidentialOneClickStatus } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
+import { normalizeOrderStatus } from '../../../src/services/clients/crosschain-dex/protocol.ts'
+import { parseOmniAccountResult } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
+import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
+import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/transactions/rhea-swap-asset-identity.ts'
+import { parseOmniAccountAction } from '../../../src/core/swap/rhea-swap-request.ts'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
   isRheaSwapQuoteFresh
-} from '../../../src/core/services/rhea-swap/rhea-swap-quote-validity.ts'
-import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/core/transactions/rhea-swap-quote-validity.ts'
+import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -63,6 +69,158 @@ function storage(area = 'local') {
   return values
 }
 
+for (const [operation, fromChain] of [
+  ['create', 'solana'],
+  ['create', '56'],
+  ['upgrade', 'solana']
+]) {
+  it(`does not repeat an MCA ${operation} from ${fromChain} after submission loses its response`, async test => {
+    const values = storage()
+    for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+      const original = Object.getOwnPropertyDescriptor(globalThis, key)
+      globalThis[key] = 'offline'
+      test.after(() => {
+        if (original) Object.defineProperty(globalThis, key, original)
+        else delete globalThis[key]
+      })
+    }
+    const account = `wallet.${RHEA_MCA_MANAGER}`
+    const evm = fromChain === '56' ? privateKeyToAccount(`0x${'11'.repeat(32)}`) : null
+    const depositAddress = evm
+      ? `0x${'12'.repeat(20)}`
+      : 'So11111111111111111111111111111111111111112'
+    const ethUsdt = '0xdac17f958d2ee523a2206206994597c13d831ec7'
+    let paid
+    let settlement
+    let bound = operation === 'upgrade'
+    let current = false
+    let signatures = 0
+    let submissions = 0
+    let marker
+    async function loseResponse() {
+      submissions++
+      marker = [...values.values()][0]
+      throw new Error('Timeout after broadcast')
+    }
+    const context = {
+      quoteHandle: 'rhea-quote:setup',
+      unlockEpoch: 'active',
+      walletId: 'wallet:omni',
+      accountId: 'account:omni',
+      fromChain,
+      sender: evm?.address.toLowerCase() ?? '11111111111111111111111111111111',
+      rpcUrl: 'https://near.test',
+      assertActive: async () => {},
+      async payment(chainId) {
+        if (evm && !['eip155:56', 'eip155:1'].includes(chainId)) throw new Error('Disabled network')
+        return {
+          assertActive: async () => {},
+          balance: async address => (!evm || address === ethUsdt ? '5000000' : '0'),
+          async fund({ tokenAddress, beforeBroadcast }) {
+            paid = { chainId, tokenAddress }
+            await beforeBroadcast()
+            return loseResponse()
+          }
+        }
+      },
+      async signMessage(message) {
+        signatures++
+        return evm ? evm.signMessage({ message }) : 'mock-business-signature'
+      }
+    }
+    test.mock.method(globalThis, 'fetch', async (url, init) => {
+      const path = new URL(url).pathname
+      if (path === '/multichain_lending_requests') return loseResponse()
+      if (path === '/get_multichain_lending_config')
+        return Response.json([{ key: 'GAS_FEE', value: '{"near":"100"}' }])
+      if (path === '/api/1click/status') return Response.json({ status: 'SUCCESS' })
+      const body = JSON.parse(init.body)
+      if (path === '/api/1click/quote') {
+        if (evm && body.destinationAsset.endsWith('usdt.tether-token.near'))
+          return Response.json({ message: 'No liquidity available' }, { status: 400 })
+        if (!body.dry) settlement = body.destinationAsset
+        return Response.json({
+          quoteRequest: body,
+          quote: {
+            amountIn: '1500000',
+            amountOut: body.amount,
+            depositAddress,
+            deadline: body.deadline
+          }
+        })
+      }
+      if (body.params.request_type === 'view_account') {
+        return Response.json({ result: { code_hash: (current ? 'A' : 'B').repeat(44) } })
+      }
+      const result = {
+        get_mca_by_wallet: bound ? account : null,
+        get_create_mca_fee: '1000000',
+        get_near_value: '3000000',
+        get_nonce: 1,
+        get_latest_mca_wasm_code_hash: 'A'.repeat(44)
+      }[body.params.method_name]
+      return Response.json({
+        result: { result: [...new TextEncoder().encode(JSON.stringify(result))] }
+      })
+    })
+    const run = action => resolveOmniAccount(context, action, omniReceiptStore)
+    const review = parseOmniAccountResult(await run({ kind: 'check' }))
+    assert.equal(review.kind, operation)
+    if (evm) {
+      assert.equal(review.fees.length, 4)
+      assert.equal(review.fees[0].chainId, 'eip155:1')
+      assert.equal(review.fees[0].token, 'USDT')
+      await assert.rejects(
+        run({
+          kind: 'create',
+          chainId: 'eip155:137',
+          token: 'USDT',
+          maxAmount: review.fees[0].amount
+        }),
+        /Refresh/
+      )
+      await run({ kind: 'check' })
+    } else if (operation === 'create') {
+      assert.equal(review.fees.length, 2)
+      assert.ok(review.fees.every(fee => fee.chainId.startsWith('solana:')))
+    }
+    assert.equal(signatures, 0)
+    const action =
+      operation === 'create'
+        ? parseOmniAccountAction({
+            kind: operation,
+            chainId: review.fees[0].chainId,
+            token: review.fees[0].token,
+            maxAmount: review.fees[0].amount
+          })
+        : { kind: operation, maxAmount: review.amount }
+    const [first, retry] = await Promise.all([run(action), run(action)])
+    assert.deepEqual(parseOmniAccountResult(first), {
+      kind: operation === 'create' ? 'creating' : 'upgrading'
+    })
+    assert.deepEqual(
+      marker,
+      operation === 'create'
+        ? { kind: 'creating', depositAddress }
+        : { kind: 'upgrading', mcaAccountId: account }
+    )
+    assert.deepEqual(retry, first)
+    assert.deepEqual(await run({ kind: 'check' }), first)
+    assert.equal(submissions, 1)
+    assert.equal(signatures, 1)
+    if (evm) {
+      assert.deepEqual(paid, { chainId: 'eip155:1', tokenAddress: ethUsdt })
+      assert.equal(
+        settlement,
+        '1cs_v1:near:nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1'
+      )
+    }
+    bound = current = true
+    assert.deepEqual(await run({ kind: 'check' }), { kind: 'ready', mcaAccountId: account })
+    assert.equal(values.size, 0)
+  })
+}
+
 it('recovers existing pending swap records by chain and deletes only the completed record', async () => {
   const values = storage('session')
   const quoteHandle = 'rhea-quote:monitor'
@@ -71,6 +229,12 @@ it('recovers existing pending swap records by chain and deletes only the complet
   const evmRecord = { quoteHandle, signature: 'evm-signed' }
   values.set('rhea_swap_near:rhea-quote%3Amonitor', nearRecord)
   values.set('rhea_swap_solana:rhea-quote%3Amonitor', solanaRecord)
+  values.set('rhea_swap_solana:other', solanaRecord)
+  values.set('rhea_swap_solana:ambiguous', {
+    quoteHandle: 'ambiguous',
+    transaction: 'AQ==',
+    ledgerTransaction: 'Ag=='
+  })
   values.set('rhea_swap_signature:rhea-quote%3Amonitor', evmRecord)
 
   const near = new ChromeSessionRheaSwapPendingStore('near', record => record)
@@ -81,6 +245,8 @@ it('recovers existing pending swap records by chain and deletes only the complet
   assert.deepEqual(await solana.list(), [solanaRecord])
   assert.deepEqual(await evm.list(), [evmRecord])
   assert.deepEqual(await solana.get(quoteHandle), solanaRecord)
+  await assert.rejects(solana.get('other'), /handle changed/)
+  await assert.rejects(solana.get('ambiguous'), /Ambiguous/)
 
   const broadcastSolanaRecord = { ...solanaRecord, broadcastAt: 1000 }
   await solana.put(broadcastSolanaRecord)
@@ -450,10 +616,105 @@ it('settles an external Zcash private send when catch-up marker storage is unava
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
 })
 
-it('settles the original Zcash record and retries reporting without polling a terminal order', async () => {
+it('recovers only the bound hardware Zcash broadcast after activity writes fail', async test => {
+  const values = storage()
+  for (const [key, value] of Object.entries({
+    __ENABLED_CHAIN_FEATURE_FLAGS__: ['chain.zcash'],
+    __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: false,
+    location: { href: 'chrome-extension://test/index.html', pathname: '/index.html' }
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    globalThis[key] = value
+    test.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original)
+      else delete globalThis[key]
+    })
+  }
+  chrome.runtime = {
+    id: 'test',
+    getURL: path => `chrome-extension://test${path}`,
+    async sendMessage() {}
+  }
+  chrome.storage.onChanged = { addListener() {} }
+  const { recordHardwareBroadcast } =
+    await import('../../../src/background/chains/zcash/background-zcash-tx.ts')
+  const { backgroundServices } = await import('../../../src/background/bootstrap/services.ts')
+  const { transactionRecorder } =
+    await import('../../../src/background/transactions/transaction-recorder.ts')
+  const { zcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const tx = transaction()
+  const sourceHash = tx.txHash
+  tx.txHash = ''
+  const executionId = 'execution:hardware'
+  tx.quoteBinding.executionId = executionId
+  const { quoteHandle } = tx.quoteBinding
+  const sessions = new MemoryRheaSwapQuoteSessionStore()
+  await sessions.put({
+    schemaVersion: 1,
+    quoteHandle,
+    build: { executionId },
+    request: { fromChain: 'zcash' },
+    privateSwapScope: scope
+  })
+  const restart = () => {
+    const service = new RheaSwapSessionCoordinator({}, sessions)
+    test.mock.method(service, 'readBuild', () => ({
+      executionId,
+      execution: { kind: 'zcash-transfer', depositAddress: 'deposit' },
+      request: {},
+      router: 'nearintents'
+    }))
+    return service
+  }
+  const service = restart()
+  const previous = { ...backgroundServices }
+  test.after(() => Object.assign(backgroundServices, previous))
+  backgroundServices.rheaSwapSessions = service
+  backgroundServices.rheaSwapTransactionMonitor = new RheaSwapTransactionMonitor(service, {
+    loadZcashTransactions: async () => [tx]
+  })
+  test.mock.method(zcashTxMonitor, 'addTransaction', async () => {})
+  test.mock.method(transactionRecorder, 'updateTransaction', async () => {
+    throw new Error('offline')
+  })
+  await recordHardwareBroadcast(
+    { ...scope, kind: 'swap', quoteBinding: tx.quoteBinding },
+    { ...scope, transactionId: tx.id, amount: '1' },
+    sourceHash
+  )
+  assert.equal((await sessions.get(quoteHandle)).submission.sourceHash, sourceHash)
+  assert.equal(tx.txHash, '')
+  await assert.rejects(
+    restart().readZcashTransferDeadline(quoteHandle, { hardwareAccount: scope }),
+    /already submitted/
+  )
+  const writes = []
+  const monitor = new RheaSwapTransactionMonitor(restart(), {
+    loadZcashTransactions: async () => [tx],
+    updateZcashTransaction: async (...args) => writes.push(args)
+  })
+  const other = { ...scope, accountId: 'other', accountKey: 'mainnet_wallet:monitor_other' }
+  assert.equal(await monitor.restorePendingZcashSwaps([other]), 0)
+  tx.quoteBinding.executionId = 'another'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.quoteBinding.executionId = executionId
+  tx.txHash = 'b'.repeat(64)
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.txHash = ''
+  tx.status = 'failed'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 0)
+  tx.status = 'pending'
+  assert.equal(await monitor.restorePendingZcashSwaps([scope]), 1)
+  assert.deepEqual(writes, [[scope.accountKey, tx.id, { txHash: sourceHash }]])
+  assert.equal(values.get('rhea_swap_pending_transactions')[0].transactionId, tx.id)
+})
+
+it('recovers Zcash registration after restart and retries reporting without polling a terminal order', async () => {
   const values = storage()
   const tx = transaction()
   const calls = []
+  let registrationAvailable = false
   let reportAvailable = false
   const service = {
     async canRecoverTransactionSubmission() {
@@ -463,6 +724,7 @@ it('settles the original Zcash record and retries reporting without polling a te
       return false
     },
     async recordTransactionSubmission(handle, hash) {
+      if (!registrationAvailable) throw new Error('registration unavailable')
       calls.push(`record:${handle}:${hash}`)
     },
     async reportSubmission() {
@@ -478,6 +740,7 @@ it('settles the original Zcash record and retries reporting without polling a te
     }
   }
   const options = {
+    loadZcashAccountScopes: () => [scope],
     loadZcashTransactions: async () => [tx],
     revealDestinationAsset: async assetId => calls.push(`reveal:${assetId}`),
     updateZcashTransaction: async (_key, id, updates) => {
@@ -485,10 +748,23 @@ it('settles the original Zcash record and retries reporting without polling a te
       Object.assign(tx, updates)
     }
   }
-  const monitor = new RheaSwapTransactionMonitor(service, options)
-  await monitor.restorePendingZcashSwaps([scope])
-  const pending = values.get('rhea_swap_pending_transactions')[0]
-  await monitor.check(pending)
+  const restart = () => {
+    const monitor = new RheaSwapTransactionMonitor(service, options)
+    monitor.storageRepository = {
+      async getActivePointer() {
+        return null
+      }
+    }
+    return monitor
+  }
+  await restart().handleAlarm()
+  assert.equal(tx.status, 'pending')
+  assert.equal(values.get('rhea_swap_pending_transactions')[0].transactionId, tx.id)
+  assert.equal(calls.includes('report'), false)
+
+  registrationAvailable = true
+  await restart().handleAlarm()
+  assert.ok(calls.includes(`record:${tx.quoteBinding.quoteHandle}:${tx.txHash}`))
   assert.equal(tx.status, 'success')
   assert.equal(tx.destinationTxHash, '0x' + 'b'.repeat(64))
   assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
@@ -496,13 +772,7 @@ it('settles the original Zcash record and retries reporting without polling a te
   assert.equal(calls.includes('discard'), false)
 
   reportAvailable = true
-  const resumed = new RheaSwapTransactionMonitor(service, options)
-  resumed.storageRepository = {
-    async getActivePointer() {
-      return null
-    }
-  }
-  await resumed.recheckNow()
+  await restart().recheckNow()
   assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
   assert.equal(calls.filter(call => call === 'status').length, 1)
@@ -605,6 +875,26 @@ it('retains older quote timing budgets when saving new sessions and rejects inva
     }
   }
   await store.put(current)
+  // A signed NEAR batch must keep its quote even when the quote cache reaches capacity.
+  const sessionRecords = new Map([
+    [
+      `rhea_swap_near:${encodeURIComponent(legacy.quoteHandle)}`,
+      { quoteHandle: legacy.quoteHandle, signedTransactions: [{ sourceHash: 'signed' }] }
+    ]
+  ])
+  chrome.storage.session = {
+    async get() {
+      return Object.fromEntries(sessionRecords)
+    }
+  }
+  for (let index = 0; index < 15; index += 1) {
+    await store.put({
+      ...current,
+      quoteHandle: `rhea-quote:capacity-${index}`,
+      receivedAt: index + 2
+    })
+  }
+  assert.ok(await store.get(legacy.quoteHandle))
   assert.deepEqual(
     (await new ChromeRheaSwapQuoteStore().get(legacy.quoteHandle)).request,
     legacy.request
@@ -675,7 +965,7 @@ it('clears pending monitoring and RHEA sessions on wallet reset', async () => {
   values.set('wallet_settings', { networkMode: 'mainnet' })
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   await sessions.put({ schemaVersion: 1, quoteHandle: 'rhea-quote:old' })
-  const service = new RheaSwapService({}, sessions)
+  const service = new RheaSwapSessionCoordinator({}, sessions)
   const monitor = new RheaSwapTransactionMonitor(service)
   await monitor.add({
     quoteHandle: 'rhea-quote:old',
@@ -848,7 +1138,7 @@ it('discards deleted account quotes while retaining other account sessions and j
   for (const quoteHandle of ['rhea-quote:graph', 'rhea-quote:pending', 'rhea-quote:other']) {
     await sessions.put({ schemaVersion: 1, quoteHandle })
   }
-  const service = new RheaSwapService({}, sessions)
+  const service = new RheaSwapSessionCoordinator({}, sessions)
   const monitor = new RheaSwapTransactionMonitor(service)
   monitor.repository = {
     async listRheaSwapQuoteHandlesByAccountScope(accountScope) {
@@ -921,7 +1211,7 @@ it('removes every account of one wallet without affecting another wallet', async
     ['rhea-quote:wallet-a-two', 'wallet:a', 'account:two'],
     ['rhea-quote:wallet-b-one', 'wallet:b', 'account:one']
   ]
-  const monitor = new RheaSwapTransactionMonitor(new RheaSwapService({}, sessions))
+  const monitor = new RheaSwapTransactionMonitor(new RheaSwapSessionCoordinator({}, sessions))
   monitor.repository = {
     async listRheaSwapQuoteHandlesByAccountScope(accountScope) {
       return jobs
@@ -1016,13 +1306,13 @@ it('retries a terminal graph report after restart and deduplicates concurrent se
       if (!available) throw new Error('offline')
     }
   }
-  const initial = new RheaSwapService(client, sessions)
+  const initial = new RheaSwapSessionCoordinator(client, sessions)
   await initial.retireReportedSubmission(handle)
   assert.equal(await initial.retryPendingReports(), true)
   assert.equal((await sessions.get(handle)).submission.disposeAfterReport, true)
 
   available = true
-  const resumed = new RheaSwapService(client, sessions)
+  const resumed = new RheaSwapSessionCoordinator(client, sessions)
   await Promise.all([resumed.reportSubmission(handle), resumed.reportSubmission(handle)])
   assert.equal(attempts, 2)
   assert.equal(await sessions.get(handle), null)
@@ -1054,7 +1344,7 @@ it('keeps terminal disposal when retirement overlaps an in-flight report', async
   const gate = new Promise(resolve => {
     release = resolve
   })
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async reportRaw() {
         started()
@@ -1097,7 +1387,7 @@ it('waits for an in-flight report before clearing wallet sessions', async () => 
   const gate = new Promise(resolve => {
     finishReport = resolve
   })
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async reportRaw() {
         reportStarted()

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { createNetworkModeClient } from '../../../src/popup/services/network-mode-client.ts'
+import { createNetworkModeClient } from '../../../src/services/account/network-mode-client.ts'
 
 test.describe('Network mode Popup client', () => {
   test('reads and switches only canonical global modes', async () => {

@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import {
-  BitcoinAddressBalancesCoordinator,
-  projectBitcoinAddressBalanceCatalog
-} from '../../../../src/background/bitcoin-address-balances.ts'
+globalThis.chrome = {
+  storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } }
+}
+
+const { BitcoinAddressBalancesCoordinator, projectBitcoinAddressBalanceCatalog } =
+  await import('../../../../src/background/chains/bitcoin/bitcoin-address-balances.ts')
+const { useWalletStore } = await import('../../../../src/store/wallet-store.ts')
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 
@@ -50,31 +53,39 @@ function observation(addressType, change, addressIndex, used, values) {
 }
 
 test('projects only the active Bitcoin address and excludes other derived balances', () => {
-  const catalog = projectBitcoinAddressBalanceCatalog(
-    {
-      chainAccount: {
-        scope: {
-          keyDomainId: 'key-domain:wallet',
-          accountId: 'account:0',
-          chainId
-        },
-        derivation: { scheme: 'bip84', path: "m/84'/0'/0'/0/0" }
+  const state = {
+    chainAccount: {
+      scope: {
+        keyDomainId: 'key-domain:wallet',
+        accountId: 'account:0',
+        chainId
       },
-      accountIndex: 0,
-      updatedAt: 123,
-      observations: [
-        observation('p2wpkh', false, 0, true, [{ valueRaw: '23910', confirmed: true }]),
-        observation('p2wpkh', false, 3, true, [{ valueRaw: '804', confirmed: true }]),
-        observation('p2sh-p2wpkh', false, 2, true, [{ valueRaw: '1299', confirmed: true }]),
-        observation('p2tr', false, 1, true, [{ valueRaw: '560', confirmed: true }]),
-        observation('p2pkh', false, 0, true, [{ valueRaw: '5000', confirmed: true }]),
-        observation('p2wpkh', true, 0, false, []),
-        observation('p2tr', false, 0, false, []),
-        observation('p2tr', false, 4, false, [])
-      ]
+      derivation: { scheme: 'bip84', path: "m/84'/0'/0'/0/0" }
     },
+    accountIndex: 0,
+    updatedAt: 123,
+    observations: [
+      observation('p2wpkh', false, 0, true, [{ valueRaw: '23910', confirmed: true }]),
+      observation('p2wpkh', false, 3, true, [{ valueRaw: '804', confirmed: true }]),
+      observation('p2sh-p2wpkh', false, 2, true, [{ valueRaw: '1299', confirmed: true }]),
+      observation('p2tr', false, 1, true, [{ valueRaw: '560', confirmed: true }]),
+      observation('p2pkh', false, 0, true, [{ valueRaw: '5000', confirmed: true }]),
+      observation('p2wpkh', true, 0, false, []),
+      observation('p2tr', false, 0, false, []),
+      observation('p2tr', false, 4, false, [])
+    ]
+  }
+  const catalog = projectBitcoinAddressBalanceCatalog(
+    state,
     new Set(['1111111111111111111111111111111111111111111111111111111111111111:0'])
   )
+  const active = state.observations[0]
+  expect(() =>
+    projectBitcoinAddressBalanceCatalog({
+      ...state,
+      observations: [{ ...active, utxos: [...active.utxos, ...active.utxos] }]
+    })
+  ).toThrow(/duplicate outpoint/)
 
   expect(catalog).toMatchObject({
     walletId: 'key-domain:wallet',
@@ -280,9 +291,16 @@ test('persists an address-type switch only after the target scan completes', asy
       return state
     }
   }
+  const previousReadBlocked = Promise.withResolvers()
+  const previousReadStarted = Promise.withResolvers()
   const inputReservations = {
     list: async scope => {
-      expect(scope.addressType).toBe('p2tr')
+      if (scope.addressType === 'p2wpkh') {
+        previousReadStarted.resolve()
+        await previousReadBlocked.promise
+      } else {
+        expect(scope.addressType).toBe('p2tr')
+      }
       return []
     }
   }
@@ -332,6 +350,13 @@ test('persists an address-type switch only after the target scan completes', asy
     },
     async () => networkEnabled
   )
+  useWalletStore.setState({
+    currentWalletId: chainAccount.scope.keyDomainId,
+    currentAccountId: chainAccount.scope.accountId
+  })
+  const previousRead = successful.readActive()
+  await previousReadStarted.promise
+  expect(successful.readActive()).toBe(previousRead)
   await expect(
     successful.setActive({
       walletId: chainAccount.scope.keyDomainId,
@@ -344,6 +369,9 @@ test('persists an address-type switch only after the target scan completes', asy
     availableRaw: '560'
   })
   expect(writes).toEqual(['p2tr'])
+  await expect(successful.readActive()).resolves.toMatchObject({ activeAddressType: 'p2tr' })
+  previousReadBlocked.resolve()
+  await expect(previousRead).resolves.toMatchObject({ activeAddressType: 'p2wpkh' })
 
   networkEnabled = false
   const readsBeforeDisabled = discoveryReads

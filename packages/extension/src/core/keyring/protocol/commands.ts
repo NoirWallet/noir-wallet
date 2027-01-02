@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import {
   KEYRING_ERROR_PROTOCOL_VERSION,
   KeyringError,
@@ -32,6 +33,7 @@ export const KEYRING_OPERATION_ENGINES = Object.freeze({
   'credential.lock-all': engines('zcash', 'multichain'),
   'credential.get-state': engines('zcash', 'multichain'),
   'account.derive-public': engines('multichain'),
+  'near.attached-key.create': engines('multichain'),
   'account.derive-four-meme': engines('multichain'),
   'identity.get-public': engines('zcash'),
   'signing.sign-four-meme': engines('multichain'),
@@ -67,6 +69,7 @@ export const KEYRING_OPERATION_BINDING_KINDS = Object.freeze({
   'credential.lock-all': bindingKinds('global'),
   'credential.get-state': bindingKinds('credential'),
   'account.derive-public': bindingKinds('credential'),
+  'near.attached-key.create': bindingKinds('unbound'),
   'account.derive-four-meme': bindingKinds('credential'),
   'identity.get-public': bindingKinds('credential'),
   'signing.prepare': bindingKinds('credential'),
@@ -125,22 +128,6 @@ interface CopyCommandState {
   nodes: number
   stringBytes: number
   binaryBytes: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
 }
 
 function addStringBytes(value: string, state: CopyCommandState): void {

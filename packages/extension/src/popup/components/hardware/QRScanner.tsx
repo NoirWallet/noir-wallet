@@ -32,7 +32,7 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
 
   const [cameraState, setCameraState] = useState<CameraState>('starting')
   const [progress, setProgress] = useState(0)
-  const [frameError, setFrameError] = useState<MessageKey | { detail: string } | null>(null)
+  const [frameError, setFrameError] = useState<MessageKey | null>(null)
 
   const processFrame = useCallback(() => {
     const video = videoRef.current
@@ -82,8 +82,7 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
         completedRef.current = true
         onScanRef.current(decoder.resultUR())
       } else {
-        const detail = decoder.resultError()
-        setFrameError(detail ? { detail } : 'hardware.decodeFailed')
+        setFrameError('hardware.decodeFailed')
         decoderRef.current = new URDecoder()
         setProgress(0)
       }
@@ -175,11 +174,7 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
         </div>
       )}
 
-      {frameError && (
-        <p className="text-xs text-danger text-center mt-2">
-          {typeof frameError === 'string' ? t(frameError) : frameError.detail}
-        </p>
-      )}
+      {frameError && <p className="text-xs text-danger text-center mt-2">{t(frameError)}</p>}
     </div>
   )
 }

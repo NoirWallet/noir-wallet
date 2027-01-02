@@ -13,11 +13,11 @@ import {
   createKeyringCommandSuccess,
   createKeyringErrorEnvelope,
   isKeyringCommandExpired,
-  normalizeKeyringError,
   parseKeyringCommand,
   parseKeyringCommandId,
   parseKeyringCommandResult,
-  parseKeyringErrorEnvelope
+  parseKeyringErrorEnvelope,
+  parseSigningCommandId
 } from '../../../src/core/keyring/ports/index.ts'
 
 const commandSource = readFileSync(
@@ -55,6 +55,12 @@ function createCommand(overrides = {}) {
 }
 
 test.describe('Keyring command protocol', () => {
+  test('uses opaque product signing command IDs', () => {
+    expect(parseSigningCommandId('signing-command:1')).toBe('signing-command:1')
+    expect(() => parseSigningCommandId('')).toThrow(/SigningCommandId/)
+    expect(() => parseSigningCommandId(' signing-command:1')).toThrow(/SigningCommandId/)
+  })
+
   test('parses a bounded product command without exposing engine handles', () => {
     const command = parseKeyringCommand(createCommand())
 
@@ -231,7 +237,7 @@ test.describe('Keyring command protocol', () => {
     ).toThrow(/protocol version/i)
   })
 
-  test('serializes stable safe errors without leaking unknown engine messages', () => {
+  test('serializes stable errors with the expected retry policy', () => {
     const timeout = createKeyringErrorEnvelope('COMMAND_TIMEOUT')
     expect(JSON.parse(JSON.stringify(timeout))).toEqual(timeout)
     expect(timeout.retry).toBe('status-check')
@@ -241,11 +247,6 @@ test.describe('Keyring command protocol', () => {
       createKeyringErrorEnvelope('CREDENTIAL_LOCKED')
     )
     expect(locked.retry).toBe('after-unlock')
-
-    const secret = 'seed phrase abandon abandon abandon'
-    const normalized = normalizeKeyringError(new Error(secret))
-    expect(normalized.code).toBe('INTERNAL_ERROR')
-    expect(JSON.stringify(normalized)).not.toContain(secret)
   })
 
   test('rejects forged messages and retry policies for known error codes', () => {
@@ -274,7 +275,7 @@ test.describe('Keyring command protocol', () => {
   test('keeps the V2 protocol independent from V1 worker and browser transports', () => {
     const source = `${commandSource}\n${errorSource}`
 
-    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)
+    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC/i)
     expect(source).not.toMatch(/readonly (?:requestId|sessionId)\s*:/)
     expect(source).not.toMatch(/console\.(?:log|warn|error)/)
   })

@@ -1,7 +1,5 @@
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { getSolanaNetworkConfigs, type SolanaNetworkConfig } from '@/config/networks'
 import { resolveSolanaRpcEndpointOptions } from '../managed-rpc-endpoints'
 import { createJsonRpcFailoverFetch } from '../json-rpc-failover-fetch'
@@ -17,12 +15,14 @@ export function createConfiguredSolanaRpcClient(
     candidate => candidate.chainId === network.chainId
   )?.cluster
   if (!cluster) throw new Error('Unsupported Solana chain')
-  const endpoints = resolveSolanaRpcEndpointOptions(cluster).slice(0, 5)
-  const failoverFetch = createJsonRpcFailoverFetch(endpoints, async (url, signal) => {
-    await createSolanaRpcClient({ chainId: network.chainId, rpcUrl: url }).assertExpectedChain(
-      signal
-    )
-  })
+  const failoverFetch = createJsonRpcFailoverFetch(
+    () => resolveSolanaRpcEndpointOptions(cluster).slice(0, 5),
+    async (url, signal) => {
+      await createSolanaRpcClient({ chainId: network.chainId, rpcUrl: url }).assertExpectedChain(
+        signal
+      )
+    }
+  )
   return createSolanaRpcClient(
     { chainId: network.chainId, rpcUrl: network.rpcUrl },
     undefined,

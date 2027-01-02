@@ -1,12 +1,14 @@
 import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { address, initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
+import { address, initEccLib, networks, payments, Psbt } from 'bitcoinjs-lib'
+import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
-  getBundledBitcoinAssetDefinitions
+  createInitialProductChainRegistry,
+  getBitcoinChainId,
+  getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import {
   parseTransactionId,
@@ -17,8 +19,8 @@ import {
   createBitcoinTransferGraph,
   selectBitcoinCoins
 } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { createBitcoinWalletClient } from '../../../../src/popup/services/bitcoin-wallet-client.ts'
-import { loadLedgerSigningView } from '../../../../src/popup/services/ledger-signing-view.ts'
+import { createBitcoinWalletClient } from '../../../../src/services/chains/bitcoin/bitcoin-wallet-client.ts'
+import { loadLedgerSigningView } from '../../../../src/services/hardware/ledger-signing-view.ts'
 
 initEccLib(secp256k1)
 
@@ -26,17 +28,13 @@ const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const transactionId = 'transaction:bitcoin:client'
 const segmentId = 'segment:bitcoin:client'
 const fingerprint = 'a'.repeat(64)
-const chains = createEvmBitcoinChainRegistry('mainnet')
-const assets = createAssetRegistry(chains, getBundledBitcoinAssetDefinitions('mainnet'))
-
-// SegWit v0 inputs are signed against their full previous transaction.
-function fundingTransaction(owner, valueSats) {
-  const funding = new Transaction()
-  funding.version = 2
-  funding.addInput(Buffer.alloc(32, 1), 0xffffffff)
-  funding.addOutput(address.toOutputScript(owner, networks.bitcoin), valueSats)
-  return funding
-}
+const chains = createInitialProductChainRegistry('mainnet')
+const assets = createAssetRegistry(
+  chains,
+  getBundledInitialProductAssetDefinitions('mainnet').filter(
+    asset => asset.chainId === getBitcoinChainId('mainnet')
+  )
+)
 
 function keyMaterial(digit) {
   const privateKey = Buffer.alloc(32)
@@ -50,7 +48,8 @@ function keyMaterial(digit) {
 function context(selfTransfer = false) {
   const sender = keyMaterial(1)
   const recipient = selfTransfer ? sender : keyMaterial(2)
-  const funding = fundingTransaction(sender.address, 50300)
+  const funding = bitcoinFundingTransaction(sender.address, 50300)
+  const fundingTransactionId = funding.getId()
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -68,7 +67,7 @@ function context(selfTransfer = false) {
         address: sender.address,
         derivationPath: "m/84'/0'/0'/0/0",
         publicKey: `0x${sender.publicKey.toString('hex')}`,
-        transactionId: funding.getId(),
+        transactionId: fundingTransactionId,
         outputIndex: 0,
         valueSats: '50300',
         blockHeight: 900_000
@@ -79,7 +78,9 @@ function context(selfTransfer = false) {
     selection,
     masterFingerprint: '0x01020304',
     lockTime: 900_001,
-    previousTransactions: [{ transactionId: funding.getId(), rawTransactionHex: funding.toHex() }]
+    previousTransactions: [
+      { transactionId: fundingTransactionId, rawTransactionHex: funding.toHex() }
+    ]
   })
   const graph = createBitcoinTransferGraph({
     prepared,
@@ -104,7 +105,7 @@ function context(selfTransfer = false) {
       inputs: [
         {
           index: 0,
-          transactionId: funding.getId(),
+          transactionId: fundingTransactionId,
           outputIndex: 0,
           amountSats: '50300',
           sequence: 0xfffffffd,
@@ -194,40 +195,6 @@ test('sends only a public Bitcoin intent and strictly binds the prepared review'
     }
   ])
   expect(JSON.stringify(messages)).not.toContain('commandId')
-})
-
-test('reads the selected Bitcoin account identity from the trusted extension route', async () => {
-  const sender = keyMaterial(1)
-  const messages = []
-  const client = createBitcoinWalletClient(async message => {
-    messages.push(message)
-    return {
-      result: {
-        chainId,
-        address: sender.address,
-        publicKey: `0x${sender.publicKey.toString('hex')}`,
-        addressType: 'p2wpkh'
-      }
-    }
-  })
-
-  await expect(client.getActiveIdentity()).resolves.toEqual({
-    chainId,
-    address: sender.address,
-    publicKey: `0x${sender.publicKey.toString('hex')}`,
-    addressType: 'p2wpkh'
-  })
-  expect(messages).toEqual([{ type: 'GET_BITCOIN_WALLET_IDENTITY' }])
-
-  const forged = createBitcoinWalletClient(async () => ({
-    result: {
-      chainId,
-      address: sender.address,
-      publicKey: `0x04${'11'.repeat(32)}`,
-      addressType: 'p2wpkh'
-    }
-  }))
-  await expect(forged.getActiveIdentity()).rejects.toMatchObject({ code: 'invalid-response' })
 })
 
 test('accepts a prepared self-transfer only when sender and recipient are the requested address', async () => {

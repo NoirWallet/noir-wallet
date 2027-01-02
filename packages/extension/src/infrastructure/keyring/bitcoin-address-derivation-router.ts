@@ -4,17 +4,19 @@ import type {
   DerivedBitcoinAddress
 } from '@/core/chains/bitcoin'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
+import {
+  hardwareOperations,
+  registeredCredentials
+} from '@/core/keyring/domain/hardware-capabilities'
 import type { StoredHardwareCredential } from '@/core/wallet/hardware-wallet-data'
 import { deriveLedgerBitcoinAddress } from '@/lib/ledger/bitcoin-model'
 import {
   deriveKeystoneBitcoinAccountAddress,
   deriveKeystoneMultiCoinBitcoinAddress
 } from '@/lib/keystone'
-import type {
-  CredentialRepository,
-  StorageV2ReadRepository,
-  StorageV2Snapshot
-} from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { readActiveHardwareCredential } from './active-hardware-credential-inventory'
 import type { BitcoinAddressDerivationPort } from './multichain/bitcoin-derivation-client'
 
@@ -70,6 +72,28 @@ export class BitcoinAddressDerivationRouter implements BitcoinAddressDerivationP
     assertNotCancelled(signal)
     const credential = await this.loadHardwareCredential(keyDomainId, context)
     assertNotCancelled(signal)
+    const derive = registeredCredentials(credential.vendor)?.deriveBitcoinAddress
+    if (derive) {
+      const accounts = context.snapshot.chainAccounts.filter(
+        candidate =>
+          candidate.scope.keyDomainId === keyDomainId &&
+          candidate.scope.accountId === context.snapshot.manifest.activeAccount?.accountId &&
+          candidate.scope.chainId === input.chainId
+      )
+      if (accounts.length !== 1)
+        throw new Error('Bitcoin derivation requires one active chain account')
+      const result = derive(credential, accounts[0], input, this.options.network)
+      if (
+        result.chainId !== input.chainId ||
+        result.addressType !== input.addressType ||
+        result.accountIndex !== input.accountIndex ||
+        result.change !== input.change ||
+        result.addressIndex !== input.addressIndex ||
+        (!input.change && input.addressIndex === 0 && result.address !== accounts[0].identity.value)
+      )
+        throw new Error('Bitcoin derivation does not match the active account')
+      return Object.freeze(result)
+    }
     if (credential.vendor === 'ledger') {
       if (credential.firmwareProfile !== 'multi-app' || input.addressType !== 'p2wpkh') {
         throw new Error('Ledger Bitcoin derivation requires a Native SegWit account')
@@ -220,11 +244,7 @@ export class BitcoinAddressDerivationRouter implements BitcoinAddressDerivationP
     const matches = snapshot.keyDomains.filter(candidate => candidate.id === keyDomainId)
     if (matches.length !== 1) throw new Error('Active Bitcoin KeyDomain is missing or ambiguous')
     const source = matches[0].source
-    if (
-      source.kind === 'hardware' &&
-      ((source.vendor !== 'keystone' && source.vendor !== 'ledger') ||
-        !source.capabilities.includes('bitcoin'))
-    ) {
+    if (source.kind === 'hardware' && !hardwareOperations(source, 'bitcoin')) {
       throw new Error('Active hardware Wallet has no Bitcoin derivation capability')
     }
     return Object.freeze({

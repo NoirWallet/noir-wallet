@@ -1,4 +1,4 @@
-import { decodeErc20CalldataRequest } from './evm-contract-call-classification'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 const UINT256_MAX = (1n << 256n) - 1n

@@ -78,11 +78,7 @@ export function isSubmissionKind(kind: TransportRequestKind): boolean {
  * unattended.
  */
 export function isUserAwaitedTransportKind(kind: TransportRequestKind): boolean {
-  return (
-    TRANSPORT_KIND_GROUPS[kind] === 'estimate' ||
-    isSubmissionKind(kind) ||
-    kind === 'swapPreparation'
-  )
+  return TRANSPORT_KIND_GROUPS[kind] === 'estimate' || needsProvenDestination(kind)
 }
 
 /**
@@ -352,9 +348,14 @@ function bitcoinEsploraKind(
     : null
 }
 
-/** FastNear's transfer index, which the NEAR activity list reads by account and direction. */
-function isNearTransferHistory(url: URL, method: string): boolean {
-  return method === 'POST' && /\/v0\/transfers$/.test(url.pathname)
+/** The NEAR activity list reads FastNear transfers and NearBlocks key transactions. */
+function isNearHistory(url: URL, method: string): boolean {
+  if (method === 'POST') return /\/v0\/transfers$/.test(url.pathname)
+  return (
+    method === 'GET' &&
+    /^(?:api|api-testnet)\.nearblocks\.io$/.test(url.hostname) &&
+    /^\/(?:v1\/account\/[^/]+\/txns|v3\/txns\/[^/]+)$/.test(url.pathname)
+  )
 }
 
 /** The account history reads of an Etherscan-compatible explorer. */
@@ -378,7 +379,7 @@ function endpointKind(
   return (
     SWAP_PATH_RULES.find(rule => rule.method === method && rule.path.test(url.pathname))?.kind ??
     bitcoinEsploraKind(url, method, request.bodyText) ??
-    (isNearTransferHistory(url, method) ? 'nearHistory' : null) ??
+    (isNearHistory(url, method) ? 'nearHistory' : null) ??
     (method === 'GET' && isEtherscanHistory(url) ? 'evmHistory' : null)
   )
 }

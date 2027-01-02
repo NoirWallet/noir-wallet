@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   DAppExecutionModeClientError,
   createDAppExecutionModeClient
-} from '../../../src/popup/services/dapp-execution-mode-client.ts'
+} from '../../../src/services/dapp/dapp-execution-mode-client.ts'
 
 const privateState = Object.freeze({
   mode: 'private',

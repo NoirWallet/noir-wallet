@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
   PORTFOLIO_BALANCE_FACETS,
   PORTFOLIO_BALANCE_TOTALS,
@@ -22,24 +23,6 @@ const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]*)$/
 const BALANCE_TOTAL_KEYS = Object.keys(PORTFOLIO_BALANCE_TOTALS)
 const BALANCE_FACET_KEYS = PORTFOLIO_BALANCE_FACETS.map(([field]) => field)
 const SNAPSHOT_BALANCE_KEYS = ['assetId', 'updatedAt', ...BALANCE_TOTAL_KEYS]
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 export function isPortfolioRawAmount(value: unknown): value is string {
   return (

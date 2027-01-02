@@ -1,5 +1,15 @@
 import type { Network } from '@/types'
 
+export const PRICE_CACHE_KEYS = {
+  userAssetDexPool: 'user_asset_dex_pool_cache_v1',
+  asset: 'asset_price_cache_v1',
+  batch: 'rhea_asset_price_cache_v1',
+  marketChange: 'asset_market_change_cache_v1',
+  defiLlama: 'defi_llama_market_change_cache_v1',
+  userAssetMarket: 'user_asset_market_cache_v1',
+  userAssetOneClick: 'user_asset_one_click_price_cache_v1'
+} as const
+
 let resetGeneration = 0
 let resetInProgress = false
 const pendingMutations = new Set<Promise<void>>()
@@ -8,7 +18,7 @@ export function getAssetPriceCacheStorageKey(network: Network, key: string): str
   return `asset-prices:${network}:${key}`
 }
 
-export async function resetAssetPriceCacheStorage(keys: string[]): Promise<void> {
+async function resetAssetPriceCacheStorage(keys: string[]): Promise<void> {
   resetInProgress = true
   resetGeneration += 1
   try {
@@ -69,4 +79,24 @@ export class ChromeAssetPriceCacheScope {
       pendingMutations.delete(pending)
     }
   }
+}
+
+export function clearUserAssetPriceCaches(): Promise<void> {
+  const keys = [
+    PRICE_CACHE_KEYS.userAssetDexPool,
+    PRICE_CACHE_KEYS.userAssetMarket,
+    PRICE_CACHE_KEYS.userAssetOneClick,
+    'four_meme_price_cache_v1',
+    'four_meme_quote_price_cache_v1',
+    PRICE_CACHE_KEYS.defiLlama,
+    PRICE_CACHE_KEYS.batch
+  ]
+  return resetAssetPriceCacheStorage([
+    'coin_gecko_market_change_cache_v1',
+    ...keys.flatMap(key => [
+      key,
+      getAssetPriceCacheStorageKey('mainnet', key),
+      getAssetPriceCacheStorageKey('testnet', key)
+    ])
+  ])
 }

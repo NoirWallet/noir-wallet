@@ -66,6 +66,36 @@ export const dappMessages = {
     '승인 요청을 불러올 수 없습니다',
     '無法取得核准請求'
   ],
+  gasReadyRetry: [
+    'Gas arrived but the transaction was not submitted. Try again.',
+    'Gas가 도착했지만 트랜잭션이 제출되지 않았습니다. 다시 시도하세요.',
+    'Gas 已到帳，但交易尚未提交，請再試一次。'
+  ],
+  reviewUpdatedConfirmAgain: [
+    'The review was updated. Confirm it again.',
+    '審核內容已更新，請再次確認。',
+    '审核内容已更新，请再次确认。'
+  ],
+  gasInsufficientAfterFunding: [
+    'The current fee is higher than the gas that arrived. Lower the fee, or reject and try again from the dApp.',
+    '현재 수수료가 도착한 Gas보다 높습니다. 수수료를 낮추거나 거부 후 dApp에서 다시 시도하세요.',
+    '目前手續費高於已到帳的 Gas。請降低手續費，或拒絕後從 dApp 重新發起。'
+  ],
+  rejectKeepsGas: [
+    'Rejecting only cancels the transaction; the requested gas is still sent to your address.',
+    '거부하면 트랜잭션만 취소되며, 요청된 Gas는 여전히 주소로 전송됩니다.',
+    '拒絕只會取消交易，已請求的 Gas 仍會發送到你的地址。'
+  ],
+  feeCoversBatch: [
+    'The fee covers all {count} transactions in this request',
+    '이 수수료는 요청의 {count}개 트랜잭션 모두를 포함합니다',
+    '費用包含本次請求的 {count} 筆交易'
+  ],
+  gasArrived: [
+    'Gas has arrived. Confirm to continue this transaction.',
+    'Gas가 도착했습니다. 이 트랜잭션을 계속하려면 확인하세요.',
+    'Gas 已到帳，確認後繼續本次交易。'
+  ],
   feeEstimateFailed: ['Fee estimation failed', '수수료를 추정하지 못했습니다', '無法預估手續費'],
   feePreviewUnavailable: [
     'Fee preview is unavailable',
@@ -83,14 +113,14 @@ export const dappMessages = {
     '錢包傳回的手續費檢閱資料無效'
   ],
   invalidCapReview: [
-    'The wallet returned an invalid spending cap review',
-    '지갑에서 잘못된 사용 한도 검토 정보를 반환했습니다',
-    '錢包傳回的支出上限檢閱資料無效'
+    'Could not verify the spending cap.',
+    '지출 한도를 확인할 수 없습니다.',
+    '無法驗證支出上限。'
   ],
   invalidTransferReview: [
-    'The wallet returned an invalid transfer review',
-    '지갑에서 잘못된 이체 검토 정보를 반환했습니다',
-    '錢包傳回的轉帳檢閱資料無效'
+    'Could not verify the transfer details.',
+    '이체 정보를 확인할 수 없습니다.',
+    '無法驗證轉帳詳情。'
   ],
   updateRouteFailed: [
     'The transfer route could not be updated',
@@ -178,7 +208,6 @@ export const dappMessages = {
     '尚未選擇帳戶。請點選「編輯帳戶」來選擇。'
   ],
   deselectOptional: ['Deselect optional', '선택 항목 해제', '取消勾選非必要項目'],
-  deselectAll: ['Deselect all', '전체 선택 해제', '取消全選'],
   selectAll: ['Select all', '전체 선택', '全選'],
   privacyNotice: ['Privacy notice:', '개인정보 보호 안내:', '隱私提醒：'],
   linkAccounts: [
@@ -187,6 +216,8 @@ export const dappMessages = {
     '此網站將能查看所有已選帳戶的地址和餘額，並可將這些帳戶相互關聯。'
   ],
   addNetwork: ['Add network', '네트워크 추가', '新增網路'],
+  addAndSwitch: ['Add & Switch', '추가 및 전환', '新增並切換'],
+  connectAndSwitch: ['Connect & Switch', '연결 및 전환', '連線並切換'],
   switchNetwork: ['Switch network', '네트워크 전환', '切換網路'],
   confirmSwitchNetwork: ['Switch Network', '네트워크 전환', '切換網路'],
   unknownNetwork: ['Unknown network', '알 수 없는 네트워크', '未知網路'],
@@ -197,6 +228,21 @@ export const dappMessages = {
   ],
   reject: ['Reject', '거절', '拒絕'],
   invalidRequest: ['Invalid request', '잘못된 요청', '無效的請求'],
+  readModeFailed: [
+    'Unable to load account mode',
+    '계정 모드를 불러올 수 없습니다',
+    '無法載入帳戶模式'
+  ],
+  decisionFailed: [
+    'Could not confirm the request. Check its status before trying again.',
+    '요청을 확인하지 못했습니다. 다시 시도하기 전에 상태를 확인하세요.',
+    '無法確認請求，請先檢查狀態再重試。'
+  ],
+  rejectionFailed: [
+    'Could not send your rejection. Close this window and check the site.',
+    '거절을 전달하지 못했습니다. 이 창을 닫고 사이트에서 확인하세요.',
+    '無法送出拒絕決定，請關閉此視窗並回到網站確認。'
+  ],
   loadApprovalFailed: [
     'Unable to load this approval request.',
     '이 승인 요청을 불러올 수 없습니다.',
@@ -347,24 +393,24 @@ export const dappMessages = {
   signingAccount: ['Signing account', '서명 계정', '簽署帳戶'],
   sendFromShield: ['Send from Shield', 'Shield에서 전송', '從 Shield 發送'],
   receiveIntoShield: ['Receive into Shield', 'Shield로 받기', '收款至 Shield'],
-  createMcaAccount: ['Create MCA account', 'Create MCA account', 'Create MCA account'],
+  createMcaAccount: ['Create MCA account', 'MCA 계정 만들기', '建立 MCA 帳戶'],
   createMcaAccountSummary: [
     'Create a cross-chain account for this four.meme receiving address.',
-    'Create a cross-chain account for this four.meme receiving address.',
-    'Create a cross-chain account for this four.meme receiving address.'
+    '이 four.meme 수신 주소에 대한 크로스체인 계정을 만드세요.',
+    '為此 four.meme 收款地址建立跨鏈帳戶。'
   ],
   reviewMcaAccount: [
     'Review this MCA account setup.',
-    'Review this MCA account setup.',
-    'Review this MCA account setup.'
+    'MCA 계정 설정을 확인하세요.',
+    '請檢閱此 MCA 帳戶設定。'
   ],
-  mcaReceivingAddress: ['Receiving address', 'Receiving address', 'Receiving address'],
-  mcaSetupFee: ['Account setup fee', 'Account setup fee', 'Account setup fee'],
-  mcaPayerAccount: ['Paid from main account', 'Paid from main account', 'Paid from main account'],
+  mcaReceivingAddress: ['Receiving address', '수신 주소', '收款地址'],
+  mcaSetupFee: ['Account setup fee', '계정 설정 수수료', '帳戶設定費'],
+  mcaPayerAccount: ['Paid from main account', '기본 계정에서 결제', '由主帳戶支付'],
   invalidMcaAccount: [
     'The MCA account setup request is invalid or expired.',
-    'The MCA account setup request is invalid or expired.',
-    'The MCA account setup request is invalid or expired.'
+    'MCA 계정 설정 요청이 잘못되었거나 만료되었습니다.',
+    'MCA 帳戶設定請求無效或已過期。'
   ],
   transferSummary: [
     '{amount} {symbol} to {address} on {network}',
@@ -403,14 +449,14 @@ export const dappMessages = {
     '無法取得 Gas 費補充資訊。請拒絕此請求後再試一次。'
   ],
   gasAccountFailed: [
-    'Unable to load the funding account. Try again.',
-    '출금 계정을 불러올 수 없습니다. 다시 시도하세요.',
-    '無法載入出資帳戶。請再試一次。'
+    'Unable to load the funding account.',
+    '출금 계정을 불러올 수 없습니다.',
+    '無法載入出資帳戶。'
   ],
   gasCheckFailed: [
-    'Unable to check gas funding. Try again.',
-    '가스비 충전 상태를 확인할 수 없습니다. 다시 시도하세요.',
-    '無法檢查 Gas 費補充狀態。請再試一次。'
+    'Unable to check gas funding.',
+    '가스비 충전 상태를 확인할 수 없습니다.',
+    '無法檢查 Gas 費補充狀態。'
   ],
   currentGas: ['Current Gas', '현재 가스비 잔액', '目前 Gas 餘額'],
   maximumGas: ['Maximum Gas', '최대 가스비', '最高 Gas 費'],

@@ -1,3 +1,7 @@
+import {
+  isZcashHardwareKeySource,
+  zcashDeviceOperations
+} from '@/core/keyring/domain/hardware-capabilities'
 import type { FundingSource, KeySource, ZcashBalance } from '../../types/wallet'
 import { getFundingBalance, type FundingBalance } from './funding-balance'
 
@@ -11,8 +15,10 @@ export function getFundingSourceUnavailableReason(
   keySource: KeySource | undefined,
   source: FundingSource
 ): string | undefined {
-  return keySource === 'keystone' && source === 'transparent'
-    ? 'Transparent funding is not supported by Keystone.'
+  return source === 'transparent' &&
+    isZcashHardwareKeySource(keySource) &&
+    zcashDeviceOperations(keySource).transparent !== true
+    ? 'Transparent funding is not supported by this account.'
     : undefined
 }
 

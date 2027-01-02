@@ -23,6 +23,7 @@
     "type-check": "pnpm -r type-check",
     "knip": "knip --no-config-hints",
     "lint:eslint": "eslint",
+    "lint:architecture": "node scripts/check-extension-boundaries.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",

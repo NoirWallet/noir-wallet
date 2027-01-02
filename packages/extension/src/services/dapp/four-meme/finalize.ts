@@ -1,0 +1,68 @@
+import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
+import { RHEA_API_URL } from '@/config/intents'
+import { FourMemeRheaError, postFourMemeRheaJson } from './rhea'
+import { readFinalizedFourMemeExecution, type FourMemeFinalizedExecution } from './finalize-parse'
+
+const OMNI_TRADE_FINALIZE_URL = `${RHEA_API_URL}/crosschain/swap/omnitrade/finalize`
+
+/**
+ * Omni Trade Privacy Mode builds return a message to sign, not a broadcastable
+ * transaction. After the wallet signs, finalize produces the source-chain payload.
+ */
+export async function finalizeFourMemeOmniTrade(input: {
+  readonly signature: string
+  readonly messageToSign: string
+  readonly amount: string
+  readonly onFailure: (diagnostic: {
+    stage: 'signature' | 'finalize-http' | 'finalize-parse'
+    message: string
+    httpStatus?: number
+    envelopeCode?: number | null
+  }) => Promise<void>
+}): Promise<FourMemeFinalizedExecution> {
+  const signature = input.signature.replace(/^0x/i, '')
+  if (!/^[a-f\d]{130}$/i.test(signature)) {
+    await input.onFailure({
+      stage: 'signature',
+      message: 'Privacy Mode signature is invalid.'
+    })
+    throw new Error('Privacy Mode signature is invalid.')
+  }
+  let data: unknown
+  try {
+    data = await postFourMemeRheaJson(
+      OMNI_TRADE_FINALIZE_URL,
+      {
+        signature,
+        mcaSigning: { messageToSign: input.messageToSign }
+      },
+      'Privacy Mode finalize failed.'
+    )
+  } catch (error) {
+    const rhea = error instanceof FourMemeRheaError ? error : null
+    await input.onFailure({
+      stage: 'finalize-http',
+      message: 'Privacy Mode finalize failed.',
+      ...(rhea
+        ? {
+            httpStatus: rhea.status,
+            envelopeCode: rhea.code
+          }
+        : {})
+    })
+    throw new Error('Privacy Mode finalize failed.')
+  }
+  try {
+    const finalized = readFinalizedFourMemeExecution(data, input.amount)
+    if (finalized.approve && finalized.approve.to.toLowerCase() !== FOUR_MEME_BSC_ZEC) {
+      throw new Error('Shield approve token does not match Binance-Peg ZEC.')
+    }
+    return finalized
+  } catch (error) {
+    await input.onFailure({
+      stage: 'finalize-parse',
+      message: 'Privacy Mode finalize failed.'
+    })
+    throw error
+  }
+}

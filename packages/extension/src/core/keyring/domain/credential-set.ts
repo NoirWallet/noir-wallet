@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseKeyDomainId, type KeyDomainId } from './key-domain'
 import {
   parseHardwareCredentialMetadata,
@@ -18,10 +19,8 @@ export type CredentialGenerationId = string & {
 export type VerificationAnchorRef = string & { readonly [verificationAnchorRefBrand]: true }
 export type EngineCredentialRef = string & { readonly [engineCredentialRefBrand]: true }
 export type CredentialEngine = 'zcash' | 'multichain'
-export type CredentialSetSource = 'software' | 'private-key' | 'hardware'
 export type MnemonicWordCount = 12 | 24
 export type ZcashSeedPolicy = 'direct-bip39-v1'
-export type PrivateKeyChainFamily = 'eip155' | 'bip122' | 'solana' | 'near'
 export type PrivateKeyBitcoinNetwork = 'mainnet' | 'testnet'
 
 export type PrivateKeyCredentialScope =
@@ -87,22 +86,6 @@ export interface CredentialEnvelopeAad {
   readonly credentialGenerationId: CredentialGenerationId
   readonly credentialRef: EngineCredentialRef
   readonly formatVersion: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
 }
 
 function parseIdentifier<T extends string>(value: unknown, label: string): T {

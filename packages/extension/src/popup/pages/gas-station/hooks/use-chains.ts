@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useWalletStore } from '@/store/wallet-store'
 import { useGasStationChainStore } from '@/store/gas-station-store'
-import type { GasStationApi } from '../api/endpoints'
-import { filterSupportedGasStationChains, gasStationCatalogNetwork } from '../supported-chains'
+import type { GasStationApi } from '@/services/gas-station/api/endpoints'
+import {
+  filterSupportedGasStationChains,
+  gasStationCatalogNetwork
+} from '@/core/gas-station/supported-chains'
 
 type Chain = Awaited<ReturnType<GasStationApi['chains']>>[number]
 type Snapshot = Readonly<{

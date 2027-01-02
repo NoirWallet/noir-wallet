@@ -1,21 +1,28 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
   "exclude": ["exports", "nsExports", "types", "nsTypes", "enumMembers", "duplicates"],
   "workspaces": {
     "packages/docs": {
       "entry": ["examples/*.ts"]
     },
     "packages/extension": {
+      "vite": { "config": [] },
       "entry": [
-        "src/background/index.ts",
-        "src/content-script/index.ts",
-        "src/content-script/inject-provider.ts",
-        "src/popup/main.tsx",
-        "src/offscreen/offscreen.ts"
+        "vite.config.ts!",
+        "manifest.config.ts!",
+        "../../scripts/extension-release.mjs!",
+        "../../scripts/extract-changelog.mjs!",
+        "src/background/index.ts!",
+        "src/content-script/index.ts!",
+        "src/content-script/inject-provider.ts!",
+        "src/infrastructure/transport/providers/*/index.ts!",
+        "src/popup/main.tsx!",
+        "src/offscreen/offscreen.ts!"
       ],
-      "project": ["src/**/*.ts", "src/**/*.tsx"]
+      "project": ["src/**/*.ts!", "src/**/*.tsx!"]
     }
   },
-  "ignore": ["packages/extension/src/lib/wasm-pkg/**"],
+  "ignore": ["packages/extension/src/wasm/zcash/**"],
   "ignoreDependencies": ["@types/chrome", "buffer", "tailwindcss", "tw-animate-css", "util"]
 }

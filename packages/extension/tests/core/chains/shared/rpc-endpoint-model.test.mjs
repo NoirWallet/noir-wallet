@@ -3,16 +3,16 @@ import { expect } from '@playwright/test'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   findChainEndpointOverride,
-  setActiveChainEndpointSettings,
   withoutSavedChainRpcEndpoint
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { setActiveChainEndpointSettings } from '../../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import {
   buildRpcSelectionSettings,
   getRpcAutoFirstEndpoint,
   getSavedRpcEndpoints
-} from '../../../../src/popup/services/rpc-endpoint-model.ts'
+} from '../../../../src/services/account/rpc-endpoint-model.ts'
 import { NETWORKS } from '../../../../src/config/networks.ts'
-import { getNetworkConfig } from '../../../../src/lib/runtime-network.ts'
+import { getNetworkConfig } from '../../../../src/infrastructure/chains/runtime-network.ts'
 import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 
 const arbitrum = {

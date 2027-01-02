@@ -18,7 +18,7 @@ export function TokenSelectorContent({
     <>
       <DialogTitle className="sr-only">{title}</DialogTitle>
       <PageHeader title={title} showBack onBack={onBack} />
-      <div className="min-h-0 flex-1 px-4 pb-2">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-2">{children}</div>
     </>
   )
 }
@@ -26,11 +26,13 @@ export function TokenSelectorContent({
 export function TokenSelectorDialog({
   open,
   onOpenChange,
+  position = 'fullscreen',
   title,
   children
 }: {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
+  readonly position?: 'fullscreen' | 'bottom'
   readonly title?: string
   readonly children: ReactNode
 }) {
@@ -38,12 +40,15 @@ export function TokenSelectorDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        position="fullscreen"
+        position={position}
+        fixedHeight={position === 'bottom'}
         scroll="body"
         showCloseButton={false}
         className="gap-0 p-0"
       >
-        <DialogDescription className="sr-only">{t('common.chooseAsset')}</DialogDescription>
+        <DialogDescription className="sr-only">
+          {position === 'bottom' ? t('common.modal') : t('common.chooseAsset')}
+        </DialogDescription>
         <TokenSelectorContent title={title} onBack={() => onOpenChange(false)}>
           {children}
         </TokenSelectorContent>

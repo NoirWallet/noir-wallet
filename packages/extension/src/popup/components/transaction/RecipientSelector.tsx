@@ -2,13 +2,16 @@ import { useTranslation } from '@/i18n'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
-import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getAccountAddress } from '@/core/chains/registry/addresses'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
+import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { useAddressBookStore } from '@/store/address-book-store'
+import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
+import { watchIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { useWalletStore } from '@/store/wallet-store'
 import { useZcashReceivingWallets } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -17,7 +20,7 @@ import {
   getAddressBookContactIconChain,
   getAddressBookNetworkChoice,
   getAddressBookNetworkChoices
-} from '@/popup/services/address-book-network'
+} from '@/services/send/address-book-network'
 import { TransactionNotice } from './TransactionNotice'
 import { ChainIcon } from '../common/ChainIcon'
 import { Button } from '../ui/button'
@@ -28,16 +31,18 @@ import { PageTabsList, PageTabsTrigger } from '../common/PageTabs'
 import { Tooltip } from '../ui/tooltip'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { useZcashFundingLabels, ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
-import { zcashAddressSource } from '@/popup/services/account-network-presentation'
-import { buildAccountSwitcherGroups } from '@/popup/services/account-list-model'
+import { zcashAddressSource } from '@/services/account/account-network-presentation'
+import { buildAccountSwitcherGroups } from '@/services/account/account-list-model'
 import {
   buildMyAccountRecipientGroups,
   buildMyWalletRecipientGroups,
   buildSavedRecipientList,
-  getMyAccountRecipientUnavailableReason
-} from '@/popup/services/recipient-selector-model'
+  getMyAccountRecipientUnavailableReason,
+  resolveSavedRecipientExecutionMode
+} from '@/services/send/recipient-selector-model'
 
 const EMPTY_ADDRESSES: readonly string[] = Object.freeze([])
+const EMPTY_INCOGNITO_SCOPES: readonly DAppExecutionModeScope[] = Object.freeze([])
 function addressSchemeLabel(scheme: string): string | null {
   const labels: Readonly<Record<string, string>> = Object.freeze({
     'bitcoin-p2pkh': 'Legacy',
@@ -94,6 +99,7 @@ export function RecipientSelector({
 }) {
   const contacts = useAddressBookStore(state => state.contacts)
   const zcashFundingLabels = useZcashFundingLabels()
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
   const wallets = useWalletStore(state => state.wallets)
   const importedAccountPreferences = useSettingsStore(state => state.importedAccountPreferences)
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
@@ -160,12 +166,43 @@ export function RecipientSelector({
   }, [chainId])
 
   const receivingWallets = useZcashReceivingWallets(DEFAULT_NETWORK)
+  const setupEntries = useIncognitoSetupStore(state => state.entries)
+  const incognitoScopes = useMemo(() => {
+    if (!catalog) return EMPTY_INCOGNITO_SCOPES
+    const scopes: DAppExecutionModeScope[] = []
+    for (const account of catalog.accounts) {
+      const network = account.networks.find(candidate => candidate.chain.id === chainId)
+      if (!getAccountAddress(network, 'private')) continue
+      scopes.push({
+        network: currentNetwork,
+        keyDomainId: account.walletId,
+        accountId: account.accountId
+      })
+    }
+    return scopes
+  }, [catalog, chainId, currentNetwork])
+  useEffect(() => {
+    const unsubscribe = incognitoScopes.map(watchIncognitoSetup)
+    return () => {
+      for (const stop of unsubscribe) stop()
+    }
+  }, [incognitoScopes])
+  const incognitoReadyAccountKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const scope of incognitoScopes) {
+      if (setupEntries.get(incognitoSetupScopeKey(scope)) === 'complete') {
+        keys.add(`${scope.keyDomainId}:${scope.accountId}`)
+      }
+    }
+    return keys
+  }, [incognitoScopes, setupEntries])
   const accountGroups = useMemo(
     () =>
       buildMyAccountRecipientGroups(catalog, chainId, excludeAddresses, {
         wallets: receivingWallets,
         includeUnavailableAccounts,
-        includeCurrentAccount
+        includeCurrentAccount,
+        incognitoReadyAccountKeys
       }),
     [
       catalog,
@@ -173,7 +210,8 @@ export function RecipientSelector({
       receivingWallets,
       excludeAddresses,
       includeUnavailableAccounts,
-      includeCurrentAccount
+      includeCurrentAccount,
+      incognitoReadyAccountKeys
     ]
   )
   const savedRecipients = useMemo(
@@ -207,7 +245,6 @@ export function RecipientSelector({
         )
     return accounts.length > 0 ? [{ ...wallet, accounts }] : []
   })
-  const isEvm = chainId.startsWith('eip155:')
   const visibleRecipients = savedRecipients.filter(contact =>
     `${contact.name} ${contact.address}`.toLowerCase().includes(normalizedQuery)
   )
@@ -282,7 +319,7 @@ export function RecipientSelector({
                                 address,
                                 sendingAddress,
                                 disablePrivateExecutionAddresses,
-                                isEvm ? recipientExecutionMode : undefined
+                                recipientExecutionMode
                               )
                               const addressType = address.executionMode
                                 ? address.executionMode === 'private'
@@ -318,7 +355,7 @@ export function RecipientSelector({
                                       </span>
                                     )
                                   )}
-                                  {isEvm && address.executionMode && (
+                                  {address.executionMode && (
                                     <span className="flex shrink-0 items-center gap-1.5 text-sm">
                                       {address.executionMode === 'private' ? (
                                         <ExecutionAccountBadge mode="private" iconOnly />
@@ -336,12 +373,12 @@ export function RecipientSelector({
                                     </span>
                                   )}
                                   <p
-                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${isEvm ? 'text-right' : ''}`}
+                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${address.executionMode ? 'text-right' : ''}`}
                                     title={address.value}
                                   >
                                     {formatSortAddress(address.value)}
                                   </p>
-                                  {!isEvm && (
+                                  {!address.executionMode && (
                                     <Icon
                                       icon="lucide:arrow-right"
                                       width={14}
@@ -412,22 +449,18 @@ export function RecipientSelector({
               </button>
             )}
             {visibleRecipients.map(contact => {
-              const recipientRole = isEvm
-                ? resolveEvmAddressRole(contact.address, chainId, catalog?.accounts)
-                : 'unknown'
               const unavailableReason = getMyAccountRecipientUnavailableReason(
                 {
                   value: contact.address,
-                  executionMode:
-                    recipientRole === 'public'
-                      ? 'main'
-                      : recipientRole === 'confidential'
-                        ? 'private'
-                        : undefined
+                  executionMode: resolveSavedRecipientExecutionMode(
+                    contact.address,
+                    chainId,
+                    catalog?.accounts
+                  )
                 },
                 sendingAddress,
                 disablePrivateExecutionAddresses,
-                isEvm ? recipientExecutionMode : undefined
+                recipientExecutionMode
               )
               const addressButton = (
                 <button

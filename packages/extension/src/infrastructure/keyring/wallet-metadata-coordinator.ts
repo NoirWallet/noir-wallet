@@ -14,10 +14,10 @@ import {
 } from '@/infrastructure/persistence/schema'
 import {
   STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
-  type StorageV2GenerationId,
-  type StorageV2Repository
-} from '@/ports/repositories'
+  type StorageV2GenerationId
+} from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 
 export interface WalletMetadataCoordinatorOptions {
   readonly credentialRepository: CredentialRepository

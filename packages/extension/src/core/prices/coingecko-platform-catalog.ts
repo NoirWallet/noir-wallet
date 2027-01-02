@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 export const COIN_GECKO_ASSET_PLATFORMS_URL = 'https://api.coingecko.com/api/v3/asset_platforms'
 
 const MAXIMUM_ASSET_PLATFORMS = 2_048
@@ -10,10 +11,6 @@ const EVM_CHAIN_ID_PATTERN = /^eip155:([1-9][0-9]*)$/
 interface AssetPlatformCatalog {
   readonly fetchedAt: number
   readonly platformByChainId: ReadonlyMap<string, string | null>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parseAssetPlatformCatalog(value: unknown, fetchedAt: number): AssetPlatformCatalog {

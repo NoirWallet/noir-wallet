@@ -222,6 +222,7 @@ export function createSolanaRpcClient(
       | 'getBalance'
       | 'getLatestBlockhash'
       | 'getBlockHeight'
+      | 'isBlockhashValid'
       | 'getFeeForMessage'
       | 'simulateTransaction'
       | 'getTokenAccountsByOwner'
@@ -348,6 +349,22 @@ export function createSolanaRpcClient(
           'Solana last valid block height'
         )
       })
+    },
+    isBlockhashValid: async (blockhash: string, signal?: AbortSignal) => {
+      const result = await request(
+        'isBlockhashValid',
+        [parseBase58Bytes(blockhash, 32, 'Solana blockhash'), { commitment: 'confirmed' }],
+        signal
+      )
+      if (
+        !isRecord(result) ||
+        !hasExactKeys(result, ['context', 'value']) ||
+        typeof result.value !== 'boolean'
+      ) {
+        throw new SolanaRpcError('invalid-response', 'Invalid Solana blockhash status')
+      }
+      parseContext(result.context)
+      return result.value
     },
     getBlockHeight: async (signal?: AbortSignal) =>
       parseSafeUnsignedInteger(

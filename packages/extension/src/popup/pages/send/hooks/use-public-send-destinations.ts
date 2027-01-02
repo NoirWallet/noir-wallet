@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { SendAsset } from '@/services/send/send-asset-order'
+import {
+  createCrossChainSendCapabilities,
+  supportsCrossChainSendSource,
+  getCrossChainSendDestinationCandidates,
+  listPublicSendRouteChains
+} from '@/services/send/cross-chain-send-assets'
+import { loadEvmSendDestinationCatalogs } from '@/services/send/evm-send-catalog'
+import {
+  buildPublicSendDestinationNetworks,
+  type PublicSendNetworkChain
+} from '@/services/send/public-send-networks'
+
+const crossChainCapabilities = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
+
+export function usePublicSendDestinations(input: {
+  readonly selection: SendAsset | null | undefined
+  readonly currentNetwork: 'mainnet' | 'testnet'
+  readonly storageV2Account: AccountNetworksView | null | undefined
+  readonly shieldActive: boolean
+  readonly assetPickerOpen: boolean
+  readonly sendEntryKey: string
+  readonly accountSendChains: readonly PublicSendNetworkChain[]
+  readonly zcashNetworkOption: {
+    readonly chainId: string
+    readonly name: string
+    readonly icon: string
+  } | null
+  readonly publicZcash: boolean
+}) {
+  const [destinationCacheAttempt, requestDestinationCache] = useState(0)
+  const [, refreshDestinationSupport] = useState(0)
+  const supportsCrossChainDestination = Boolean(
+    input.selection && supportsCrossChainSendSource(input.selection, crossChainCapabilities)
+  )
+  const publicSendRouteChains = useMemo(
+    () => listPublicSendRouteChains(input.storageV2Account?.networks ?? []),
+    [input.storageV2Account]
+  )
+  const destinationCandidates = useMemo(
+    () =>
+      input.selection &&
+      supportsCrossChainDestination &&
+      input.currentNetwork === 'mainnet' &&
+      input.storageV2Account
+        ? getCrossChainSendDestinationCandidates({
+            sourceChainId: input.selection.chain.chain.id,
+            chains: publicSendRouteChains,
+            capabilities: crossChainCapabilities,
+            enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+          })
+        : [],
+    [
+      input.currentNetwork,
+      publicSendRouteChains,
+      input.selection,
+      input.storageV2Account,
+      supportsCrossChainDestination
+    ]
+  )
+  useEffect(() => {
+    if (
+      !input.selection ||
+      !supportsCrossChainDestination ||
+      input.currentNetwork !== 'mainnet' ||
+      input.shieldActive ||
+      input.assetPickerOpen
+    )
+      return
+    let cancelled = false
+    void loadEvmSendDestinationCatalogs({
+      sourceChain: input.selection.chain.chain,
+      destinationChains: destinationCandidates.map(item => item.chain.chain)
+    }).then(() => {
+      if (!cancelled) refreshDestinationSupport(revision => revision + 1)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    input.selection,
+    supportsCrossChainDestination,
+    destinationCandidates,
+    input.sendEntryKey,
+    input.currentNetwork,
+    input.shieldActive,
+    input.assetPickerOpen,
+    destinationCacheAttempt
+  ])
+  const destinationNetworks = input.selection
+    ? buildPublicSendDestinationNetworks({
+        source: input.selection.chain.chain,
+        accountChains: input.accountSendChains,
+        crossChainChains: destinationCandidates.map(item => item.chain.chain),
+        zcash: input.zcashNetworkOption,
+        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+      })
+    : []
+  const zcashDestinationNetworks =
+    input.publicZcash && input.zcashNetworkOption
+      ? buildPublicSendDestinationNetworks({
+          source: {
+            id: input.zcashNetworkOption.chainId,
+            family: 'zcash',
+            displayName: input.zcashNetworkOption.name
+          },
+          accountChains: input.accountSendChains,
+          crossChainChains: [],
+          zcash: input.zcashNetworkOption,
+          enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+        }).map(({ chainId, name, icon }) => ({ id: chainId, name, icon }))
+      : []
+
+  return {
+    publicSendRouteChains,
+    destinationCandidates,
+    destinationNetworks,
+    zcashDestinationNetworks,
+    requestDestinationCache
+  }
+}

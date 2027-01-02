@@ -1,12 +1,19 @@
 import { parseTransactionGraph } from './parsing'
-import type { TransactionAccountScope, TransactionGraph } from './transaction'
+import type {
+  TransactionAccountScope,
+  TransactionGraph,
+  TransactionIntentSnapshot,
+  TransactionRoot,
+  TransactionSegment
+} from './transaction'
 import type { TransactionId, TransactionSegmentId } from './identity'
 import {
   assertNearIntentsTransferBinding,
   getTransactionProtocolIntentKind,
   parseRheaSwapTransactionBinding,
   type NearIntentsTransactionBinding,
-  type RheaSwapTransactionBinding
+  type RheaSwapTransactionBinding,
+  type TransactionProtocolBinding
 } from './protocol'
 
 export interface NearIntentsGraphSegmentIds {
@@ -17,21 +24,129 @@ export interface NearIntentsGraphSegmentIds {
 
 export type RheaSwapGraphSegmentIds = NearIntentsGraphSegmentIds
 
-export function createRheaSwapSignedOrderGraph(input: {
+interface SignedGraphInput {
   readonly transactionId: TransactionId
   readonly scope: TransactionAccountScope
   readonly binding: RheaSwapTransactionBinding
-  readonly orderId: string
-  readonly segmentIds: Readonly<{ origin: TransactionSegmentId } & RheaSwapGraphSegmentIds>
+  readonly segmentIds: RheaSwapGraphSegmentIds
   readonly now: number
-}): TransactionGraph {
+}
+
+interface SingleOriginInput extends SignedGraphInput {
+  readonly segmentIds: RheaSwapGraphSegmentIds & { readonly origin: TransactionSegmentId }
+}
+
+function orderedSegmentIds(
+  origins: readonly TransactionSegmentId[],
+  ids: NearIntentsGraphSegmentIds
+) {
+  return [...origins, ids.relay, ids.destination, ids.refund]
+}
+
+function rheaAmounts(binding: RheaSwapTransactionBinding) {
+  return {
+    primaryAmount: {
+      assetId: binding.origin.assetId,
+      amountRaw: binding.originAmountRaw
+    },
+    counterAmount: {
+      assetId: binding.destination.assetId,
+      amountRaw: binding.destination.expectedAmountRaw,
+      ...(binding.destination.metadata ? { metadata: binding.destination.metadata } : {})
+    }
+  }
+}
+
+function assembleGraph(
+  root: TransactionRoot,
+  origins: readonly TransactionSegment[],
+  ids: NearIntentsGraphSegmentIds,
+  binding: TransactionProtocolBinding
+): TransactionGraph {
+  const isRhea = binding.provider === 'rhea-cross-chain-dex'
+  const initial = { createdAt: root.createdAt, updatedAt: root.createdAt, revision: 0 }
+  return parseTransactionGraph({
+    root,
+    segments: [
+      ...origins,
+      {
+        id: ids.relay,
+        transactionId: root.id,
+        role: 'relay',
+        target: { kind: 'relay', provider: isRhea ? 'RHEA CrossChainDex' : 'NEAR Intents' },
+        status: 'created',
+        requiredForFinality: isRhea ? binding.isCrossChain : true,
+        dependsOn: origins.map(origin => origin.id),
+        evidence: { externalReference: isRhea ? binding.quoteHandle : binding.depositAddress },
+        ...initial
+      },
+      {
+        id: ids.destination,
+        transactionId: root.id,
+        role: 'destination',
+        target:
+          binding.kind === 'supply'
+            ? {
+                kind: 'protocol',
+                provider: 'RHEA Lending',
+                account: binding.destination.recipient
+              }
+            : { kind: 'onchain', chainId: binding.destination.chainId },
+        status: 'created',
+        requiredForFinality: true,
+        dependsOn: [ids.relay],
+        ...initial
+      },
+      {
+        id: ids.refund,
+        transactionId: root.id,
+        role: 'refund',
+        target: { kind: 'onchain', chainId: binding.origin.chainId },
+        status: 'created',
+        requiredForFinality: false,
+        dependsOn: [ids.relay],
+        ...initial
+      }
+    ]
+  })
+}
+
+function signedGraph(
+  input: SignedGraphInput,
+  binding: RheaSwapTransactionBinding,
+  segmentIds: readonly TransactionSegmentId[],
+  origins: readonly TransactionSegment[],
+  status: 'broadcast' | 'signed'
+): TransactionGraph {
+  const root: TransactionRoot = {
+    id: input.transactionId,
+    scope: input.scope,
+    kind: getTransactionProtocolIntentKind(binding),
+    status,
+    segmentIds,
+    createdAt: input.now,
+    updatedAt: input.now,
+    revision: 0,
+    intent: {
+      schemaVersion: 1,
+      direction: 'outgoing',
+      ...rheaAmounts(binding),
+      sender: { chainId: binding.origin.chainId, address: binding.sender },
+      recipient: {
+        chainId: binding.destination.chainId,
+        address: binding.destination.recipient
+      },
+      protocol: binding
+    }
+  }
+  return assembleGraph(root, origins, input.segmentIds, binding)
+}
+
+export function createRheaSwapSignedOrderGraph(
+  input: SingleOriginInput & { readonly orderId: string }
+): TransactionGraph {
   const binding = parseRheaSwapTransactionBinding(input.binding)
-  const ids = [
-    input.segmentIds.origin,
-    input.segmentIds.relay,
-    input.segmentIds.destination,
-    input.segmentIds.refund
-  ]
+  const ids = orderedSegmentIds([input.segmentIds.origin], input.segmentIds)
   if (
     new Set(ids).size !== ids.length ||
     input.orderId.length === 0 ||
@@ -42,310 +157,116 @@ export function createRheaSwapSignedOrderGraph(input: {
   ) {
     throw new Error('Invalid RHEA Swap signed-order graph input')
   }
-  return parseTransactionGraph({
-    root: {
-      id: input.transactionId,
-      scope: input.scope,
-      kind: getTransactionProtocolIntentKind(binding),
-      status: 'broadcast',
-      segmentIds: ids,
-      createdAt: input.now,
-      updatedAt: input.now,
-      revision: 0,
-      intent: {
-        schemaVersion: 1,
-        direction: 'outgoing',
-        primaryAmount: {
-          assetId: binding.origin.assetId,
-          amountRaw: binding.originAmountRaw
-        },
-        counterAmount: {
-          assetId: binding.destination.assetId,
-          amountRaw: binding.destination.expectedAmountRaw,
-          ...(binding.destination.metadata ? { metadata: binding.destination.metadata } : {})
-        },
-        sender: { chainId: binding.origin.chainId, address: binding.sender },
-        recipient: {
-          chainId: binding.destination.chainId,
-          address: binding.destination.recipient
-        },
-        protocol: binding
-      }
-    },
-    segments: [
-      {
-        id: input.segmentIds.origin,
-        transactionId: input.transactionId,
-        role: 'origin',
-        target: { kind: 'relay', provider: 'RHEA Signed Order' },
-        status: 'broadcast',
-        requiredForFinality: true,
-        dependsOn: [],
-        evidence: { externalReference: input.orderId },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.relay,
-        transactionId: input.transactionId,
-        role: 'relay',
-        target: { kind: 'relay', provider: 'RHEA CrossChainDex' },
-        status: 'created',
-        requiredForFinality: binding.isCrossChain,
-        dependsOn: [input.segmentIds.origin],
-        evidence: { externalReference: binding.quoteHandle },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.destination,
-        transactionId: input.transactionId,
-        role: 'destination',
-        target: { kind: 'onchain', chainId: binding.destination.chainId },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.refund,
-        transactionId: input.transactionId,
-        role: 'refund',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'created',
-        requiredForFinality: false,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      }
-    ]
-  })
+  const origin: TransactionSegment = {
+    id: input.segmentIds.origin,
+    transactionId: input.transactionId,
+    role: 'origin',
+    target: { kind: 'relay', provider: 'RHEA Signed Order' },
+    status: 'broadcast',
+    requiredForFinality: true,
+    dependsOn: [],
+    evidence: { externalReference: input.orderId },
+    createdAt: input.now,
+    updatedAt: input.now,
+    revision: 0
+  }
+  return signedGraph(input, binding, ids, [origin], 'broadcast')
 }
 
-export function createRheaSwapSignedSourceGraph(input: {
-  readonly transactionId: TransactionId
-  readonly scope: TransactionAccountScope
-  readonly binding: RheaSwapTransactionBinding
-  readonly sourceHash: string
-  readonly segmentIds: Readonly<{ origin: TransactionSegmentId } & RheaSwapGraphSegmentIds>
-  readonly now: number
-}): TransactionGraph {
+function signedSourceOrigin(
+  input: SignedGraphInput,
+  binding: RheaSwapTransactionBinding,
+  id: TransactionSegmentId,
+  transactionHash: string,
+  progressLabel?: string
+): TransactionSegment {
+  return {
+    id,
+    transactionId: input.transactionId,
+    role: 'origin',
+    target: { kind: 'onchain', chainId: binding.origin.chainId },
+    status: 'signed',
+    requiredForFinality: true,
+    dependsOn: [],
+    evidence: {
+      transactionHash,
+      ...(progressLabel ? { progressLabel } : {}),
+      requiredConfirmations: 1
+    },
+    createdAt: input.now,
+    updatedAt: input.now,
+    revision: 0
+  }
+}
+
+export function createRheaSwapSignedSourceGraph(
+  input: SingleOriginInput & { readonly sourceHash: string }
+): TransactionGraph {
   const binding = parseRheaSwapTransactionBinding(input.binding)
-  const ids = [
-    input.segmentIds.origin,
-    input.segmentIds.relay,
-    input.segmentIds.destination,
-    input.segmentIds.refund
-  ]
+  const ids = orderedSegmentIds([input.segmentIds.origin], input.segmentIds)
   if (new Set(ids).size !== ids.length || !Number.isSafeInteger(input.now) || input.now < 0) {
     throw new Error('Invalid RHEA Swap signed-source graph input')
   }
-  return parseTransactionGraph({
-    root: {
-      id: input.transactionId,
-      scope: input.scope,
-      kind: getTransactionProtocolIntentKind(binding),
-      status: 'signed',
-      segmentIds: ids,
-      createdAt: input.now,
-      updatedAt: input.now,
-      revision: 0,
-      intent: {
-        schemaVersion: 1,
-        direction: 'outgoing',
-        primaryAmount: {
-          assetId: binding.origin.assetId,
-          amountRaw: binding.originAmountRaw
-        },
-        counterAmount: {
-          assetId: binding.destination.assetId,
-          amountRaw: binding.destination.expectedAmountRaw,
-          ...(binding.destination.metadata ? { metadata: binding.destination.metadata } : {})
-        },
-        sender: { chainId: binding.origin.chainId, address: binding.sender },
-        recipient: {
-          chainId: binding.destination.chainId,
-          address: binding.destination.recipient
-        },
-        protocol: binding
-      }
-    },
-    segments: [
-      {
-        id: input.segmentIds.origin,
-        transactionId: input.transactionId,
-        role: 'origin',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'signed',
-        requiredForFinality: true,
-        dependsOn: [],
-        evidence: { transactionHash: input.sourceHash, requiredConfirmations: 1 },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.relay,
-        transactionId: input.transactionId,
-        role: 'relay',
-        target: { kind: 'relay', provider: 'RHEA CrossChainDex' },
-        status: 'created',
-        requiredForFinality: binding.isCrossChain,
-        dependsOn: [input.segmentIds.origin],
-        evidence: { externalReference: binding.quoteHandle },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.destination,
-        transactionId: input.transactionId,
-        role: 'destination',
-        target: { kind: 'onchain', chainId: binding.destination.chainId },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.refund,
-        transactionId: input.transactionId,
-        role: 'refund',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'created',
-        requiredForFinality: false,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      }
-    ]
-  })
+  const origin = signedSourceOrigin(input, binding, input.segmentIds.origin, input.sourceHash)
+  return signedGraph(input, binding, ids, [origin], 'signed')
 }
 
-export function createRheaSwapSignedBatchGraph(input: {
-  readonly transactionId: TransactionId
-  readonly scope: TransactionAccountScope
-  readonly binding: RheaSwapTransactionBinding
-  readonly sourceHashes: readonly string[]
-  readonly segmentIds: Readonly<{
-    origins: readonly TransactionSegmentId[]
-    relay: TransactionSegmentId
-    destination: TransactionSegmentId
-    refund: TransactionSegmentId
-  }>
-  readonly now: number
-}): TransactionGraph {
+export function createRheaSwapSignedBatchGraph(
+  input: SignedGraphInput & {
+    readonly sourceHashes: readonly string[]
+    readonly sourceLabels?: readonly string[]
+    readonly segmentIds: RheaSwapGraphSegmentIds & {
+      readonly origins: readonly TransactionSegmentId[]
+    }
+  }
+): TransactionGraph {
   const binding = parseRheaSwapTransactionBinding(input.binding)
-  const ids = [
-    ...input.segmentIds.origins,
-    input.segmentIds.relay,
-    input.segmentIds.destination,
-    input.segmentIds.refund
-  ]
+  const ids = orderedSegmentIds(input.segmentIds.origins, input.segmentIds)
   if (
     input.segmentIds.origins.length === 0 ||
     input.segmentIds.origins.length > 16 ||
     input.sourceHashes.length !== input.segmentIds.origins.length ||
+    (input.sourceLabels !== undefined && input.sourceLabels.length !== input.sourceHashes.length) ||
     new Set(ids).size !== ids.length ||
     !Number.isSafeInteger(input.now) ||
     input.now < 0
   ) {
     throw new Error('Invalid RHEA Swap signed-batch graph input')
   }
-  return parseTransactionGraph({
-    root: {
-      id: input.transactionId,
-      scope: input.scope,
-      kind: getTransactionProtocolIntentKind(binding),
-      status: 'signed',
-      segmentIds: ids,
-      createdAt: input.now,
-      updatedAt: input.now,
-      revision: 0,
-      intent: {
-        schemaVersion: 1,
-        direction: 'outgoing',
-        primaryAmount: {
-          assetId: binding.origin.assetId,
-          amountRaw: binding.originAmountRaw
-        },
+  const origins = input.segmentIds.origins.map((id, index) =>
+    signedSourceOrigin(input, binding, id, input.sourceHashes[index], input.sourceLabels?.[index])
+  )
+  return signedGraph(input, binding, ids, origins, 'signed')
+}
+
+function bindPreparedGraph(
+  graph: TransactionGraph,
+  intent: TransactionIntentSnapshot,
+  binding: TransactionProtocolBinding,
+  ids: NearIntentsGraphSegmentIds
+): TransactionGraph {
+  const segmentIds = orderedSegmentIds([graph.segments[0].id], ids)
+  const isRhea = binding.provider === 'rhea-cross-chain-dex'
+  if (new Set(segmentIds).size !== 4) {
+    throw new Error(
+      isRhea ? 'RHEA Swap segment IDs must be unique' : 'Near Intents segment IDs must be unique'
+    )
+  }
+  const amounts = isRhea
+    ? rheaAmounts(binding)
+    : {
         counterAmount: {
           assetId: binding.destination.assetId,
-          amountRaw: binding.destination.expectedAmountRaw,
-          ...(binding.destination.metadata ? { metadata: binding.destination.metadata } : {})
-        },
-        sender: { chainId: binding.origin.chainId, address: binding.sender },
-        recipient: {
-          chainId: binding.destination.chainId,
-          address: binding.destination.recipient
-        },
-        protocol: binding
+          amountRaw: binding.destination.expectedAmountRaw
+        }
       }
-    },
-    segments: [
-      ...input.segmentIds.origins.map((originId, index) => ({
-        id: originId,
-        transactionId: input.transactionId,
-        role: 'origin' as const,
-        target: { kind: 'onchain' as const, chainId: binding.origin.chainId },
-        status: 'signed' as const,
-        requiredForFinality: true,
-        dependsOn: [],
-        evidence: {
-          transactionHash: input.sourceHashes[index],
-          requiredConfirmations: 1
-        },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      })),
-      {
-        id: input.segmentIds.relay,
-        transactionId: input.transactionId,
-        role: 'relay',
-        target: { kind: 'relay', provider: 'RHEA CrossChainDex' },
-        status: 'created',
-        requiredForFinality: binding.isCrossChain,
-        dependsOn: input.segmentIds.origins,
-        evidence: { externalReference: binding.quoteHandle },
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.destination,
-        transactionId: input.transactionId,
-        role: 'destination',
-        target: { kind: 'onchain', chainId: binding.destination.chainId },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.refund,
-        transactionId: input.transactionId,
-        role: 'refund',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'created',
-        requiredForFinality: false,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: input.now,
-        updatedAt: input.now,
-        revision: 0
-      }
-    ]
-  })
+  const root = {
+    ...graph.root,
+    kind: getTransactionProtocolIntentKind(binding),
+    segmentIds,
+    intent: { ...intent, ...amounts, protocol: binding }
+  }
+  return assembleGraph(root, graph.segments, ids, binding)
 }
 
 export function bindNearIntentsTransactionGraph(input: {
@@ -382,81 +303,7 @@ export function bindNearIntentsTransactionGraph(input: {
     amountRaw: graph.root.intent.primaryAmount.amountRaw,
     now: input.now
   })
-  const uniqueIds = new Set([
-    origin.id,
-    input.segmentIds.relay,
-    input.segmentIds.destination,
-    input.segmentIds.refund
-  ])
-  if (uniqueIds.size !== 4) throw new Error('Near Intents segment IDs must be unique')
-
-  return parseTransactionGraph({
-    root: {
-      ...graph.root,
-      kind: getTransactionProtocolIntentKind(binding),
-      segmentIds: [
-        origin.id,
-        input.segmentIds.relay,
-        input.segmentIds.destination,
-        input.segmentIds.refund
-      ],
-      intent: {
-        ...graph.root.intent,
-        counterAmount: {
-          assetId: binding.destination.assetId,
-          amountRaw: binding.destination.expectedAmountRaw
-        },
-        protocol: binding
-      }
-    },
-    segments: [
-      origin,
-      {
-        id: input.segmentIds.relay,
-        transactionId: graph.root.id,
-        role: 'relay',
-        target: { kind: 'relay', provider: 'NEAR Intents' },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [origin.id],
-        evidence: { externalReference: binding.depositAddress },
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.destination,
-        transactionId: graph.root.id,
-        role: 'destination',
-        target:
-          binding.kind === 'supply'
-            ? {
-                kind: 'protocol',
-                provider: 'RHEA Lending',
-                account: binding.destination.recipient
-              }
-            : { kind: 'onchain', chainId: binding.destination.chainId },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.refund,
-        transactionId: graph.root.id,
-        role: 'refund',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'created',
-        requiredForFinality: false,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      }
-    ]
-  })
+  return bindPreparedGraph(graph, graph.root.intent, binding, input.segmentIds)
 }
 
 export function bindRheaSwapTransactionGraph(input: {
@@ -497,77 +344,5 @@ export function bindRheaSwapTransactionGraph(input: {
   if (binding.expiresAt <= input.now) {
     throw new Error('RHEA Swap quote expired. Get a new quote and review it again.')
   }
-  const uniqueIds = new Set([
-    origin.id,
-    input.segmentIds.relay,
-    input.segmentIds.destination,
-    input.segmentIds.refund
-  ])
-  if (uniqueIds.size !== 4) throw new Error('RHEA Swap segment IDs must be unique')
-
-  return parseTransactionGraph({
-    root: {
-      ...graph.root,
-      kind: getTransactionProtocolIntentKind(binding),
-      segmentIds: [
-        origin.id,
-        input.segmentIds.relay,
-        input.segmentIds.destination,
-        input.segmentIds.refund
-      ],
-      intent: {
-        ...intent,
-        primaryAmount: {
-          assetId: binding.origin.assetId,
-          amountRaw: binding.originAmountRaw
-        },
-        counterAmount: {
-          assetId: binding.destination.assetId,
-          amountRaw: binding.destination.expectedAmountRaw,
-          ...(binding.destination.metadata ? { metadata: binding.destination.metadata } : {})
-        },
-        protocol: binding
-      }
-    },
-    segments: [
-      origin,
-      {
-        id: input.segmentIds.relay,
-        transactionId: graph.root.id,
-        role: 'relay',
-        target: { kind: 'relay', provider: 'RHEA CrossChainDex' },
-        status: 'created',
-        requiredForFinality: binding.isCrossChain,
-        dependsOn: [origin.id],
-        evidence: { externalReference: binding.quoteHandle },
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.destination,
-        transactionId: graph.root.id,
-        role: 'destination',
-        target: { kind: 'onchain', chainId: binding.destination.chainId },
-        status: 'created',
-        requiredForFinality: true,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      },
-      {
-        id: input.segmentIds.refund,
-        transactionId: graph.root.id,
-        role: 'refund',
-        target: { kind: 'onchain', chainId: binding.origin.chainId },
-        status: 'created',
-        requiredForFinality: false,
-        dependsOn: [input.segmentIds.relay],
-        createdAt: graph.root.createdAt,
-        updatedAt: graph.root.createdAt,
-        revision: 0
-      }
-    ]
-  })
+  return bindPreparedGraph(graph, intent, binding, input.segmentIds)
 }

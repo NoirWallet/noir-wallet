@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react'
+import {
+  defaultPrivateKeyExportChainId,
+  privateKeyExportCatalog,
+  privateKeyFooterAction
+} from '@/services/wallet/private-key-export'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
+import { groupAccountNetworksForDisplay } from '@/services/account/account-network-presentation'
+
+export function useCatalog(walletId: string, accountId: string, requestedChain: string | null) {
+  const [catalogAccount, setCatalogAccount] = useState<ReturnType<typeof privateKeyExportCatalog>>()
+  const [chainId, setChainId] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setCatalogError(false)
+    setCatalogAccount(undefined)
+    void accountNetworksClient
+      .getCatalog()
+      .then(catalog => {
+        if (cancelled) return
+        const account = catalog?.accounts.find(
+          item => item.walletId === walletId && item.accountId === accountId
+        )
+        const projection = privateKeyExportCatalog(account)
+        const { networks } = projection
+        setCatalogAccount(projection)
+        setChainId(current =>
+          networks.some(network => network.chain.id === current)
+            ? current
+            : defaultPrivateKeyExportChainId(networks, requestedChain)
+        )
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCatalogError(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accountId, walletId, requestedChain, loadAttempt])
+
+  const networks = catalogAccount?.networks ?? []
+  const groups = groupAccountNetworksForDisplay(networks)
+  const selectedGroup = groups.find(group =>
+    group.networks.some(network => network.chain.id === chainId)
+  )
+  const footerAction = privateKeyFooterAction({
+    hardware: catalogAccount?.hardware ?? false,
+    family: selectedGroup?.networks[0]?.chain.family
+  })
+
+  return {
+    groups,
+    selectedGroup,
+    hasNear: networks.some(network => network.chain.family === 'near'),
+    setChainId,
+    loading,
+    catalogError,
+    loadAttempt,
+    retry: () => setLoadAttempt(value => value + 1),
+    footerAction
+  }
+}

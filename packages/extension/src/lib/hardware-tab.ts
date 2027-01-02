@@ -1,3 +1,10 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
+import {
+  deviceOperations,
+  zcashDeviceOperations,
+  isZcashHardwareKeySource,
+  type ZcashDeviceVendor
+} from '@/core/keyring/domain/hardware-capabilities'
 /**
  * Hardware wallet flows run in a full browser tab instead of the popup:
  * camera access prompts close popups, and long signing flows must survive
@@ -8,15 +15,11 @@
 import type { FundingSource, QuoteBinding } from '@/types'
 import type { FeeTier } from '@/config/fee'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import type { TransactionId } from '@/core/transactions/domain'
 import { isSupportedTransferFundingSource } from '@/core/zcash/address'
-import { launchHardwareSignSurface } from './hardware-sign-launcher'
+import { launchHardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import {
-  createOneClickOrder,
-  parseOneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+import { createOneClickOrder, parseOneClickViewer } from '@/core/transactions/one-click-order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 
@@ -66,7 +69,7 @@ export interface HardwareSignRequest {
 export interface PreparedHardwareSignRequest {
   readonly request: HardwareSignRequest
   readonly fullPcztBase64: string
-  readonly vendor?: 'keystone' | 'ledger'
+  readonly vendor?: ZcashDeviceVendor
   readonly redactedPcztBase64?: string
 }
 
@@ -75,24 +78,6 @@ export const HARDWARE_SIGN_REQUEST_TTL_MS = 10 * 60 * 1000
 const SIGN_REQUEST_PREFIX = 'hw_sign_'
 const PREPARED_SIGN_REQUEST_PREFIX = 'hw_sign_prepared_'
 const MAX_PCZT_BASE64_LENGTH = 3 * 1024 * 1024
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseString(value: unknown, label: string, maximumLength: number): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > maximumLength) {
@@ -426,7 +411,7 @@ export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwa
   if (
     !isRecord(value) ||
     !hasExactKeys(value, ['request', 'fullPcztBase64'], ['vendor', 'redactedPcztBase64']) ||
-    (value.vendor !== undefined && value.vendor !== 'keystone' && value.vendor !== 'ledger')
+    (value.vendor !== undefined && !isZcashHardwareKeySource(value.vendor))
   ) {
     throw new Error('Invalid prepared hardware signing request')
   }
@@ -446,7 +431,9 @@ export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwa
       ? undefined
       : parseString(value.redactedPcztBase64, 'redacted hardware PCZT', MAX_PCZT_BASE64_LENGTH)
   if (
-    (value.vendor === 'ledger' && redactedPcztBase64 === undefined) ||
+    (value.vendor !== undefined &&
+      zcashDeviceOperations(value.vendor).requiresRedactedPczt &&
+      redactedPcztBase64 === undefined) ||
     (redactedPcztBase64 !== undefined &&
       (redactedPcztBase64.length % 4 !== 0 ||
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
@@ -458,7 +445,7 @@ export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwa
   return {
     request: parseHardwareSignRequest(value.request),
     fullPcztBase64,
-    ...(value.vendor === undefined ? {} : { vendor: value.vendor as 'keystone' | 'ledger' }),
+    ...(value.vendor === undefined ? {} : { vendor: value.vendor }),
     ...(redactedPcztBase64 === undefined ? {} : { redactedPcztBase64 })
   }
 }
@@ -493,17 +480,29 @@ interface HardwareSignSession {
   tab: chrome.tabs.Tab & { id: number }
 }
 
-async function openHardwareSignSession(
+export async function storeHardwareSignRequest(
   request: Omit<HardwareSignRequest, 'createdAt'>
-): Promise<HardwareSignSession> {
+): Promise<string> {
   const id = crypto.randomUUID()
   const storedRequest = parseHardwareSignRequest({ ...request, createdAt: Date.now() })
   await chrome.storage.session.set({
     [SIGN_REQUEST_PREFIX + id]: storedRequest
   })
+  return id
+}
+
+async function openHardwareSignSession(
+  request: Omit<HardwareSignRequest, 'createdAt'>
+): Promise<HardwareSignSession> {
+  const storedRequest = parseHardwareSignRequest({ ...request, createdAt: Date.now() })
+  const id = crypto.randomUUID()
+  await chrome.storage.session.set({
+    [SIGN_REQUEST_PREFIX + id]: storedRequest
+  })
   try {
     const tab = await launchHardwareSignSurface(
-      chrome.runtime.getURL(`index.html#/hardware/sign?req=${id}`)
+      chrome.runtime.getURL(`index.html#/hardware/sign?req=${id}`),
+      storedRequest.reportToOrigin === true
     )
     return { requestId: id, tab }
   } catch (error) {
@@ -593,24 +592,25 @@ export async function consumePreparedHardwareSignRequest(
   return prepared
 }
 
-export async function openMultichainHardwareSignTab(
-  transactionId: TransactionId,
-  family: 'evm' | 'bitcoin'
-): Promise<chrome.tabs.Tab> {
-  const response = await chrome.runtime.sendMessage({
-    type: 'GET_HARDWARE_TRANSFER_VENDOR',
-    transactionId,
-    family
-  })
-  if (typeof response?.error === 'string') throw new Error(response.error)
-  const vendor = response?.result
-  if (vendor !== 'ledger' && vendor !== 'keystone') {
+export async function launchMultichainHardwareSignTab(
+  transactionId: string,
+  family: 'evm' | 'bitcoin',
+  vendor: unknown,
+  fromSidePanel = false
+) {
+  const transfer = deviceOperations(vendor, family)?.transfer
+  if (!transfer) {
     throw new Error('Unsupported hardware signing device')
   }
   const tx = encodeURIComponent(transactionId)
   const route =
-    vendor === 'ledger' ? `ledger-sign?family=${family}&tx=${tx}` : `${family}-sign?tx=${tx}`
-  return chrome.tabs.create({
-    url: chrome.runtime.getURL(`index.html#/hardware/${route}`)
-  })
+    vendor === 'ledger'
+      ? `ledger-sign?family=${family}&tx=${tx}`
+      : vendor === 'keystone'
+        ? `${family}-sign?tx=${tx}`
+        : null
+  if (!route) throw new Error('No signing surface registered for this device')
+  const url = chrome.runtime.getURL(`index.html#/hardware/${route}`)
+  const tab = await launchHardwareSignSurface(url, fromSidePanel)
+  return { ...tab, url, canResumeInteraction: transfer === 'inline' }
 }

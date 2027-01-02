@@ -1,19 +1,10 @@
 import { Checkbox } from '../ui/checkbox'
-import { Icon } from '@iconify/react'
 import { ChainIcon } from '../common/ChainIcon'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-
-const FAMILY_LABELS: Record<AccountNetworkFamily, string> = {
-  zcash: 'Zcash',
-  evm: 'Ethereum & EVM',
-  bitcoin: 'Bitcoin',
-  solana: 'Solana',
-  near: 'NEAR',
-  tron: 'Tron'
-}
 
 export function AccountNetworkFamilyChoices({
   availableFamilies,
@@ -22,8 +13,8 @@ export function AccountNetworkFamilyChoices({
   onChange,
   disabled = false,
   requireSelection = false,
-  showZcashSyncWarning = false,
   addressPreviews,
+  pathPreviews,
   addressesLoading = false,
   hideMissingAddressPreviews = false,
   variant = 'default'
@@ -34,11 +25,11 @@ export function AccountNetworkFamilyChoices({
   readonly onChange: (families: readonly AccountNetworkFamily[]) => void
   readonly disabled?: boolean
   readonly requireSelection?: boolean
-  readonly showZcashSyncWarning?: boolean
   readonly addressPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
+  readonly pathPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
   readonly addressesLoading?: boolean
   readonly hideMissingAddressPreviews?: boolean
-  readonly variant?: 'default' | 'import' | 'management'
+  readonly variant?: 'default' | 'import' | 'management' | 'drawer'
 }) {
   const { t } = useTranslation()
   const initial = initialSelectedFamilies ?? selectedFamilies
@@ -59,7 +50,14 @@ export function AccountNetworkFamilyChoices({
       aria-label={t('onboarding.accountNetworks')}
     >
       {orderedFamilies.map(family => {
+        const label =
+          family === 'evm' ? t('onboarding.evmNetworks') : CHAIN_FAMILY_POLICY[family].label
         const checked = selectedFamilies.includes(family)
+        const pathPreview = pathPreviews?.[family]
+        const showAddressPreview = Boolean(
+          addressPreviews &&
+          (!hideMissingAddressPreviews || addressPreviews[family] || (addressesLoading && checked))
+        )
         return (
           <div key={family}>
             {variant === 'management' && family === firstAvailable && (
@@ -77,7 +75,8 @@ export function AccountNetworkFamilyChoices({
                 'flex min-h-14 cursor-pointer items-center gap-3 rounded-md px-1 hover:bg-white/5',
                 variant === 'import' && 'min-h-[66px] px-0',
                 variant === 'management' &&
-                  'min-h-[71px] rounded-lg bg-wallet-surface px-4 hover:bg-white/10'
+                  'min-h-[71px] rounded-lg bg-wallet-surface px-4 hover:bg-white/10',
+                pathPreview && showAddressPreview && 'min-h-[76px]'
               )}
             >
               {family === 'evm' ? (
@@ -102,30 +101,33 @@ export function AccountNetworkFamilyChoices({
                 <span
                   className={cn(
                     'block text-sm font-medium',
-                    (variant === 'import' || variant === 'management') && 'text-base'
+                    (variant === 'import' || variant === 'management' || variant === 'drawer') &&
+                      'text-base'
                   )}
                 >
-                  {family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
+                  {label}
                 </span>
-                {addressPreviews &&
-                  (!hideMissingAddressPreviews ||
-                    addressPreviews[family] ||
-                    (addressesLoading && checked)) && (
-                    <span
-                      className="mt-0.5 block truncate font-mono text-xs text-muted"
-                      title={addressPreviews[family]}
-                      aria-label={t('onboarding.networkAddress', {
-                        network:
-                          family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]
-                      })}
-                    >
-                      {addressPreviews[family]
-                        ? formatSortAddress(addressPreviews[family])
-                        : addressesLoading
-                          ? t('onboarding.loading')
-                          : '—'}
-                    </span>
-                  )}
+                {pathPreview && (
+                  <span
+                    className="mt-0.5 block truncate font-mono text-xs text-muted"
+                    title={pathPreview}
+                  >
+                    {pathPreview}
+                  </span>
+                )}
+                {showAddressPreview && addressPreviews && (
+                  <span
+                    className="mt-0.5 block truncate font-mono text-xs text-muted"
+                    title={addressPreviews[family]}
+                    aria-label={t('onboarding.networkAddress', { network: label })}
+                  >
+                    {addressPreviews[family]
+                      ? formatSortAddress(addressPreviews[family])
+                      : addressesLoading
+                        ? t('onboarding.loading')
+                        : '—'}
+                  </span>
+                )}
               </span>
               <Checkbox
                 checked={checked}
@@ -141,30 +143,13 @@ export function AccountNetworkFamilyChoices({
                       : selectedFamilies.filter(item => item !== family)
                   )
                 }
-                aria-label={family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
+                aria-label={label}
                 className={cn(
                   'size-6 rounded-md data-[state=checked]:bg-foreground data-[state=checked]:text-background data-[state=checked]:border-foreground',
-                  variant === 'import' && 'size-5'
+                  (variant === 'import' || variant === 'drawer') && 'size-5'
                 )}
               />
             </label>
-            {family === 'zcash' && showZcashSyncWarning && (
-              <div
-                className={cn(
-                  'mb-2 mt-1 flex items-start gap-2 rounded-lg bg-warning-surface px-3 py-2.5 text-xs leading-5 text-warning',
-                  variant === 'import' && 'text-sm'
-                )}
-              >
-                <Icon
-                  icon="lucide:info"
-                  width={16}
-                  height={16}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{t('onboarding.zcashSyncWarning')}</span>
-              </div>
-            )}
           </div>
         )
       })}

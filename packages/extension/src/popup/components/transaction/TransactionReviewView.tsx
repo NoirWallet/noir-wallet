@@ -14,6 +14,7 @@ import {
 } from '@/popup/components/ui/dialog'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import {
   fullHeightTransactionDialogClassName,
   TransactionResult,
@@ -103,6 +104,8 @@ interface TransactionReviewViewProps {
   readonly submitting?: boolean
   readonly submissionTitle?: string
   readonly submissionDescription?: string
+  /** Shown instead of the transaction amount during submission. */
+  readonly submissionAmount?: GasStationSubmissionAmount
   readonly preparing?: boolean
   readonly confirmDisabled?: boolean
   readonly cancelDisabled?: boolean
@@ -190,6 +193,7 @@ export function TransactionReviewView({
   submitting = false,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   preparing = false,
   confirmDisabled = false,
   cancelDisabled = false,
@@ -211,7 +215,15 @@ export function TransactionReviewView({
       >
         <div>
           <TransactionResultDetailRow label={t('send.amount')}>
-            <AmountDisplay value={amount} symbol={asset?.symbol} prefix={amountPrefix} />
+            {submissionAmount ? (
+              <AmountDisplay
+                value={submissionAmount.value}
+                symbol={submissionAmount.symbol}
+                profile="fee"
+              />
+            ) : (
+              <AmountDisplay value={amount} symbol={asset?.symbol} prefix={amountPrefix} />
+            )}
           </TransactionResultDetailRow>
           {submissionDestination && (
             <TransactionResultDetailRow label={submissionDestination.label}>
@@ -234,8 +246,8 @@ export function TransactionReviewView({
                   'Estimated receive'
                 ].includes(row.label)
             )
-            .map((row, index) => (
-              <TransactionResultDetailRow key={`${row.label}-${index}`} label={row.label}>
+            .map(row => (
+              <TransactionResultDetailRow key={row.label} label={row.label}>
                 {row.content}
               </TransactionResultDetailRow>
             ))}
@@ -328,9 +340,9 @@ export function TransactionReviewView({
         )}
 
         <div className={figma ? '' : 'rounded-xl border border-border/60 bg-card/60 px-4'}>
-          {rows.map((row, index) => (
+          {rows.map(row => (
             <div
-              key={`${row.label}-${index}`}
+              key={row.label}
               className={
                 figma
                   ? 'flex min-w-0 items-start justify-between gap-4 border-b border-border/60 py-4'

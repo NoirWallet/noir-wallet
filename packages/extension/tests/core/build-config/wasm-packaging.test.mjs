@@ -8,7 +8,7 @@ import {
   PINNED_ZCASH_ABI_VERSION,
   PINNED_ZCASH_CAPABILITIES,
   PINNED_ZCASH_SOURCE_COMMIT
-} from '../../../src/core/zcash/pinned-wasm.ts'
+} from '../../../src/infrastructure/zcash/pinned-wasm.ts'
 import {
   PINNED_MULTICHAIN_ABI_VERSION,
   PINNED_MULTICHAIN_CAPABILITIES,
@@ -22,9 +22,9 @@ import {
 } from '../../../../../scripts/lib/wasm-package-integrity.mjs'
 
 const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-const zcashPackageDir = path.join(extensionDir, 'src/lib/wasm-pkg')
+const zcashPackageDir = path.join(extensionDir, 'src/wasm/zcash')
 const integrityPath = path.join(zcashPackageDir, 'wasm-integrity.json')
-const multichainPackageDir = path.join(extensionDir, 'src/infrastructure/generated/wasm/multichain')
+const multichainPackageDir = path.join(extensionDir, 'src/wasm/multichain')
 const { sourceCommit: zcashCommit } = JSON.parse(
   await readFile(path.resolve(extensionDir, '../../scripts/zcash-wasm-source.lock.json'), 'utf8')
 )

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapBitcoinWalletRuntimeError } from '../../../../src/background/bitcoin-wallet-runtime-error.ts'
+import { mapBitcoinWalletRuntimeError } from '../../../../src/background/chains/bitcoin/bitcoin-wallet-runtime-error.ts'
 import {
   BitcoinRpcError,
   BitcoinTransactionBuildError
@@ -33,5 +33,9 @@ test('maps Bitcoin failures to stable errors without leaking details', () => {
   expect(mapBitcoinWalletRuntimeError(new Error('sensitive implementation detail'))).toEqual({
     code: 'request-failed',
     message: 'The Bitcoin wallet request failed'
+  })
+  expect(mapBitcoinWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+    code: 'user-rejected',
+    message: 'The Bitcoin signing request was rejected'
   })
 })

@@ -2,7 +2,6 @@ export {
   LEGACY_WALLET_DATA_KEY,
   LEGACY_WALLET_DATA_MIGRATION_KEY,
   V1_WALLET_STATE_KEY,
-  buildStorageV2MetadataStage,
   createLegacyWalletStateEnvelope,
   discoverV1Metadata,
   type LegacyWalletDataMigrationRecord,

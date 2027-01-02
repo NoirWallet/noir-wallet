@@ -9,12 +9,6 @@ import {
   defineChain,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import {
-  getNearWaitingChainDefinitions,
-  getSolanaWaitingChainDefinitions
-} from '../../../../src/core/chains/registry/product-chain-definitions.ts'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
@@ -203,39 +197,6 @@ test.describe('CAIP-2 chain registry', () => {
     expect(tron.capabilities.signing.transactionFormats).toEqual([])
   })
 
-  test('keeps canonical Solana cluster identities registered but unreleased', () => {
-    const definitions = getSolanaWaitingChainDefinitions()
-
-    expect(definitions.map(definition => definition.id)).toEqual([
-      SOLANA_NETWORKS.mainnet.chainId,
-      SOLANA_NETWORKS.devnet.chainId,
-      SOLANA_NETWORKS.testnet.chainId
-    ])
-    for (const definition of definitions) {
-      expect(definition.family).toBe('solana')
-      expect(definition.featureFlag).toBe('chain.solana')
-      expect(definition.capabilities.address.status).toBe('waiting')
-      expect(definition.capabilities.signing.status).toBe('waiting')
-      expect(definition.capabilities.transaction.status).toBe('waiting')
-    }
-  })
-
-  test('keeps canonical NEAR network identities registered but unreleased', () => {
-    const definitions = getNearWaitingChainDefinitions()
-
-    expect(definitions.map(definition => definition.id)).toEqual([
-      NEAR_NETWORKS.mainnet.chainId,
-      NEAR_NETWORKS.testnet.chainId
-    ])
-    for (const definition of definitions) {
-      expect(definition.family).toBe('near')
-      expect(definition.featureFlag).toBe('chain.near')
-      expect(definition.capabilities.address.status).toBe('waiting')
-      expect(definition.capabilities.signing.status).toBe('waiting')
-      expect(definition.capabilities.transaction.status).toBe('waiting')
-    }
-  })
-
   test('rejects duplicate chains and duplicate capability declarations', () => {
     expect(() => createChainRegistry([ethereumMainnet, ethereumMainnet])).toThrow(
       /Duplicate chain definition/
@@ -302,7 +263,7 @@ test.describe('CAIP-2 chain registry', () => {
         SOLANA_CHAIN_FEATURE_FLAG,
         NEAR_CHAIN_FEATURE_FLAG
       ])
-    ).toEqual([ZCASH_CHAIN_FEATURE_FLAG, EVM_CHAIN_FEATURE_FLAG])
+    ).toEqual([ZCASH_CHAIN_FEATURE_FLAG, EVM_CHAIN_FEATURE_FLAG, NEAR_CHAIN_FEATURE_FLAG])
     expect(
       parseEnabledChainFeatureFlags(undefined, [ZCASH_CHAIN_FEATURE_FLAG, 'chain.evm'])
     ).toEqual([ZCASH_CHAIN_FEATURE_FLAG, 'chain.evm'])

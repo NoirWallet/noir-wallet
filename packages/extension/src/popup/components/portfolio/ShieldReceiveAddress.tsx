@@ -1,18 +1,20 @@
 import { useTranslation } from '@/i18n'
-import { shieldReceiveFailureMessage } from '@/services/confidential/shield-receive'
+import {
+  isShieldReceiveRouteUnavailable,
+  shieldReceiveFailureMessage
+} from '@/services/shield/funding/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
-import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
+import { resolveSwapTokenIconUrl } from '@/core/chains/swap-token-catalog'
 import {
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/services/shield/funding/external-deposit'
 import type { Network } from '@/types'
-import { formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { cn } from '@/lib/utils'
@@ -24,17 +26,21 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
+import { Input } from '@/popup/components/ui/input'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
+import type { ShieldAddress } from '@/services/shield/provider-types'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import {
   canPayShieldDeposit,
   defaultDepositRefundAddress,
@@ -43,24 +49,29 @@ import {
   depositSourceAssetId,
   depositStatusLabel,
   formatDepositAmount,
-  formatShieldReceiveNetworkMinimum,
+  formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
-} from '@/popup/services/shield-deposit-options'
+} from '@/services/shield/deposit-options'
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/popup/services/confidential-funding-client'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
-import { SHIELD_RECEIVE_SLIPPAGE_BPS } from '@/popup/services/shield-receive'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+} from '@/services/shield/funding/client'
+import { buildShieldActionPath } from '@/services/shield/action-selection'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/lib/wallet-tab'
+import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import {
+  createExternalShieldPayment,
+  type ShieldReceiveAsset
+} from '@/services/shield/funding/external-payment'
 
 export interface ShieldReceiveAddressProps {
   readonly provider: ShieldProvider
   readonly network: Network
   readonly account: AccountNetworksView | null
   readonly accountCatalog: AccountNetworksCatalogView | null
-  readonly asset: { assetId: string; token: SwapToken; chain: ChainDefinition } | null
+  readonly asset: ShieldReceiveAsset | null
   readonly zcashAddress?: string
+  readonly direct?: ShieldAddress
   readonly enabled: boolean
   readonly inline?: boolean
 }
@@ -101,16 +112,44 @@ export function ShieldReceiveAddress({
   accountCatalog,
   asset,
   zcashAddress,
+  direct,
   enabled,
   inline = false
 }: ShieldReceiveAddressProps) {
   const { t } = useTranslation()
+  const directAddress = direct?.address ?? (provider === 'zcash-shield' ? zcashAddress : undefined)
+  const copyKey = `${provider}-address`
   const hardwareShield =
     provider === 'near-confidential' && account?.walletSource.kind === 'hardware'
   const walletId = account?.walletId ?? ''
   const accountId = account?.accountId ?? ''
   const prices = useAssetPrices(network)
-  const scope = `${network}:${walletId}:${accountId}:${provider}:${asset?.assetId ?? ''}`
+  const ownedRefund = defaultDepositRefundAddress(asset?.chain ?? null, account?.networks ?? [])
+  const needsManualRefund =
+    provider === 'near-confidential' && asset !== null && ownedRefund.length === 0
+  const [manualRefund, setManualRefund] = useState('')
+  const [manualRefundAssetId, setManualRefundAssetId] = useState(asset?.assetId ?? null)
+  if (manualRefundAssetId !== (asset?.assetId ?? null)) {
+    setManualRefundAssetId(asset?.assetId ?? null)
+    setManualRefund('')
+  }
+  const typedRefund = manualRefundAssetId === (asset?.assetId ?? null) ? manualRefund.trim() : ''
+  const [settledManualRefund, setSettledManualRefund] = useState('')
+  useEffect(() => {
+    if (
+      !needsManualRefund ||
+      !typedRefund ||
+      depositRefundAddressError(typedRefund, asset?.chain ?? null)
+    ) {
+      setSettledManualRefund('')
+      return
+    }
+    setSettledManualRefund(previous => (previous === typedRefund ? previous : ''))
+    const timer = window.setTimeout(() => setSettledManualRefund(typedRefund), 500)
+    return () => window.clearTimeout(timer)
+  }, [needsManualRefund, typedRefund, asset?.chain])
+  const refundAddress = needsManualRefund ? settledManualRefund : ownedRefund
+  const scope = `${network}:${walletId}:${accountId}:${provider}:${asset?.assetId ?? ''}:${refundAddress}`
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const mounted = useRef(false)
@@ -123,7 +162,8 @@ export function ShieldReceiveAddress({
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setError] = useState<{ message: string; routeUnavailable: boolean } | null>(null)
+  const error = failure?.message ?? null
   const [checkError, setCheckError] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [showRefundInfo, setShowRefundInfo] = useState(false)
@@ -154,8 +194,12 @@ export function ShieldReceiveAddress({
       : null
   const payment = currentRecord ? depositPaymentProgress(currentRecord, now) : null
   const canPay = payment?.canPay ?? false
-  const appFeeBps = currentRecord?.quoteAppFeeBps ?? 0
-  const refundAddress = defaultDepositRefundAddress(asset?.chain ?? null, account?.networks ?? [])
+  const appFeeBps =
+    currentRecord &&
+    'quoteAppFeeBps' in currentRecord &&
+    typeof currentRecord.quoteAppFeeBps === 'number'
+      ? currentRecord.quoteAppFeeBps
+      : 0
   const sourceAssetId = asset ? depositSourceAssetId(asset.token, asset.chain) : null
   const nearReady =
     provider === 'near-confidential' &&
@@ -167,9 +211,49 @@ export function ShieldReceiveAddress({
   const canGenerate =
     enabled &&
     Boolean(walletId && accountId) &&
-    (provider === 'zcash-shield'
-      ? Boolean(zcashAddress)
-      : nearReady && !depositRefundAddressError(refundAddress, asset?.chain ?? null))
+    (Boolean(directAddress) ||
+      (nearReady && !depositRefundAddressError(refundAddress, asset?.chain ?? null)))
+  const manualRefundError =
+    needsManualRefund && typedRefund
+      ? depositRefundAddressError(typedRefund, asset?.chain ?? null)
+      : null
+  const refundPlaceholder =
+    asset?.chain.family === 'near'
+      ? t('portfolio.refundPlaceholderNear')
+      : asset?.chain.family === 'zcash'
+        ? t('portfolio.refundPlaceholderZcash')
+        : asset?.chain.family === 'solana'
+          ? t('portfolio.refundPlaceholderSolana')
+          : t('portfolio.refundPlaceholderEvm')
+  const refundField = needsManualRefund ? (
+    <div className={inline ? 'mt-5 w-full' : 'mb-3 w-full'}>
+      <div className="flex items-center gap-1 text-sm text-muted">
+        <label htmlFor="shield-receive-refund">{t('swap.refundAddress')}</label>
+        <button
+          type="button"
+          aria-label={t('portfolio.aboutRefund')}
+          aria-expanded={showRefundInfo}
+          title={t('portfolio.aboutRefund')}
+          onClick={() => setShowRefundInfo(value => !value)}
+          className="wallet-interactive flex size-5 items-center justify-center rounded-full"
+        >
+          <Icon icon="lucide:circle-help" width={15} height={15} />
+        </button>
+      </div>
+      <Input
+        id="shield-receive-refund"
+        className="mt-2 h-11 rounded-lg"
+        value={manualRefund}
+        placeholder={refundPlaceholder}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={manualRefundError ? true : undefined}
+        onChange={event => setManualRefund(event.target.value)}
+      />
+      {showRefundInfo && <p className="mt-2 text-xs text-muted">{t('portfolio.refundInfo')}</p>}
+      {manualRefundError && <p className="mt-2 text-xs text-danger">{manualRefundError}</p>}
+    </div>
+  ) : null
 
   const refreshRecord = useCallback((depositId: string, force: boolean) => {
     const existing = refreshInFlight.current.get(depositId)
@@ -253,7 +337,7 @@ export function ShieldReceiveAddress({
           })
         )
       } catch {
-        setError(t('portfolio.openWalletFailed'))
+        setError({ message: t('transaction.walletTabFailed'), routeUnavailable: false })
       } finally {
         busyRef.current = false
         setBusy(false)
@@ -261,7 +345,7 @@ export function ShieldReceiveAddress({
       return
     }
     setError(null)
-    if (provider === 'zcash-shield') {
+    if (directAddress) {
       setOpen(true)
       return
     }
@@ -283,20 +367,10 @@ export function ShieldReceiveAddress({
     busyRef.current = true
     setBusy(true)
     try {
-      const created = await externalShieldDepositClient.create({
-        network,
-        keyDomainId: walletId,
-        accountId,
-        source: {
-          chainId: asset.chain.id,
-          chainName: asset.chain.displayName,
-          assetId: sourceAssetId,
-          protocolAssetId: asset.token.assetId
-        },
-        refundAddress: refundAddress.trim(),
-        slippageBps: SHIELD_RECEIVE_SLIPPAGE_BPS,
-        requestId
-      })
+      const created = await runWalletConfirm(
+        hardwareShield && usesWalletSigning(account?.walletSource),
+        () => createExternalShieldPayment({ network, account, asset, refundAddress, requestId })
+      )
       const currentWallet = useWalletStore.getState()
       if (
         !mounted.current ||
@@ -306,23 +380,19 @@ export function ShieldReceiveAddress({
         currentWallet.currentAccountId !== requestWallet.currentAccountId
       )
         return
-      if (
-        !sameScope(created, network, walletId, accountId) ||
-        created.source.assetId !== sourceAssetId ||
-        created.source.protocolAssetId !== asset.token.assetId ||
-        created.slippageBps !== SHIELD_RECEIVE_SLIPPAGE_BPS
-      )
-        throw new Error('Receiving address scope mismatch')
       setRecord(created)
       setNow(Date.now())
       setOpen(true)
       pendingRequestId.current = null
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope)
-        setError(shieldReceiveFailureMessage(cause, t))
+        setError({
+          message: shieldReceiveFailureMessage(cause, t),
+          routeUnavailable: isShieldReceiveRouteUnavailable(cause)
+        })
     } finally {
       busyRef.current = false
-      if (mounted.current && scopeRef.current === requestScope) setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -330,9 +400,9 @@ export function ShieldReceiveAddress({
     if (!error) void createAddress()
   })
   useEffect(() => {
-    if (inline && canGenerate && provider === 'near-confidential' && !hardwareShield)
+    if (inline && canGenerate && provider === 'near-confidential' && !hardwareShield && !busy)
       createInlineAddress()
-  }, [inline, canGenerate, provider, hardwareShield, scope])
+  }, [inline, canGenerate, provider, hardwareShield, scope, busy])
 
   const checkStatus = async () => {
     if (!currentRecord || refreshing) return
@@ -385,21 +455,16 @@ export function ShieldReceiveAddress({
     refundNetwork?.privateExecutionAddress?.toLowerCase() ===
       currentRecord?.refundAddress.toLowerCase()
   const sourceChain = asset && asset.chain.id === currentRecord?.source.chainId ? asset.chain : null
-  const symbol = currentRecord?.sourceSymbol ?? 'ZEC'
+  const symbol = formatShieldSymbol(currentRecord?.sourceSymbol ?? direct?.symbol ?? 'ZEC')
   const displayNetwork =
     currentRecord?.source.chainName ??
+    direct?.chain.displayName ??
     account?.networks.find(item => item.chain.family === 'zcash')?.chain.displayName ??
     'Zcash'
   const receiveWarning = t('portfolio.receiveWarning', { symbol, network: displayNetwork })
-  const networkMinimum =
-    currentRecord?.amountMode === 'minimum'
-      ? formatShieldReceiveNetworkMinimum(
-          currentRecord,
-          asset
-            ? Number(findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd)
-            : undefined
-        )
-      : null
+  const catalogPriceUsd = asset
+    ? findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd
+    : undefined
   const exactAmount =
     currentRecord && currentRecord.amountMode !== 'minimum'
       ? formatDepositAmount(currentRecord.amountRaw, currentRecord.sourceDecimals)
@@ -407,9 +472,7 @@ export function ShieldReceiveAddress({
   const paymentRequirement =
     currentRecord && canPay && !payment?.hasDeposit
       ? currentRecord.amountMode === 'minimum'
-        ? networkMinimum
-          ? t('portfolio.minimumOnNetwork', { amount: networkMinimum, symbol })
-          : t('portfolio.minimumDeposit')
+        ? formatShieldReceiveMinimumDeposit(currentRecord, catalogPriceUsd, symbol, t)
         : exactAmount === null
           ? t('portfolio.amountUnavailable')
           : t('portfolio.exactDeposit', { amount: exactAmount, symbol })
@@ -452,13 +515,18 @@ export function ShieldReceiveAddress({
               {currentRecord ? (
                 <TokenIcon
                   assetId={currentRecord.source.assetId}
-                  symbol={formatSymbol(symbol)}
+                  symbol={symbol}
                   icon={asset ? resolveSwapTokenIconUrl(asset.token) : undefined}
                   blockchain={sourceChain ? chainIcon(sourceChain) : undefined}
                   size={40}
                 />
               ) : (
-                <TokenIcon symbol="ZEC" nativeChain="zcash" blockchain="zcash" size={40} />
+                <TokenIcon
+                  symbol={symbol}
+                  nativeChain={direct ? chainIcon(direct.chain) : 'zcash'}
+                  blockchain={direct ? chainIcon(direct.chain) : 'zcash'}
+                  size={40}
+                />
               )}
               <Icon icon="lucide:arrow-right" width={20} className="text-muted" />
               <ShieldProviderLogo provider={provider} size={40} />
@@ -474,8 +542,14 @@ export function ShieldReceiveAddress({
           <p className="text-center text-base font-medium">{paymentRequirement}</p>
         ) : undefined
       }
-      qrValue={currentRecord ? (canPay ? currentRecord.depositAddress : undefined) : zcashAddress}
-      qrLabel={currentRecord ? t('portfolio.oneTimeQr') : t('portfolio.zcashQr')}
+      qrValue={currentRecord ? (canPay ? currentRecord.depositAddress : undefined) : directAddress}
+      qrLabel={
+        currentRecord
+          ? t('portfolio.oneTimeQr')
+          : provider === 'zcash-shield'
+            ? t('portfolio.zcashQr')
+            : t('portfolio.receiveAddress')
+      }
       warning={
         !inline &&
         (!currentRecord || canPay) && <TransactionNotice tone="warning" message={receiveWarning} />
@@ -750,20 +824,20 @@ export function ShieldReceiveAddress({
         <div className={inline ? 'mt-12 w-full' : 'mt-8 w-full'}>
           <p className="mb-2 text-base text-muted">{t('portfolio.receiveAddress')}</p>
           <div className="flex min-h-12 items-center gap-2 rounded-lg bg-wallet-surface px-3">
-            <span className="min-w-0 flex-1 truncate font-mono text-sm" title={zcashAddress}>
-              {zcashAddress ? formatSortAddress(zcashAddress) : ''}
+            <span className="min-w-0 flex-1 truncate font-mono text-sm" title={directAddress}>
+              {directAddress ? formatSortAddress(directAddress) : ''}
             </span>
             <button
               type="button"
-              aria-label={t('portfolio.copyNetworkAddress', { network: 'Zcash Shield' })}
-              disabled={!zcashAddress}
-              onClick={() =>
-                zcashAddress && void copyToClipboard(zcashAddress, 'zcash-shield-address')
-              }
+              aria-label={t('portfolio.copyNetworkAddress', {
+                network: SHIELD_PROVIDERS[provider].name
+              })}
+              disabled={!directAddress}
+              onClick={() => directAddress && void copyToClipboard(directAddress, copyKey)}
               className="wallet-interactive flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-wallet-selected px-3 disabled:opacity-45"
             >
-              <CopyFeedbackIcon copied={isCopied('zcash-shield-address')} width={16} />
-              {isCopied('zcash-shield-address') ? t('common.copied') : t('common.copy')}
+              <CopyFeedbackIcon copied={isCopied(copyKey)} width={16} />
+              {isCopied(copyKey) ? t('common.copied') : t('common.copy')}
             </button>
           </div>
           {inline && inlineWarning}
@@ -775,7 +849,8 @@ export function ShieldReceiveAddress({
   if (inline) {
     return (
       <>
-        {currentRecord || (provider === 'zcash-shield' && zcashAddress) ? (
+        {refundField}
+        {currentRecord || directAddress ? (
           addressContent
         ) : canGenerate && hardwareShield && !error ? (
           <button
@@ -793,11 +868,14 @@ export function ShieldReceiveAddress({
           </button>
         ) : !error && canGenerate ? (
           <ShieldReceiveAddressSkeleton />
-        ) : (
+        ) : needsManualRefund && !error && !manualRefundError ? null : (
           <div className="mt-5">
-            {error ? (
+            {isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} />
+            ) : error ? (
               <TransactionNotice
                 message={error}
+                tone={failure?.routeUnavailable ? 'muted' : 'warning'}
                 onRetry={() => void createAddress()}
                 retrying={busy}
               />
@@ -813,6 +891,7 @@ export function ShieldReceiveAddress({
 
   return (
     <>
+      {refundField}
       <button
         type="button"
         disabled={!canGenerate || busy}
@@ -822,7 +901,15 @@ export function ShieldReceiveAddress({
       >
         {busy ? t('portfolio.generating') : t('portfolio.generateQr')}
       </button>
-      {error && <TransactionNotice message={error} className="mt-2" />}
+      {isNearAccessKeyUnavailableMessage(error) ? (
+        <NearAccessKeyUnavailableNotice message={error} className="mt-2" />
+      ) : error ? (
+        <TransactionNotice
+          message={error}
+          className="mt-2"
+          tone={failure?.routeUnavailable ? 'muted' : 'error'}
+        />
+      ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           position="bottom"

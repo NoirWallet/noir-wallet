@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseEvmPrivateTransferApproval } from '../../../src/popup/services/dapp-approval-summary.ts'
+import { parseEvmPrivateTransferApproval } from '../../../src/services/dapp/dapp-approval-summary.ts'
 
 const valid = {
   chainId: 8453,

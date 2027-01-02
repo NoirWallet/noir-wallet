@@ -1,0 +1,218 @@
+import Big from '@/lib/big'
+import { readNearMoveDomainRaw } from '@/core/chains/near/near-incognito-move'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
+import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
+import {
+  chainIncludedInDomainProjection,
+  domainBalanceFamily,
+  embeddedConfidentialRaw,
+  portfolioUsesIndependentConfidentialValuation,
+  selectDomainBalanceRaw as getAssetDomainRaw,
+  type PortfolioDomain
+} from '@/core/portfolio/domain-balance-policy'
+import {
+  getNearConfidentialChainId,
+  summarizeNearConfidentialHoldings,
+  type NearConfidentialSummary
+} from '@/core/portfolio/near-confidential-holdings'
+
+export { getAssetDomainRaw }
+export type AssetDomain = PortfolioDomain
+export type TransferDomain = Exclude<AssetDomain, 'all'>
+
+export function getTransferDomainBalanceRaw(
+  asset: PortfolioAssetView,
+  domain: TransferDomain
+): string | null {
+  if (asset.asset.chainId.startsWith('near:')) {
+    return readNearMoveDomainRaw(asset.balance, domain)
+  }
+  if (
+    domain === 'shield' &&
+    asset.asset.chainId.startsWith('eip155:') &&
+    asset.balance.confidentialRaw === undefined
+  ) {
+    return null
+  }
+  return getAssetDomainRaw(asset, domain)
+}
+
+export function projectDisplayAsset(
+  asset: PortfolioAssetView,
+  totalRaw: string,
+  pendingRaw = '0'
+): PortfolioAssetView {
+  return Object.freeze({
+    ...asset,
+    balance: Object.freeze({ ...asset.balance, totalRaw, pendingRaw })
+  })
+}
+
+// Solana balances reach Shield only as NEAR Confidential holdings. A Solana chain with a holding
+// stays in the Shield view without on-chain rows, so the holding renders under it.
+function listShieldHoldingOnlyChainIds(model: PortfolioReadModel): readonly string[] {
+  const held = new Set(
+    model.confidential?.status === 'ready'
+      ? model.confidential.assets.flatMap(asset =>
+          BigInt(asset.availableRaw) > 0n ? [getNearConfidentialChainId(asset)] : []
+        )
+      : []
+  )
+  return model.chains
+    .filter(chain => chain.chain.family === 'solana' && held.has(chain.chain.id))
+    .map(chain => chain.chain.id)
+}
+
+export function publicZecRows(asset: PortfolioAssetView) {
+  const { transparentRaw, bonsaiRaw, transparentPendingRaw, bonsaiPendingRaw } = asset.balance
+  if (transparentRaw === undefined || bonsaiRaw === undefined) return undefined
+  const bonsai = {
+    source: 'bonsai',
+    asset: projectDisplayAsset(asset, bonsaiRaw, bonsaiPendingRaw)
+  } as const
+  const legacy = {
+    source: 'transparent',
+    asset: projectDisplayAsset(asset, transparentRaw, transparentPendingRaw)
+  } as const
+  return BigInt(transparentRaw) > BigInt(bonsaiRaw) ? [legacy, bonsai] : [bonsai, legacy]
+}
+
+export function projectPortfolioForDomain(
+  model: PortfolioReadModel,
+  domain: AssetDomain,
+  options: Readonly<{ evmPrivateAvailable?: boolean; evmShieldAvailable?: boolean }> = {}
+): PortfolioReadModel {
+  // Display-only: projected totals must never be passed to transaction preparation.
+  if (domain === 'all') return model
+  const shieldHoldingChains = new Set(
+    domain === 'shield' ? listShieldHoldingOnlyChainIds(model) : []
+  )
+  const projected = new Map<string, PortfolioAssetView>()
+  for (const asset of model.assets) {
+    if (shieldHoldingChains.has(asset.asset.chainId)) continue
+    const raw = getAssetDomainRaw(asset, domain)
+    if (raw === null) continue
+    if (
+      raw === '0' &&
+      (domain === 'shield'
+        ? (options.evmShieldAvailable ?? options.evmPrivateAvailable)
+        : options.evmPrivateAvailable) === false &&
+      domainBalanceFamily(asset) === 'evm' &&
+      domain !== 'public'
+    )
+      continue
+    projected.set(asset.asset.id, projectDisplayAsset(asset, raw))
+  }
+  const chains = model.chains
+    .filter(
+      chain =>
+        chainIncludedInDomainProjection(chain.chain.family, domain) ||
+        shieldHoldingChains.has(chain.chain.id)
+    )
+    .map(chain =>
+      Object.freeze({
+        ...chain,
+        assets: Object.freeze(
+          chain.assets.flatMap(asset => {
+            const view = projected.get(asset.asset.id)
+            return view ? [view] : []
+          })
+        )
+      })
+    )
+  const status =
+    chains.length === 0
+      ? 'empty'
+      : chains.every(chain => chain.status === 'ready')
+        ? 'ready'
+        : chains.every(chain => chain.status === 'loading')
+          ? 'loading'
+          : chains.every(chain => chain.status === 'error')
+            ? 'error'
+            : 'partial'
+  return Object.freeze({
+    ...model,
+    status,
+    assets: Object.freeze([...projected.values()]),
+    chains: Object.freeze(chains)
+  })
+}
+
+export function summarizeKnownShieldFiat(
+  near: NearConfidentialSummary | null,
+  assetShieldUsd: string | null | undefined
+): Readonly<{ usd: string | null; partial: boolean }> {
+  const partial =
+    near?.fiat === null ||
+    assetShieldUsd === null ||
+    near?.entries.some(entry => entry.fiat !== null && entry.priceFreshness !== 'fresh') === true
+  const knownNearUsd =
+    near?.entries.reduce(
+      (sum, entry) => (entry.fiat === null ? sum : sum.plus(entry.fiat)),
+      new Big(0)
+    ) ?? new Big(0)
+  const knownUsd = knownNearUsd.plus(assetShieldUsd ?? '0')
+  return Object.freeze({
+    usd: partial && knownUsd.eq(0) ? null : knownUsd.toFixed(),
+    partial
+  })
+}
+
+interface AssetDomainFiatSummary {
+  readonly publicUsd: string | null
+  readonly publicUsdPartial: boolean
+  readonly shieldUsd: string | null
+  readonly shieldUsdPartial: boolean
+  readonly privateUsd: string | null
+  readonly privateUsdPartial: boolean
+}
+
+export function summarizeAssetDomainsUsd(
+  model: PortfolioReadModel,
+  prices: AssetPriceReadModel | null
+): AssetDomainFiatSummary {
+  const independentConfidential = portfolioUsesIndependentConfidentialValuation(model)
+  const sums = { public: new Big(0), shield: new Big(0), private: new Big(0) }
+  const unknown = { public: false, shield: false, private: false }
+  const stale = { public: false, shield: false, private: false }
+  const knownHolding = { public: false, shield: false, private: false }
+  for (const asset of model.assets) {
+    const embeddedConfidential = embeddedConfidentialRaw(asset, independentConfidential)
+    if (BigInt(asset.balance.totalRaw) - embeddedConfidential === 0n) continue
+    const quote = findAssetPrice(prices, asset.asset.id)
+    for (const domain of ['public', 'shield', 'private'] as const) {
+      if (independentConfidential && domain === 'shield' && embeddedConfidential > 0n) continue
+      const raw = getAssetDomainRaw(asset, domain)
+      if (raw === null) {
+        unknown[domain] = true
+        continue
+      }
+      if (BigInt(raw) === 0n) continue
+      if (!quote) {
+        unknown[domain] = true
+        continue
+      }
+      knownHolding[domain] = true
+      if (quote.freshness === 'stale') stale[domain] = true
+      sums[domain] = sums[domain].plus(
+        new Big(formatBaseUnitDecimalAmount(raw, asset.metadata.decimals)).times(quote.priceUsd)
+      )
+    }
+  }
+  const confidential = independentConfidential
+    ? summarizeNearConfidentialHoldings(model, prices)
+    : null
+  const shield = summarizeKnownShieldFiat(
+    confidential,
+    unknown.shield && !knownHolding.shield ? null : sums.shield.toFixed()
+  )
+  return Object.freeze({
+    publicUsd: unknown.public && !knownHolding.public ? null : sums.public.toFixed(),
+    publicUsdPartial: unknown.public || stale.public,
+    shieldUsd: shield.usd,
+    shieldUsdPartial: shield.partial || unknown.shield || stale.shield,
+    privateUsd: unknown.private && !knownHolding.private ? null : sums.private.toFixed(),
+    privateUsdPartial: unknown.private || stale.private
+  })
+}

@@ -2,13 +2,13 @@ import { beforeEach, test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task-pea.ts'
-import { TaskAuthorizationManager } from '../../../src/background/task-authorizations.ts'
+import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task/task-pea.ts'
+import { TaskAuthorizationManager } from '../../../src/background/task/task-authorizations.ts'
 import {
   TaskPeaNotAuthorizedError,
   TaskPeaSigningService,
   TaskPeaTransactionRejectedError
-} from '../../../src/background/task-pea-signing.ts'
+} from '../../../src/background/task/task-pea-signing.ts'
 import { relayLaneProofMessage } from '../../../src/core/accounts/task-pea-relay-proof.ts'
 import { createTaskPeaAuthorization } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
@@ -366,8 +366,7 @@ test('disconnecting a site revokes its task authorizations in every account', as
 
 test('refuses legs that cannot sign before preparing anything', async () => {
   const { task, tasks, calls, sign } = await setup()
-  await tasks.transitionLeg(SCOPE, task.taskSequence, 0, 'sweeping')
-  await tasks.transitionLeg(SCOPE, task.taskSequence, 0, 'retired')
+  await tasks.retireLegs(SCOPE, task.taskSequence, [0], async () => true)
 
   await expect(sign(0, '1')).rejects.toThrow('cannot sign')
   await expect(sign(5, '1')).rejects.toThrow('cannot sign')

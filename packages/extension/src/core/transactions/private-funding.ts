@@ -1,16 +1,8 @@
-import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
-
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const PRICE_PATTERN = /^(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:e([+-]?[0-9]+))?$/i
 const MAX_RAW_AMOUNT = (1n << 256n) - 1n
 const ADDITIONAL_GAS_RESERVE_COUNT = 4n
 const PRIVATE_GAS_RESERVE_USD = 5n
-
-interface PrivateFundingAsset {
-  readonly assetId: string
-  readonly decimals: number
-  readonly price: string | number
-}
 
 interface DecimalRatio {
   readonly numerator: bigint
@@ -21,10 +13,6 @@ function isValidRawAmount(value: string): boolean {
   return (
     typeof value === 'string' && RAW_AMOUNT_PATTERN.test(value) && BigInt(value) <= MAX_RAW_AMOUNT
   )
-}
-
-function isValidAssetId(value: string): boolean {
-  return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/\s/.test(value)
 }
 
 function isValidDecimals(value: number): boolean {
@@ -78,43 +66,4 @@ export function calculateSuggestedPrivateGasFundingRaw(
   const feeBudget = shortfall + maximumGasCost * ADDITIONAL_GAS_RESERVE_COUNT
   const suggested = feeBudget > priceFloor ? feeBudget : priceFloor
   return suggested <= MAX_RAW_AMOUNT ? suggested.toString() : null
-}
-
-export function calculatePrivateFundingSourceAmount(input: {
-  readonly suggestedOutputRaw: string
-  readonly source: PrivateFundingAsset
-  readonly destination: PrivateFundingAsset
-}): string | null {
-  const { suggestedOutputRaw, source, destination } = input
-  if (
-    !isValidRawAmount(suggestedOutputRaw) ||
-    BigInt(suggestedOutputRaw) <= 0n ||
-    !isValidDecimals(source.decimals) ||
-    !isValidDecimals(destination.decimals) ||
-    !isValidAssetId(source.assetId) ||
-    !isValidAssetId(destination.assetId)
-  ) {
-    return null
-  }
-
-  const outputRaw = BigInt(suggestedOutputRaw)
-  if (source.assetId === destination.assetId) {
-    return source.decimals === destination.decimals
-      ? formatBaseUnitDecimalAmount(outputRaw, source.decimals)
-      : null
-  }
-
-  const sourcePrice = parsePositivePrice(source.price)
-  const destinationPrice = parsePositivePrice(destination.price)
-  if (!sourcePrice || !destinationPrice) return null
-  const sourceRaw = ceilDiv(
-    outputRaw *
-      destinationPrice.numerator *
-      sourcePrice.denominator *
-      10n ** BigInt(source.decimals),
-    destinationPrice.denominator * sourcePrice.numerator * 10n ** BigInt(destination.decimals)
-  )
-  return sourceRaw <= MAX_RAW_AMOUNT
-    ? formatBaseUnitDecimalAmount(sourceRaw, source.decimals)
-    : null
 }

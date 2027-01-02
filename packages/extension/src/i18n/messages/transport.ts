@@ -40,9 +40,9 @@ export const transportMessages = {
     '無法載入隱私網路設定。'
   ],
   saveFailed: [
-    'Could not save private network settings. Try again.',
-    '비공개 네트워크 설정을 저장하지 못했습니다. 다시 시도해 주세요.',
-    '無法儲存隱私網路設定。請重試。'
+    'Could not save private network settings.',
+    '비공개 네트워크 설정을 저장하지 못했습니다.',
+    '無法儲存隱私網路設定。'
   ],
   aboutTitle: ['What is {provider}?', '{provider} 네트워크란?', '{provider} 是什麼？'],
   about: [

@@ -6,17 +6,17 @@ import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import {
   presentDAppPermissions,
   resolveDAppFooterPalette
-} from '@/popup/services/dapp-connection-presentation'
+} from '@/services/dapp/dapp-connection-presentation'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { ChainIcon } from '../common/ChainIcon'
 import { toast } from '@/store/toast-store'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import {
   readCurrentDAppEvmNetworks,
   selectCurrentDAppEvmNetwork,
   type CurrentDAppEvmNetworkState
-} from '@/popup/services/dapp-network-client'
+} from '@/services/dapp/dapp-network-client'
 import { ChainSelector, type ChainSelectorOption } from '../common/ChainSelector'
 import { DAppAddressModeSelector, type DAppAddressModeControl } from './DAppAddressModeSelector'
 
@@ -45,7 +45,11 @@ export function ConnectedDAppBar({
   const hasEvm = permissions.some(
     permission => permission.chainId === 'evm' || permission.chainId.startsWith('eip155:')
   )
-  const walletPalette = resolveDAppFooterPalette(darkPalette, hasEvm ? executionMode : null)
+  const hasNear = permissions.some(
+    permission => permission.chainId.startsWith('near:') || permission.iconChain === 'near'
+  )
+  const hasModeSwitch = hasEvm || hasNear
+  const walletPalette = resolveDAppFooterPalette(darkPalette, hasModeSwitch ? executionMode : null)
   return (
     <footer
       aria-label={t('dapp.currentConnection')}
@@ -93,7 +97,7 @@ export function ConnectedDAppBar({
           </span>
         )
       )}
-      {hasEvm && modeControl && (
+      {hasModeSwitch && modeControl && (
         <DAppAddressModeSelector
           executionMode={executionMode}
           palette={walletPalette}
@@ -185,6 +189,7 @@ function DAppNetworkSelector({
       id: option.chainId,
       name: option.displayName,
       icon: option.iconChain,
+      note: option.requiresApproval ? t('dapp.connectAndSwitch') : undefined,
       disabled: loading || switching !== null
     })) ?? []
   if (!loading && !state && !error) return null
@@ -244,7 +249,7 @@ function DAppNetworkSelector({
             setOpen(false)
             await refresh()
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : { key: 'dapp.switchFailed' })
+            setError({ key: 'dapp.switchFailed' })
             throw cause
           } finally {
             setSwitching(null)

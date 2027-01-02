@@ -18,7 +18,7 @@ export const TRANSPORT_TUNNEL_STATUS_STORAGE_KEY = 'transportTunnelStatus'
  * The destination of a request that failed while the tunnel worked: the chain whose RPC node it
  * is, or null for a service that is no chain's node.
  */
-export interface TransportFailedDestination {
+interface TransportFailedDestination {
   readonly chainId: string | null
 }
 

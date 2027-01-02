@@ -20,7 +20,7 @@ export default defineConfig({
     strictPort: false,
     headers: {
       'Content-Security-Policy':
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: http://localhost:* http://127.0.0.1:*; object-src 'self'; connect-src 'self' http://localhost:* ws://localhost:*;"
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: http://localhost:* http://127.0.0.1:*; object-src 'self'; connect-src 'self' http://localhost:* ws://localhost:* https://free.rpc.fastnear.com https://rpc.testnet.near.org;"
     }
   }
 })

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
+import { createWalletActivityReader } from '../../../../src/services/activity/wallet-activity-client.ts'
+import { createEvmWalletClient } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 
 const chainId = 'eip155:1'
 const from = '0x1111111111111111111111111111111111111111'
@@ -758,13 +759,13 @@ test.describe('Popup EVM wallet client', () => {
 
   test('reads the complete bounded Activity list for the multichain Home', async () => {
     const messages = []
-    const client = createEvmWalletClient(async message => {
+    const getActivity = createWalletActivityReader(async message => {
       messages.push(message)
       return activity()
     })
 
     await expect(
-      client.getActivity('refresh', 'private', { chainIds: ['eip155:1'] })
+      getActivity('refresh', 'private', { chainIds: ['eip155:1'] })
     ).resolves.toMatchObject({
       scope: { accountId: 'account:evm' },
       items: [{ id: transactionId, source: 'wallet-v2', status: 'confirming' }],
@@ -785,6 +786,13 @@ test.describe('Popup EVM wallet client', () => {
     substituted.result.scope.accountId = 'account:other'
     const wrongScope = createEvmWalletClient(async () => substituted)
     await expect(wrongScope.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
+      code: 'invalid-response'
+    })
+
+    const changedHash = activity('final')
+    changedHash.result.items[0].segments[0].evidence.transactionHash = `0x${'c'.repeat(64)}`
+    const wrongTransaction = createEvmWalletClient(async () => changedHash)
+    await expect(wrongTransaction.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'invalid-response'
     })
 

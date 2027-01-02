@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { parseAccountId, parseChainAccountId } from '@/core/accounts/domain'
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
@@ -15,10 +16,10 @@ import {
   type TransactionFailure,
   type TransactionAssetEffects,
   type TransactionGraph,
+  type TransactionIntentDetails,
   type TransactionIntentSnapshot,
   type TransactionEvmUnsignedTransaction,
   type TransactionRoot,
-  type TransactionRootReconciliation,
   type TransactionSegment,
   type TransactionSegmentEvent,
   type TransactionSegmentEvidence,
@@ -40,26 +41,7 @@ const RAW_AMOUNT_PATTERN = new RegExp(
 )
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const EVM_UNSIGNED_INPUT_LIMIT = 2 + 128 * 1024 * 2
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
+const NEAR_ACTION_PUBLIC_KEY_LIMIT = 4_096
 
 function parseString(
   value: unknown,
@@ -230,6 +212,29 @@ function parseEvmUnsignedTransaction(value: unknown): TransactionEvmUnsignedTran
   })
 }
 
+const intentDetailParsers: {
+  [Key in keyof TransactionIntentDetails]: (
+    detail: unknown,
+    sender: unknown
+  ) => TransactionIntentDetails[Key]
+} = {
+  protocol: parseTransactionProtocolBinding,
+  shield: parseShieldIntent,
+  evm: parseEvmIntent,
+  nearAction: parseNearAction,
+  evmApproval: parseEvmApproval
+}
+
+const intentDetailKeys = Object.keys(intentDetailParsers) as (keyof TransactionIntentDetails)[]
+
+function parseIntentDetails(value: Record<string, unknown>) {
+  const details: Partial<TransactionIntentDetails> = {}
+  intentDetailKeys.forEach(<Key extends keyof TransactionIntentDetails>(key: Key) => {
+    if (value[key] !== undefined) details[key] = intentDetailParsers[key](value[key], value.sender)
+  })
+  return details
+}
+
 export function parseTransactionIntentSnapshot(value: unknown): TransactionIntentSnapshot {
   if (
     !isRecord(value) ||
@@ -240,11 +245,10 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
         'primaryAmount',
         'counterAmount',
         'feeLimit',
+        'networkFee',
         'sender',
         'recipient',
-        'protocol',
-        'shield',
-        'evm'
+        ...intentDetailKeys
       ]
     ) ||
     value.schemaVersion !== 1 ||
@@ -265,138 +269,168 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
     ...(value.feeLimit === undefined
       ? {}
       : { feeLimit: parseAssetAmount(value.feeLimit, 'feeLimit') }),
+    ...(value.networkFee === undefined
+      ? {}
+      : { networkFee: parseAssetAmount(value.networkFee, 'networkFee') }),
     ...(value.sender === undefined ? {} : { sender: parseParty(value.sender, 'sender') }),
     ...(value.recipient === undefined
       ? {}
       : { recipient: parseParty(value.recipient, 'recipient') }),
-    ...(value.protocol === undefined
-      ? {}
-      : { protocol: parseTransactionProtocolBinding(value.protocol) }),
-    ...(value.shield === undefined
-      ? {}
-      : {
-          shield: (() => {
-            const shield = value.shield
-            if (
-              !isRecord(shield) ||
-              !hasExactKeys(shield, [
-                'schemaVersion',
-                'operation',
-                'sourceDomain',
-                'destinationDomain'
-              ]) ||
-              shield.schemaVersion !== 1 ||
-              !(
-                (shield.operation === 'deposit' &&
-                  (shield.sourceDomain === 'public' || shield.sourceDomain === 'private') &&
-                  shield.destinationDomain === 'shield') ||
-                (shield.operation === 'withdraw' &&
-                  shield.sourceDomain === 'shield' &&
-                  (shield.destinationDomain === 'public' ||
-                    shield.destinationDomain === 'private')) ||
-                (shield.operation === 'swap' &&
-                  shield.sourceDomain === 'shield' &&
-                  (shield.destinationDomain === 'shield' ||
-                    shield.destinationDomain === 'public')) ||
-                (shield.operation === 'confidential-transfer' &&
-                  shield.sourceDomain === 'shield' &&
-                  shield.destinationDomain === 'shield') ||
-                (shield.operation === 'cluster' &&
-                  (shield.sourceDomain === 'public' ||
-                    shield.sourceDomain === 'private' ||
-                    shield.sourceDomain === 'shield') &&
-                  (shield.destinationDomain === 'public' ||
-                    shield.destinationDomain === 'private') &&
-                  shield.sourceDomain !== shield.destinationDomain)
-              )
-            ) {
-              throw new Error('Invalid Shield transfer intent')
-            }
-            return Object.freeze({
-              schemaVersion: 1 as const,
-              operation: shield.operation as
-                | 'deposit'
-                | 'withdraw'
-                | 'cluster'
-                | 'swap'
-                | 'confidential-transfer',
-              sourceDomain: shield.sourceDomain as 'public' | 'private' | 'shield',
-              destinationDomain: shield.destinationDomain as 'public' | 'private' | 'shield'
-            })
-          })()
-        }),
-    ...(value.evm === undefined
-      ? {}
-      : {
-          evm: (() => {
-            if (
-              !isRecord(value.evm) ||
-              !hasExactKeys(
-                value.evm,
-                [
-                  'schemaVersion',
-                  'nonce',
-                  'maxFeePerGasWei',
-                  'maxPriorityFeePerGasWei',
-                  'gasLimit'
-                ],
-                ['methodSelector', 'unsignedTransaction']
-              ) ||
-              value.evm.schemaVersion !== 1 ||
-              typeof value.evm.nonce !== 'string' ||
-              typeof value.evm.maxFeePerGasWei !== 'string' ||
-              typeof value.evm.maxPriorityFeePerGasWei !== 'string' ||
-              typeof value.evm.gasLimit !== 'string' ||
-              (value.evm.methodSelector !== undefined &&
-                (typeof value.evm.methodSelector !== 'string' ||
-                  !/^0x[0-9a-f]{8}$/.test(value.evm.methodSelector))) ||
-              !RAW_AMOUNT_PATTERN.test(value.evm.nonce) ||
-              !RAW_AMOUNT_PATTERN.test(value.evm.maxFeePerGasWei) ||
-              !RAW_AMOUNT_PATTERN.test(value.evm.maxPriorityFeePerGasWei) ||
-              !RAW_AMOUNT_PATTERN.test(value.evm.gasLimit) ||
-              BigInt(value.evm.maxPriorityFeePerGasWei) > BigInt(value.evm.maxFeePerGasWei) ||
-              BigInt(value.evm.gasLimit) === 0n
-            ) {
-              throw new Error('Invalid EVM transaction intent metadata')
-            }
-            const unsignedTransaction =
-              value.evm.unsignedTransaction === undefined
-                ? undefined
-                : parseEvmUnsignedTransaction(value.evm.unsignedTransaction)
-            if (
-              unsignedTransaction &&
-              (unsignedTransaction.nonce !== value.evm.nonce ||
-                unsignedTransaction.gasLimit !== value.evm.gasLimit ||
-                (unsignedTransaction.type === 'legacy'
-                  ? unsignedTransaction.gasPrice !== value.evm.maxFeePerGasWei ||
-                    value.evm.maxPriorityFeePerGasWei !== '0'
-                  : unsignedTransaction.maxFeePerGas !== value.evm.maxFeePerGasWei ||
-                    unsignedTransaction.maxPriorityFeePerGas !==
-                      value.evm.maxPriorityFeePerGasWei) ||
-                (value.evm.methodSelector !== undefined &&
-                  value.evm.methodSelector !== unsignedTransaction.input.slice(0, 10)) ||
-                (isRecord(value.sender) &&
-                  unsignedTransaction.chainId !==
-                    String(
-                      parseChainId(parseString(value.sender.chainId, 'EVM sender chain')).reference
-                    )))
-            ) {
-              throw new Error('EVM unsigned transaction does not match intent metadata')
-            }
-            return Object.freeze({
-              schemaVersion: 1 as const,
-              nonce: value.evm.nonce,
-              maxFeePerGasWei: value.evm.maxFeePerGasWei,
-              maxPriorityFeePerGasWei: value.evm.maxPriorityFeePerGasWei,
-              gasLimit: value.evm.gasLimit,
-              ...(value.evm.methodSelector === undefined
-                ? {}
-                : { methodSelector: value.evm.methodSelector }),
-              ...(unsignedTransaction === undefined ? {} : { unsignedTransaction })
-            })
-          })()
-        })
+    ...parseIntentDetails(value)
   })
+}
+
+function parseEvmApproval(value: unknown): TransactionIntentDetails['evmApproval'] {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['schemaVersion', 'spender', 'amountRaw']) ||
+    value.schemaVersion !== 1 ||
+    typeof value.spender !== 'string' ||
+    !/^0x[0-9a-fA-F]{40}$/.test(value.spender) ||
+    typeof value.amountRaw !== 'string' ||
+    !RAW_AMOUNT_PATTERN.test(value.amountRaw) ||
+    BigInt(value.amountRaw) > (1n << 256n) - 1n
+  ) {
+    throw new Error('Invalid EVM approval intent')
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    spender: value.spender,
+    amountRaw: value.amountRaw
+  })
+}
+
+function parseShieldIntent(shield: unknown): TransactionIntentDetails['shield'] {
+  if (
+    !isRecord(shield) ||
+    !hasExactKeys(
+      shield,
+      ['schemaVersion', 'operation', 'sourceDomain', 'destinationDomain'],
+      ['errorStatus']
+    ) ||
+    shield.schemaVersion !== 1 ||
+    (shield.errorStatus !== undefined && shield.errorStatus !== 'APP_FEE_REJECTED_2002') ||
+    !(
+      (shield.operation === 'deposit' &&
+        (shield.sourceDomain === 'public' || shield.sourceDomain === 'private') &&
+        shield.destinationDomain === 'shield') ||
+      (shield.operation === 'withdraw' &&
+        shield.sourceDomain === 'shield' &&
+        (shield.destinationDomain === 'public' || shield.destinationDomain === 'private')) ||
+      (shield.operation === 'swap' &&
+        shield.sourceDomain === 'shield' &&
+        (shield.destinationDomain === 'shield' || shield.destinationDomain === 'public')) ||
+      (shield.operation === 'confidential-transfer' &&
+        shield.sourceDomain === 'shield' &&
+        shield.destinationDomain === 'shield') ||
+      (shield.operation === 'cluster' &&
+        (shield.sourceDomain === 'public' ||
+          shield.sourceDomain === 'private' ||
+          shield.sourceDomain === 'shield') &&
+        (shield.destinationDomain === 'public' || shield.destinationDomain === 'private') &&
+        shield.sourceDomain !== shield.destinationDomain)
+    )
+  ) {
+    throw new Error('Invalid Shield transfer intent')
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operation: shield.operation as
+      | 'deposit'
+      | 'withdraw'
+      | 'cluster'
+      | 'swap'
+      | 'confidential-transfer',
+    sourceDomain: shield.sourceDomain as 'public' | 'private' | 'shield',
+    destinationDomain: shield.destinationDomain as 'public' | 'private' | 'shield',
+    ...(shield.errorStatus === undefined ? {} : { errorStatus: 'APP_FEE_REJECTED_2002' as const })
+  })
+}
+
+function parseEvmIntent(evm: unknown, sender: unknown): TransactionIntentDetails['evm'] {
+  if (
+    !isRecord(evm) ||
+    !hasExactKeys(
+      evm,
+      ['schemaVersion', 'nonce', 'maxFeePerGasWei', 'maxPriorityFeePerGasWei', 'gasLimit'],
+      ['methodSelector', 'unsignedTransaction']
+    ) ||
+    evm.schemaVersion !== 1 ||
+    typeof evm.nonce !== 'string' ||
+    typeof evm.maxFeePerGasWei !== 'string' ||
+    typeof evm.maxPriorityFeePerGasWei !== 'string' ||
+    typeof evm.gasLimit !== 'string' ||
+    (evm.methodSelector !== undefined &&
+      (typeof evm.methodSelector !== 'string' || !/^0x[0-9a-f]{8}$/.test(evm.methodSelector))) ||
+    !RAW_AMOUNT_PATTERN.test(evm.nonce) ||
+    !RAW_AMOUNT_PATTERN.test(evm.maxFeePerGasWei) ||
+    !RAW_AMOUNT_PATTERN.test(evm.maxPriorityFeePerGasWei) ||
+    !RAW_AMOUNT_PATTERN.test(evm.gasLimit) ||
+    BigInt(evm.maxPriorityFeePerGasWei) > BigInt(evm.maxFeePerGasWei) ||
+    BigInt(evm.gasLimit) === 0n
+  ) {
+    throw new Error('Invalid EVM transaction intent metadata')
+  }
+  const unsignedTransaction =
+    evm.unsignedTransaction === undefined
+      ? undefined
+      : parseEvmUnsignedTransaction(evm.unsignedTransaction)
+  if (
+    unsignedTransaction &&
+    (unsignedTransaction.nonce !== evm.nonce ||
+      unsignedTransaction.gasLimit !== evm.gasLimit ||
+      (unsignedTransaction.type === 'legacy'
+        ? unsignedTransaction.gasPrice !== evm.maxFeePerGasWei ||
+          evm.maxPriorityFeePerGasWei !== '0'
+        : unsignedTransaction.maxFeePerGas !== evm.maxFeePerGasWei ||
+          unsignedTransaction.maxPriorityFeePerGas !== evm.maxPriorityFeePerGasWei) ||
+      (evm.methodSelector !== undefined &&
+        evm.methodSelector !== unsignedTransaction.input.slice(0, 10)) ||
+      (isRecord(sender) &&
+        unsignedTransaction.chainId !==
+          String(parseChainId(parseString(sender.chainId, 'EVM sender chain')).reference)))
+  ) {
+    throw new Error('EVM unsigned transaction does not match intent metadata')
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    nonce: evm.nonce,
+    maxFeePerGasWei: evm.maxFeePerGasWei,
+    maxPriorityFeePerGasWei: evm.maxPriorityFeePerGasWei,
+    gasLimit: evm.gasLimit,
+    ...(evm.methodSelector === undefined ? {} : { methodSelector: evm.methodSelector }),
+    ...(unsignedTransaction === undefined ? {} : { unsignedTransaction })
+  })
+}
+
+function parseNearAction(value: unknown): TransactionIntentDetails['nearAction'] {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['schemaVersion', 'action'], ['publicKey']) ||
+    value.schemaVersion !== 1 ||
+    (value.action !== 'add-key' && value.action !== 'delete-key')
+  ) {
+    throw new Error('Invalid NEAR action intent')
+  }
+  if (value.publicKey !== undefined && !isNearActionPublicKey(value.publicKey)) {
+    throw new Error('Invalid NEAR action intent')
+  }
+  const action = value.action === 'add-key' ? 'add-key' : 'delete-key'
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    action,
+    ...(isNearActionPublicKey(value.publicKey) ? { publicKey: value.publicKey } : {})
+  })
+}
+
+function isNearActionPublicKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= NEAR_ACTION_PUBLIC_KEY_LIMIT &&
+    value.trim() === value &&
+    !CONTROL_CHARACTERS.test(value)
+  )
 }
 
 function parseFailure(value: unknown): TransactionFailure {
@@ -422,6 +456,7 @@ export function parseTransactionSegmentEvidence(value: unknown): TransactionSegm
       [],
       [
         'transactionHash',
+        'progressLabel',
         'assetEffects',
         'settledAmount',
         'replacementTransactionHash',
@@ -439,6 +474,9 @@ export function parseTransactionSegmentEvidence(value: unknown): TransactionSegm
     throw new Error('Transaction asset effects require a transaction hash')
   }
   return Object.freeze({
+    ...(value.progressLabel === undefined
+      ? {}
+      : { progressLabel: parseString(value.progressLabel, 'progressLabel', 80) }),
     ...(value.transactionHash === undefined
       ? {}
       : {
@@ -681,6 +719,16 @@ export function parseTransactionGraph(value: unknown): TransactionGraph {
   })
   const intent = graph.root.intent
   for (const segment of graph.segments) {
+    if (
+      segment.evidence?.progressLabel !== undefined &&
+      (intent?.protocol?.provider !== 'rhea-cross-chain-dex' ||
+        segment.role !== 'origin' ||
+        segment.target.kind !== 'onchain' ||
+        !segment.target.chainId.startsWith('near:') ||
+        segment.target.chainId !== intent.protocol.origin.chainId)
+    ) {
+      throw new Error('Progress label requires a NEAR RHEA origin')
+    }
     const settledAmount = segment.evidence?.settledAmount
     if (!settledAmount) continue
     if (segment.target.kind === 'onchain' && intent?.shield?.operation !== 'withdraw') {
@@ -724,20 +772,5 @@ export function parseTransactionSegmentEvent(value: unknown): TransactionSegment
       ? {}
       : { evidence: parseTransactionSegmentEvidence(value.evidence) }),
     ...(value.failure === undefined ? {} : { failure: parseFailure(value.failure) })
-  })
-}
-
-export function parseTransactionRootReconciliation(value: unknown): TransactionRootReconciliation {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(value, ['id', 'observedAt'], ['allowReorg']) ||
-    (value.allowReorg !== undefined && typeof value.allowReorg !== 'boolean')
-  ) {
-    throw new Error('Invalid transaction root reconciliation')
-  }
-  return Object.freeze({
-    id: parseTransactionEventId(value.id),
-    observedAt: parseNonNegativeInteger(value.observedAt, 'reconciliation.observedAt'),
-    ...(value.allowReorg === undefined ? {} : { allowReorg: value.allowReorg })
   })
 }

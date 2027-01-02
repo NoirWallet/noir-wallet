@@ -1,5 +1,6 @@
 import { WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import { safeBig } from '@/lib/big'
+import { wasmTxidToHex } from '@/lib/bytes'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { ZcashBalance } from '@/types'
 import type { WasmTransactionEntry } from '@/core/worker/types'
@@ -20,17 +21,6 @@ export function getShieldableTransparentBalance(balance: ZcashBalance | null | u
   return confirmedFallback.gt(0) ? confirmedFallback.toFixed() : '0'
 }
 
-export function canShieldTransparentFunds(balance: ZcashBalance | null | undefined): boolean {
-  return hasEnoughTransparentBalanceToShield(getShieldableTransparentBalance(balance))
-}
-
-function wasmTxidToHex(txid: number[]): string {
-  return Array.from(txid)
-    .reverse()
-    .map(byte => byte.toString(16).padStart(2, '0'))
-    .join('')
-}
-
 export function getShieldInputAmountFromHistory(
   entries: WasmTransactionEntry[],
   txid: string
@@ -38,8 +28,7 @@ export function getShieldInputAmountFromHistory(
   const normalizedTxid = txid.toLowerCase()
   const entry = entries.find(
     transaction =>
-      transaction.kind === 'shield' &&
-      wasmTxidToHex(transaction.txid).toLowerCase() === normalizedTxid
+      transaction.kind === 'shield' && wasmTxidToHex(transaction.txid) === normalizedTxid
   )
   if (!entry) return null
 

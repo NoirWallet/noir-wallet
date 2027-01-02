@@ -7,7 +7,7 @@ import {
   loadCachedHomeDApps,
   refreshHomeDApps,
   type HomeDApp
-} from '@/popup/services/home-dapp-directory-client'
+} from '@/services/dapp/home-dapp-directory-client'
 import {
   connectionAuthorizesAccountForWalletStatus,
   type AccountRef,

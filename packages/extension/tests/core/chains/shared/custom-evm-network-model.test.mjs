@@ -4,7 +4,7 @@ import {
   buildCustomEvmNetwork,
   customEvmNetworkToForm,
   emptyCustomEvmNetworkForm
-} from '../../../../src/popup/services/custom-evm-network-model.ts'
+} from '../../../../src/services/account/custom-evm-network-model.ts'
 
 const validForm = () => ({
   ...emptyCustomEvmNetworkForm(),
@@ -30,15 +30,15 @@ test('custom EVM form produces a parsed network and round-trips its fields', () 
 test('custom EVM form rejects built-in, non-decimal and changed chain IDs', () => {
   assert.equal(
     buildCustomEvmNetwork({ ...validForm(), chainId: '11155111' }, 'testnet').errors.chainId,
-    'This chain is built in'
+    'networks.builtInChain'
   )
   assert.equal(
     buildCustomEvmNetwork({ ...validForm(), chainId: '1' }, 'testnet').errors.chainId,
-    'This chain is built in on Mainnet'
+    'networks.builtInMainnet'
   )
   assert.equal(
     buildCustomEvmNetwork({ ...validForm(), chainId: '11155111' }, 'mainnet').errors.chainId,
-    'This chain is built in on Testnet'
+    'networks.builtInTestnet'
   )
   for (const chainId of ['0x7a69', '0', '01', '9007199254740992']) {
     assert.equal(buildCustomEvmNetwork({ ...validForm(), chainId }, 'testnet').network, undefined)
@@ -46,7 +46,7 @@ test('custom EVM form rejects built-in, non-decimal and changed chain IDs', () =
   const existing = buildCustomEvmNetwork(validForm(), 'testnet').network
   assert.equal(
     buildCustomEvmNetwork({ ...validForm(), chainId: '31338' }, 'testnet', existing).errors.chainId,
-    'Chain ID cannot be changed'
+    'networks.fixedChainId'
   )
 })
 

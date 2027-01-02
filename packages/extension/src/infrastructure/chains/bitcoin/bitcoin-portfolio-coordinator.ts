@@ -6,7 +6,7 @@ import type {
   PortfolioSourceSnapshot,
   PortfolioSourceStatus
 } from '@/core/portfolio'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type {
   ActiveBitcoinDiscoveryContext,
   BitcoinDiscoveryCoordinator,
@@ -16,17 +16,19 @@ import type { BitcoinDiscoveryState } from './bitcoin-discovery-repository'
 import { BitcoinDiscoveryError } from './bitcoin-gap-limit-scanner'
 import type { BitcoinInputReservationRepository } from './bitcoin-input-reservation-model'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import {
+  calculateBitcoinBalances,
+  outpointKey,
+  reservedBitcoinOutpoints
+} from '@/core/chains/bitcoin/address-balances'
 import { BitcoinRpcError } from './bitcoin-esplora-client'
 import {
+  bitcoinDiscoveryAccountRoot,
   bitcoinDiscoveryAddressTypeComplete,
   loadActiveBitcoinDiscoveryContext
 } from './bitcoin-discovery-coordinator'
 import { isFixedSingleAddressBitcoinCheckpoint } from './bitcoin-discovery-persistence-model'
-import {
-  isActiveBitcoinAddressObservation,
-  isLedgerBitcoinAccountObservation
-} from './bitcoin-spendable-utxos'
-import { bitcoinAccountRootFromPath } from './bitcoin-transaction-model'
+import { isActiveBitcoinAddressObservation } from './bitcoin-spendable-utxos'
 
 export interface ActiveBitcoinPortfolioSource {
   readonly generationId: StorageV2GenerationId
@@ -98,10 +100,6 @@ function mapError(error: unknown): PortfolioReadErrorCode {
     return 'network-unavailable'
   }
   return 'unknown'
-}
-
-function outpointKey(transactionId: string, outputIndex: number): string {
-  return `${transactionId}:${outputIndex}`
 }
 
 const DEFAULT_BITCOIN_ACCOUNT_TYPE = 'p2wpkh'
@@ -234,52 +232,26 @@ export class BitcoinPortfolioCoordinator {
         ...(errorCode === undefined ? {} : { errorCode })
       })
     }
-    const unavailable = new Set<string>()
-    for (const reservation of await this.options.inputReservations.list({
+    const reservations = await this.options.inputReservations.list({
       chainAccount: context.chainAccount,
       accountIndex: context.accountIndex,
       addressType
-    })) {
-      for (const outpoint of reservation.outpoints) {
-        unavailable.add(outpointKey(outpoint.transactionId, outpoint.outputIndex))
-      }
-    }
-    const seen = new Set<string>()
-    let total = 0n
-    let spendable = 0n
-    let available = 0n
-    let pending = 0n
-    const ledgerRoot = this.ledgerAccountRoot(context)
-    for (const observation of state.observations) {
-      if (
-        ledgerRoot === undefined
-          ? !isActiveBitcoinAddressObservation(observation, addressType)
-          : observation.derived.addressType !== addressType ||
-            !isLedgerBitcoinAccountObservation(observation, ledgerRoot)
-      )
-        continue
-      for (const utxo of observation.utxos) {
-        const key = outpointKey(utxo.transactionId, utxo.outputIndex)
-        if (seen.has(key)) throw new Error('Duplicate Bitcoin Portfolio UTXO')
-        seen.add(key)
-        const value = BigInt(utxo.valueRaw)
-        total += value
-        if (utxo.status.confirmed) {
-          spendable += value
-          if (!unavailable.has(key)) available += value
-        } else {
-          pending += value
-        }
-      }
-    }
+    })
+    const accountRoot = bitcoinDiscoveryAccountRoot(context)
+    const { confirmed, available, pending } = calculateBitcoinBalances(
+      state.observations.filter(observation =>
+        isActiveBitcoinAddressObservation(observation, addressType, accountRoot)
+      ),
+      reservedBitcoinOutpoints(reservations)
+    )
     return Object.freeze({
       chainAccount: context.chainAccount,
       status,
       balances: Object.freeze([
         Object.freeze({
           assetId: asset.asset.id,
-          totalRaw: total.toString(),
-          spendableRaw: spendable.toString(),
+          totalRaw: (confirmed + pending).toString(),
+          spendableRaw: confirmed.toString(),
           availableRaw: available.toString(),
           pendingRaw: pending.toString(),
           updatedAt: state.updatedAt
@@ -299,18 +271,13 @@ export class BitcoinPortfolioCoordinator {
     addressType: BitcoinSupportedAddressType
   ): Promise<boolean> {
     if (!state) return false
-    const ledgerRoot = this.ledgerAccountRoot(context)
+    const accountRoot = bitcoinDiscoveryAccountRoot(context)
     const cachedOutpoints = new Set(
       state.observations
         .filter(observation =>
-          ledgerRoot === undefined
-            ? isActiveBitcoinAddressObservation(observation, addressType)
-            : observation.derived.addressType === addressType &&
-              isLedgerBitcoinAccountObservation(observation, ledgerRoot)
+          isActiveBitcoinAddressObservation(observation, addressType, accountRoot)
         )
-        .flatMap(observation =>
-          observation.utxos.map(utxo => outpointKey(utxo.transactionId, utxo.outputIndex))
-        )
+        .flatMap(observation => observation.utxos.map(outpointKey))
     )
     if (cachedOutpoints.size === 0) return false
     const reservations = await this.options.inputReservations.list({
@@ -321,9 +288,7 @@ export class BitcoinPortfolioCoordinator {
     return reservations.some(
       reservation =>
         reservation.state === 'committed' &&
-        reservation.outpoints.some(outpoint =>
-          cachedOutpoints.has(outpointKey(outpoint.transactionId, outpoint.outputIndex))
-        )
+        reservation.outpoints.some(outpoint => cachedOutpoints.has(outpointKey(outpoint)))
     )
   }
 
@@ -335,19 +300,6 @@ export class BitcoinPortfolioCoordinator {
       : Promise.resolve(DEFAULT_BITCOIN_ACCOUNT_TYPE)
   }
 
-  private ledgerAccountRoot(context: ActiveBitcoinDiscoveryContext): string | undefined {
-    return context.keyDomainSource.kind === 'hardware' &&
-      context.keyDomainSource.vendor === 'ledger'
-      ? bitcoinAccountRootFromPath(
-          context.chainAccount.derivation.path,
-          this.chainId,
-          'p2wpkh',
-          false,
-          0
-        )
-      : undefined
-  }
-
   private discoveryComplete(
     context: ActiveBitcoinDiscoveryContext,
     state: BitcoinDiscoveryState | null,
@@ -356,7 +308,7 @@ export class BitcoinPortfolioCoordinator {
     return Boolean(
       state &&
       bitcoinDiscoveryAddressTypeComplete(state, addressType) &&
-      (this.ledgerAccountRoot(context) === undefined ||
+      (bitcoinDiscoveryAccountRoot(context) === undefined ||
         !isFixedSingleAddressBitcoinCheckpoint(state.checkpoint))
     )
   }

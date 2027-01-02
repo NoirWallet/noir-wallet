@@ -31,6 +31,15 @@ test.describe('Error classification', () => {
       userMessage: 'Check your selected wallet and try again.',
       retryable: true
     })
+    expect(
+      classifyError(
+        new Error(
+          'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+        )
+      ).userMessage
+    ).toBe(
+      'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+    )
     expect(isUnmappedError(new Error('Unknown private backend details'))).toBe(true)
     expect(isUnmappedError(new Error('InsufficientFunds'))).toBe(false)
     for (const error of [
@@ -78,16 +87,16 @@ test.describe('Error classification', () => {
       userMessage: 'Try a larger amount.',
       retryable: false
     })
-    for (const [message, retryable] of [
-      ['Token ABC not found on chain 1', false],
-      ['No liquidity for this route', false],
-      ['pre-swap 1Click upstream error', true]
-    ]) {
+    for (const message of ['Token ABC not found on chain 1', 'No liquidity for this route']) {
       expect(classifyError(new Error(message))).toMatchObject({
         userMessage: 'No route found. Try a different amount or token.',
-        retryable
+        retryable: false
       })
     }
+    expect(classifyError(new Error('pre-swap 1Click upstream error'))).toMatchObject({
+      userMessage: 'Could not reach the quote provider.',
+      retryable: true
+    })
   })
 
   test('classifies upstream HTTP failures without exposing an HTML error page', async () => {
@@ -101,7 +110,7 @@ test.describe('Error classification', () => {
       expect(error.message).toBe(`HTTP ${status}: Request failed`)
       expect(isRpcEndpointError(error)).toBe(true)
       expect(classifyError(error)).toEqual({
-        userMessage: 'Try again in a moment.',
+        userMessage: 'Could not reach the network.',
         technicalMessage: error.message,
         retryable: true
       })

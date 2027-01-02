@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import type { QuoteResult } from '@/core/services/intents-api'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { Button } from '@/popup/components/ui/button'
-import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
-import type { PreparedDepositSend } from './send'
+import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
+import {
+  matchesGasStationDepositReview,
+  type PreparedDepositSend
+} from '@/services/gas-station/deposit-client'
 import { GasStationReviewRow } from '../components/review-row'
-
-type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
 
 export interface GasStationDepositReviewProps {
   /** The quote and transfer must have been prepared for this exact deposit request. */
   prepared: PreparedDepositSend
-  quote: DepositQuote
+  quote: PreparedDepositSend['quote']
   /** Service-bound NEAR USDC account credited after the swap. */
   recipient: string
   onConfirm: () => void
@@ -61,39 +61,23 @@ export function GasStationDepositReview({
     /^\d+$/.test(quote.amountOut) &&
     /^\d+$/.test(quote.minAmountOut) &&
     BigInt(quote.minAmountOut) <= BigInt(quote.amountOut)
-  const valid = zcash
-    ? zcash.amountRaw === quote.amountIn &&
-      zcash.quote.depositAddress === quote.depositAddress &&
-      zcash.quoteBinding.depositAddress === quote.depositAddress &&
-      zcash.quoteBinding.refundTo === zcash.source.refundAddress &&
-      zcash.quoteBinding.recipient === recipient &&
-      zcash.quoteBinding.expectedAmountOut === quote.amountOut &&
-      zcash.quoteBinding.minAmountOut === quote.minAmountOut &&
-      !!recipient &&
-      !!zcash.fee &&
-      Number.isFinite(expiresAt) &&
-      expiresAt > now &&
-      quoteAmountsValid
-    : !!amountRaw &&
-      amountRaw === quote.amountIn &&
-      intent?.primaryAmount?.assetId === transfer?.source.asset.asset.id &&
-      intent?.recipient?.chainId === transfer?.source.chain.chain.id &&
-      !!destination &&
-      destination === quote.depositAddress &&
-      binding?.provider === 'near-intents' &&
-      binding.kind === 'swap' &&
-      binding.depositAddress === quote.depositAddress &&
-      binding.origin.assetId === transfer?.source.asset.asset.id &&
-      binding.refundAddress === transfer?.source.refundAddress &&
-      binding.destination.recipient === recipient &&
-      binding.destination.expectedAmountRaw === quote.amountOut &&
-      binding.destination.minimumAmountRaw === quote.minAmountOut &&
-      !!recipient &&
-      !!fee &&
-      intent?.feeLimit?.assetId === transfer?.source.networkFeeAsset.asset.id &&
-      Number.isFinite(expiresAt) &&
-      expiresAt > now &&
-      quoteAmountsValid
+  const valid =
+    Number.isFinite(expiresAt) &&
+    expiresAt > now &&
+    (zcash
+      ? zcash.amountRaw === quote.amountIn &&
+        zcash.quote.depositAddress === quote.depositAddress &&
+        zcash.quoteBinding.depositAddress === quote.depositAddress &&
+        zcash.quoteBinding.refundTo === zcash.source.refundAddress &&
+        zcash.quoteBinding.recipient === recipient &&
+        zcash.quoteBinding.expectedAmountOut === quote.amountOut &&
+        zcash.quoteBinding.minAmountOut === quote.minAmountOut &&
+        !!recipient &&
+        !!zcash.fee &&
+        quoteAmountsValid
+      : !!transfer &&
+        !!fee &&
+        matchesGasStationDepositReview({ prepared: transfer, quote, recipient }))
   const sourceAmount =
     amountRaw && source ? formatBaseUnitDecimalAmount(amountRaw, source.decimals) : '—'
   // The deposit route resolves specifically to NEAR USDC (six decimal places).

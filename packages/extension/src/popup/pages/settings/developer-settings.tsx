@@ -1,0 +1,214 @@
+import { presentError } from '@/lib/errors'
+import { useEffect, useState } from 'react'
+import { Icon } from '@iconify/react'
+import { resolveActiveEvmNetworkConfig } from '@/core/chains/evm-runtime-config'
+import { useTranslation } from '@/i18n'
+import { resolveSolanaFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { useNavigate } from '@/popup/provider/Router'
+import { toast } from '@/store/toast-store'
+import type { Network } from '@/types'
+import { PageHeader } from '../../components/common/PageHeader'
+import { Switch } from '../../components/ui/switch'
+import { useDialog } from '../../hooks/useDialog'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
+import { clearEvmActivity } from '@/services/activity/evm-activity-settings-client'
+import { networkModeClient } from '@/services/account/network-mode-client'
+
+// Task funding draws on Shield, which exists only on Mainnet, for recovery-phrase accounts.
+const taskFundingAvailable =
+  DEFAULT_NETWORK === 'mainnet' &&
+  resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
+
+export function DeveloperSettings() {
+  const { t } = useTranslation()
+  const { navigate } = useNavigate()
+  const { confirm, alert } = useDialog()
+  const { activeAccount, contextChanging } = useActiveAccountNetworks()
+  const [networkMode, setNetworkMode] = useState<Network>(DEFAULT_NETWORK)
+  const [activeEvmChainId, setActiveEvmChainId] = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const activeEvmNetwork = activeAccount?.networks.find(
+    network =>
+      network.chain.family === 'evm' &&
+      network.chain.id === activeEvmChainId &&
+      network.chain.capabilities.transaction.status === 'available'
+  )
+  const busy = switching || clearing
+
+  useEffect(() => {
+    void networkModeClient
+      .read()
+      .then(result => setNetworkMode(result.networkMode))
+      .catch(() => {})
+    void chainEndpointSettingsClient
+      .read()
+      .then(settings =>
+        setActiveEvmChainId(resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings).chainId)
+      )
+      .catch(() => {})
+  }, [])
+
+  const handleToggle = async () => {
+    if (busy) return
+    const target: Network = networkMode === 'mainnet' ? 'testnet' : 'mainnet'
+    const accepted = await confirm({
+      title: t(target === 'testnet' ? 'settings.enableTestnet' : 'settings.returnToMainnet'),
+      message: t(
+        target === 'testnet'
+          ? 'settings.enableTestnetDescription'
+          : 'settings.returnToMainnetDescription'
+      ),
+      cancelText: t('common.cancel'),
+      confirmText: t(
+        target === 'testnet' ? 'settings.enableAndRestart' : 'settings.switchAndRestart'
+      )
+    })
+    if (!accepted) return
+
+    setSwitching(true)
+    try {
+      await networkModeClient.switch(target)
+      setNetworkMode(target)
+    } catch (error) {
+      setSwitching(false)
+      await alert({
+        title: t('settings.networkSwitchUnavailable'),
+        message: presentError(error, t, t('settings.networkSwitchFailed'))
+      })
+    }
+  }
+
+  const handleClearActivity = async () => {
+    if (busy || contextChanging || !activeAccount?.active || !activeEvmNetwork) return
+    const target = {
+      networkMode,
+      chainId: activeEvmNetwork.chain.id,
+      walletId: activeAccount.walletId,
+      accountId: activeAccount.accountId
+    }
+    setClearing(true)
+    try {
+      const accepted = await confirm({
+        title: 'Clear completed activity?',
+        message: `Remove eligible local records for ${activeAccount.accountDisplayName} on ${activeEvmNetwork.chain.displayName}. Activity needed for recovery is kept. This cannot be undone.`,
+        confirmText: 'Clear activity',
+        variant: 'danger'
+      })
+      if (!accepted) return
+      const count = await clearEvmActivity(target)
+      if (count > 0) toast.success('Activity cleared')
+      else toast.info('No activity to clear')
+    } catch (error) {
+      await alert({
+        title: t('settings.clearActivityFailed'),
+        message: presentError(error, t, t('settings.checkAccountNetwork'))
+      })
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  return (
+    <div className="page-container">
+      <PageHeader title={t('settings.developerSettings')} showBack backDisabled={busy} />
+
+      <div className="page-content space-y-4">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={networkMode === 'testnet'}
+          disabled={busy}
+          onClick={handleToggle}
+          className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-card p-4 text-left transition-colors hover:bg-white/5 disabled:cursor-wait disabled:opacity-70"
+        >
+          <div className="min-w-0 pr-4">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-foreground">
+                {t('settings.testnetMode')}
+              </span>
+              {networkMode === 'testnet' && (
+                <span className="rounded-full bg-warning-surface px-2 py-0.5 text-[10px] font-medium text-warning">
+                  {t('settings.active')}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs leading-5 text-warning">
+              {t('settings.testnetDescription')}
+            </p>
+          </div>
+          {switching ? (
+            <Icon
+              icon="lucide:loader-2"
+              className="shrink-0 animate-spin text-primary"
+              width={22}
+            />
+          ) : (
+            <Switch checked={networkMode === 'testnet'} />
+          )}
+        </button>
+
+        {taskFundingAvailable && activeAccount?.walletSource.kind === 'software' && (
+          <button
+            type="button"
+            onClick={() => navigate('/task-funding')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-card p-4 text-left transition-colors hover:bg-white/5"
+          >
+            <div className="min-w-0">
+              <span className="text-sm font-medium text-foreground">
+                {t('settings.taskFunding')}
+              </span>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                {t('settings.taskFundingDescription')}
+              </p>
+            </div>
+            <Icon icon="lucide:chevron-right" width={18} className="shrink-0 text-muted" />
+          </button>
+        )}
+
+        <div className="rounded-xl border border-warning/20 bg-warning-surface p-4">
+          <div className="flex gap-3">
+            <Icon
+              icon="lucide:triangle-alert"
+              className="mt-0.5 shrink-0 text-warning"
+              width={18}
+            />
+            <p className="text-xs leading-5 text-warning">{t('settings.networkSwitchWarning')}</p>
+          </div>
+        </div>
+
+        {activeEvmNetwork && (
+          <button
+            type="button"
+            disabled={busy || contextChanging || !activeAccount?.active}
+            onClick={handleClearActivity}
+            className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-card p-4 text-left transition-colors hover:bg-white/5 disabled:opacity-70"
+          >
+            <Icon
+              icon="lucide:trash-2"
+              width={18}
+              className="shrink-0 text-danger"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-foreground">
+                Clear completed activity
+              </span>
+              <span className="mt-1 block truncate text-xs text-muted">
+                {activeEvmNetwork.chain.displayName}
+              </span>
+            </span>
+            <Icon
+              icon="lucide:chevron-right"
+              width={16}
+              className="shrink-0 text-muted"
+              aria-hidden="true"
+            />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -8,26 +8,7 @@ import {
   type QuoteReviewCandidate,
   type QuoteReviewSession,
   type QuoteTerms
-} from '@/popup/services/quote-review'
-
-// One-shot, popup-local handoff; execution is still prepared and bound by the destination page.
-let handoff: {
-  readonly path: string
-  readonly terms: QuoteTerms
-  readonly expiresAt: number
-} | null = null
-
-export function carryQuotePreview(path: string, terms: QuoteTerms): string {
-  handoff = { path, terms, expiresAt: Date.now() + 60_000 }
-  return path
-}
-
-export function takeQuotePreview(path: string): QuoteTerms | undefined {
-  if (handoff?.path !== path) return undefined
-  const value = handoff
-  handoff = null
-  return value.expiresAt > Date.now() ? value.terms : undefined
-}
+} from '@/services/swap/quote-review'
 
 export function useQuoteReview() {
   const [session, setSession] = useState<QuoteReviewSession | null>(null)

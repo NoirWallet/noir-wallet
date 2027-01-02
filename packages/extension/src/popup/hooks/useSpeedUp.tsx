@@ -1,9 +1,10 @@
+import { getChainAdapter } from '@/services/chains'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useTransaction } from './useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useNavigate } from '../provider/Router'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { SpeedUpConfirmSheet } from '../components/zcash/SpeedUpConfirmSheet'
 import type { Network, Transaction } from '@/types/wallet'
 import {
@@ -19,6 +20,8 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import type { FeeTier } from '@/config/fee'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
+
+const zcashAdapter = getChainAdapter('zcash')
 
 interface SpeedUpSelection {
   tx: Transaction
@@ -146,14 +149,14 @@ export function useSpeedUp() {
             return
           }
           const estimate = usesMaxTransfer
-            ? await zcashWalletRuntimeClient.estimateMaxTransfer({
+            ? await zcashAdapter.transaction.estimateMax({
                 to: tx.to,
                 memo: tx.memo,
                 fundingSource,
                 marginalFeeZats,
                 feeQuoteId
               })
-            : await zcashWalletRuntimeClient.estimateTransferFee({
+            : await zcashAdapter.transaction.estimateFee({
                 to: tx.to,
                 amount,
                 memo: tx.memo,

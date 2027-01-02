@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { FeeTier } from '@/config/fee'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Input } from '@/popup/components/ui/input'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -17,11 +17,12 @@ import {
   DialogTitle,
   DialogTrigger
 } from '@/popup/components/ui/dialog'
-import { classifyError } from '@/lib/errors'
+import { classifyError, presentError } from '@/lib/errors'
 import { formatSymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   evmFeeDraft,
+  liveFeePolicy,
   networkFeeOptions,
   parseEvmFeeDraft,
   zcashFeeOptions,
@@ -30,7 +31,7 @@ import {
   type FeeOption,
   type NetworkFeePreview,
   type NetworkFeePreviews
-} from '@/popup/services/network-fee-presentation'
+} from '@/services/send/network-fee-presentation'
 import { TransactionActionDetails, TransactionActionReview } from './TransactionActionReview'
 import { useTranslation } from '@/i18n'
 
@@ -41,11 +42,12 @@ const feeTierKeys = {
 } as const
 
 interface LiveFeePickerProps {
-  readonly chainFamily: 'bitcoin' | 'evm'
+  readonly chainFamily: keyof typeof liveFeePolicy
   readonly tier: NetworkFeeTier
   readonly selection?: EvmFeeSelection
   readonly amount: string
   readonly symbol: string
+  readonly displayValue?: ReactNode
   readonly onTierChange: (tier: NetworkFeeTier) => void | Promise<void>
   readonly onSelectionChange?: (selection: EvmFeeSelection) => void | Promise<void>
   readonly disabled?: boolean
@@ -56,6 +58,10 @@ interface LiveFeePickerProps {
   readonly fixedGasLimit?: boolean
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
   readonly presentation?: 'picker' | 'display'
+  /** Rendered above the speed options inside the fee dialog; hides in custom-gas mode. */
+  readonly header?: ReactNode
+  /** Names the fee payer next to the tier label in the row trigger. */
+  readonly labelSuffix?: ReactNode
 }
 
 interface ZcashFeePickerProps {
@@ -70,7 +76,7 @@ interface ZcashFeePickerProps {
 
 export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerProps) {
   const { t } = useTranslation()
-  if (props.chainFamily === 'zcash') {
+  if ('feeByTier' in props) {
     const amount = zcashFeeAmount(props.tier, props.feeByTier[props.tier])
     const value = props.loading ? (
       <span role="status" aria-label={t('send.estimateFee')} className="inline-flex items-center">
@@ -111,26 +117,43 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
     feeModel = 'eip1559',
     fixedGasLimit = false,
     loadTierPreviews,
-    presentation = 'picker'
+    presentation = 'picker',
+    header,
+    labelSuffix
   } = props
-  const value = <AmountDisplay value={amount} symbol={symbol} profile="fee" />
+  const value = props.displayValue ?? <AmountDisplay value={amount} symbol={symbol} profile="fee" />
   const label = t(selection && selection.kind !== 'tier' ? 'send.customToken' : feeTierKeys[tier])
   if (presentation === 'display') {
-    return <FeePickerSummary value={value} label={label} layout={layout} disabled={disabled} />
+    return (
+      <FeePickerSummary
+        value={value}
+        label={label}
+        labelSuffix={labelSuffix}
+        layout={layout}
+        disabled={disabled}
+      />
+    )
   }
   return (
-    <FeePickerDialog value={value} label={label} layout={layout} disabled={disabled}>
+    <FeePickerDialog
+      value={value}
+      label={label}
+      labelSuffix={labelSuffix}
+      layout={layout}
+      disabled={disabled}
+    >
       {close => (
         <NetworkFeeTierEditContent
           chainFamily={chainFamily}
           selection={selection ?? { kind: 'tier', tier }}
           currentFee={{ amount, symbol }}
           loadTierPreviews={loadTierPreviews}
-          allowCustom={chainFamily === 'evm' && onSelectionChange !== undefined}
+          allowCustom={liveFeePolicy[chainFamily].customGas && onSelectionChange !== undefined}
           details={details}
           customDefaults={customDefaults}
           feeModel={feeModel}
           fixedGasLimit={fixedGasLimit}
+          header={header}
           onSelect={next => {
             if (onSelectionChange) return onSelectionChange(next)
             if (next.kind === 'tier') return onTierChange(next.tier)
@@ -149,14 +172,29 @@ function feePickerLayoutClass(layout: 'stacked' | 'inline') {
   )
 }
 
+function FeePickerChevron({ open }: { readonly open?: boolean }) {
+  return (
+    <Icon
+      icon="lucide:chevron-right"
+      className={cn(
+        'size-3.5 shrink-0 transition-transform motion-reduce:transition-none',
+        open === undefined ? 'group-aria-expanded:rotate-90' : open && 'rotate-90'
+      )}
+      aria-hidden="true"
+    />
+  )
+}
+
 function FeePickerSummary({
   value,
   label,
+  labelSuffix,
   disabled,
   layout
 }: {
   readonly value: ReactNode
-  readonly label: string
+  readonly label: ReactNode
+  readonly labelSuffix?: ReactNode
   readonly disabled?: boolean
   readonly layout: 'stacked' | 'inline'
 }) {
@@ -170,7 +208,8 @@ function FeePickerSummary({
         )}
       >
         {label}
-        <Icon icon="lucide:chevron-down" className="size-3.5" aria-hidden="true" />
+        {labelSuffix}
+        <FeePickerChevron />
       </span>
     </div>
   )
@@ -179,12 +218,14 @@ function FeePickerSummary({
 function FeePickerDialog({
   value,
   label,
+  labelSuffix,
   disabled,
   layout,
   children
 }: {
   readonly value: ReactNode
-  readonly label: string
+  readonly label: ReactNode
+  readonly labelSuffix?: ReactNode
   readonly disabled?: boolean
   readonly layout: 'stacked' | 'inline'
   readonly children: (close: () => void) => ReactNode
@@ -203,7 +244,8 @@ function FeePickerDialog({
             aria-label={t('send.editFee')}
           >
             {label}
-            <Icon icon="lucide:chevron-down" className="size-3.5" aria-hidden="true" />
+            {labelSuffix}
+            <FeePickerChevron open={open} />
           </button>
         </DialogTrigger>
       </div>
@@ -336,6 +378,11 @@ function FeeOptionList<T extends NetworkFeeTier>({
                     <span className="text-[11px] @min-[252px]:block">
                       {formatSymbol(option.preview.symbol)}
                     </span>
+                    {option.preview.usd ? (
+                      <span className="block text-[11px] leading-4 text-muted">
+                        {option.preview.usd}
+                      </span>
+                    ) : null}
                   </>
                 ) : (
                   <span aria-label={t('send.feeUnavailable')}>&ndash;</span>
@@ -392,6 +439,7 @@ function NetworkFeeTierEditContent({
   customDefaults,
   feeModel,
   fixedGasLimit,
+  header,
   onSelect,
   close,
   startCustom = false
@@ -402,6 +450,7 @@ function NetworkFeeTierEditContent({
   readonly loadTierPreviews?: LiveFeePickerProps['loadTierPreviews']
   readonly allowCustom: boolean
   readonly details?: ReactNode
+  readonly header?: ReactNode
   readonly customDefaults?: EvmFeeDefaults | null
   readonly feeModel: NonNullable<LiveFeePickerProps['feeModel']>
   readonly fixedGasLimit: boolean
@@ -467,8 +516,7 @@ function NetworkFeeTierEditContent({
       if (mounted.current) close()
     } catch (cause) {
       if (mounted.current) {
-        console.error('[Transaction] Fee update failed', cause)
-        const failure = classifyError(cause)
+        const failure = classifyError(cause, undefined, t)
         setFailure({
           message: failure.retryable ? t('send.updateFeeFailed') : failure.userMessage,
           retry: failure.retryable ? next : undefined
@@ -485,7 +533,7 @@ function NetworkFeeTierEditContent({
     try {
       void applySelection(parseEvmFeeDraft(draft, feeModel, fixedGasLimit))
     } catch (cause) {
-      setFailure({ message: cause instanceof Error ? cause.message : t('send.invalidFee') })
+      setFailure({ message: presentError(cause, t, t('send.invalidFee')) })
     }
   }
 
@@ -611,8 +659,11 @@ function NetworkFeeTierEditContent({
         </TransactionActionReview>
       ) : (
         <div className="space-y-3">
+          {header}
           <FeeAmountSummary
-            label={t(chainFamily === 'evm' ? 'send.maxNetworkFee' : 'send.networkFee')}
+            label={t(
+              liveFeePolicy[chainFamily].maximumFee ? 'send.maxNetworkFee' : 'send.networkFee'
+            )}
             fee={currentFee}
           />
           <FeeOptionList

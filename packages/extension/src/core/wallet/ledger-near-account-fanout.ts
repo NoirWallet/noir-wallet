@@ -30,6 +30,9 @@ export function ledgerNearAccountFanOut(input: {
       derivationPath: input.confirmed.derivationPath,
       publicKey: input.confirmed.publicKey,
       address: input.confirmed.address,
+      ...(input.confirmed.alignedIndex === undefined
+        ? {}
+        : { alignedIndex: input.confirmed.alignedIndex }),
       ...(nearAccountId === undefined ? {} : { nearAccountId })
     }
   })

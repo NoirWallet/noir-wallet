@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
-import type { RheaSwapProviderView } from '@/core/services/rhea-swap'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { cn } from '@/lib/utils'
-import { getRheaSwapProviderPresentation } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapProviderPresentation } from '@/services/swap/rhea/rhea-swap-client'
 
 const iconSizes = { 20: 'size-5', 24: 'size-6', 28: 'size-7' }
 

@@ -4,8 +4,8 @@ import { formatFiatAmount } from '@/lib/number-format'
 import type {
   getHomePublicZecValues,
   HomeAssetDomainDisplay
-} from '@/popup/services/home-asset-breakdown'
-import type { HomeAssetDomain } from '@/popup/services/home-navigation'
+} from '@/services/portfolio/home-asset-breakdown'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { IncognitoSetupButton } from '../account/IncognitoSetupButton'
 import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'
@@ -25,6 +25,7 @@ export interface HomeBalanceOverviewProps {
   readonly incognitoEnabled: boolean
   readonly onEnableIncognito?: () => Promise<boolean>
   readonly onAddIncognitoNetwork?: () => void
+  readonly autoOpenIncognitoSetup?: boolean
   readonly hidden: boolean
   readonly modeSelectionDisabled: boolean
   readonly quickShieldLabel?: string
@@ -43,6 +44,7 @@ export function HomeBalanceOverview({
   incognitoEnabled,
   onEnableIncognito,
   onAddIncognitoNetwork,
+  autoOpenIncognitoSetup,
   hidden,
   modeSelectionDisabled,
   quickShieldLabel,
@@ -193,6 +195,7 @@ export function HomeBalanceOverview({
                               complete={onEnableIncognito}
                               onAddEvmNetwork={onAddIncognitoNetwork}
                               onCompleted={() => selectCard('private')}
+                              autoOpen={autoOpenIncognitoSetup}
                               className="ml-auto"
                             />
                           )}

@@ -2,25 +2,28 @@ import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { getRpcTimeout, ZcashWorkerClient } from '../../../src/core/worker/client.ts'
-import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-height.ts'
+import { getRpcTimeout, ZcashWorkerClient } from '../../../src/infrastructure/worker/client.ts'
 
 const describe = it.describe
 
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 const syncSchedulerSource = readFileSync(
-  new URL('../../../src/background/sync-scheduler.ts', import.meta.url),
+  new URL('../../../src/background/sync/sync-scheduler.ts', import.meta.url),
   'utf-8'
 )
 const walletCleanupSource = readFileSync(
-  new URL('../../../src/background/wallet-cleanup.ts', import.meta.url),
+  new URL('../../../src/background/wallet/wallet-cleanup.ts', import.meta.url),
   'utf-8'
 )
 const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
+  new URL('../../../src/background/account/account-operations.ts', import.meta.url),
+  'utf-8'
+)
+const backgroundRouterSource = readFileSync(
+  new URL('../../../src/background/messaging/handlers/zcash.ts', import.meta.url),
   'utf-8'
 )
 const offscreenSource = readFileSync(
@@ -28,7 +31,7 @@ const offscreenSource = readFileSync(
   'utf-8'
 )
 const zcashSettingsSource = readFileSync(
-  new URL('../../../src/popup/pages/account/ZcashSettings.tsx', import.meta.url),
+  new URL('../../../src/popup/pages/account/zcash-setting/page-shell.tsx', import.meta.url),
   'utf-8'
 )
 
@@ -352,12 +355,12 @@ describe('Wallet sync recovery', () => {
   })
 
   it('runs manual resync in the trusted Background credential session', () => {
-    assert.ok(zcashSettingsSource.includes("from '../../hooks/useResyncZcash'"))
+    assert.ok(zcashSettingsSource.includes("from '@/popup/hooks/useResyncZcash'"))
     assert.ok(!zcashSettingsSource.includes('backgroundZcashWalletRuntime.resyncZcashWallet('))
 
-    const handlerStart = backgroundSource.indexOf('function createZcashRecoveryScope(')
+    const handlerStart = backgroundSource.indexOf('export function createZcashRecoveryScope(')
     const handlerEnd = backgroundSource.indexOf(
-      'async function handleSwitchWalletAccount(',
+      'export async function handleSwitchWalletAccount(',
       handlerStart
     )
     const handlerSource = backgroundSource.slice(handlerStart, handlerEnd)
@@ -375,18 +378,18 @@ describe('Wallet sync recovery', () => {
     const quiesceStart = syncSchedulerSource.indexOf('async quiesceWalletForMutation(')
     const quiesceEnd = syncSchedulerSource.indexOf('onAccountSwitched(', quiesceStart)
     const quiesceSource = syncSchedulerSource.slice(quiesceStart, quiesceEnd)
-    const addAccountStart = backgroundSource.indexOf('async function handleAddWalletAccount(')
-    const resyncStart = backgroundSource.indexOf("if (message.type === 'RESYNC_ZCASH_WALLET')")
+    const addAccountStart = backgroundSource.indexOf('export async function handleAddWalletAccount(')
+    const resyncStart = backgroundRouterSource.indexOf('const handleResyncZcashWallet:')
     const addAccountEnd = backgroundSource.indexOf(
-      'function createZcashRecoveryScope(',
+      'export function createZcashRecoveryScope(',
       addAccountStart
     )
     const addAccountSource = backgroundSource.slice(addAccountStart, addAccountEnd)
-    const resyncEnd = backgroundSource.indexOf(
-      "if (message.type === 'GET_ZCASH_SEED_PHRASE'",
+    const resyncEnd = backgroundRouterSource.indexOf(
+      'const handleGetZcashSeedPhrase:',
       resyncStart
     )
-    const resyncSource = backgroundSource.slice(resyncStart, resyncEnd)
+    const resyncSource = backgroundRouterSource.slice(resyncStart, resyncEnd)
 
     assert.ok(quiesceStart >= 0 && quiesceEnd > quiesceStart)
     assert.ok(quiesceSource.includes('WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS'))

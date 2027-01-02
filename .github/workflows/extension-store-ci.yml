@@ -9,8 +9,10 @@ on:
       - '.github/workflows/extension-store-ci.yml'
       - '.github/workflows/extension-preview-comment.yml'
       - 'scripts/ci-validated-scope.mjs'
-      - 'scripts/extension-preview-comment.mjs'
-      - 'tests/**'
+      - 'scripts/extension-preview-*.mjs'
+      - 'scripts/lib/extension-preview.mjs'
+      - 'tests/release/**'
+      - 'tests/fixtures/**'
       - 'scripts/extension-store-*.mjs'
       - 'scripts/extension-release*.mjs'
       - 'scripts/extract-changelog.mjs'
@@ -20,7 +22,7 @@ on:
       - 'scripts/lib/chrome-web-store.mjs'
       - 'scripts/lib/store-release-journal.mjs'
       - 'packages/extension/src/config/extension.ts'
-      - 'packages/extension/src/lib/extension-update.ts'
+      - 'packages/extension/src/core/extension-update/**'
       - 'packages/extension/src/lib/fetch/**'
       - '.node-version'
 
@@ -46,7 +48,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Verify repository scripts without production credentials
-        run: node --test tests/*.test.mjs
+        run: node --test tests/release/*.test.mjs
       - name: Sign a synthetic ZIP using a temporary RSA key
         id: sign
         run: node scripts/extension-store-rehearsal.mjs create rehearsal

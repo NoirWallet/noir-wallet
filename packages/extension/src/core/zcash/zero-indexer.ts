@@ -1,3 +1,5 @@
+import { NetworkSettingsError } from '../chains/network-settings-error'
+
 export type ZeroIndexerNetwork = 'mainnet' | 'testnet'
 
 export interface ZeroIndexerOptions {
@@ -106,7 +108,7 @@ export function createCustomZeroIndexerEndpoint(
   if (typeof normalizedLabel !== 'string') throw new Error('Invalid ZeroIndexer name')
   const name = normalizedLabel.normalize('NFC').trim()
   if (!name || [...name].length > 64 || CONTROL_CHARACTERS.test(name)) {
-    throw new Error('ZeroIndexer name must be between 1 and 64 characters')
+    throw new NetworkSettingsError('networks.invalidLabel', 'Invalid ZeroIndexer name')
   }
   return { id, label: name, url: normalizedUrl }
 }

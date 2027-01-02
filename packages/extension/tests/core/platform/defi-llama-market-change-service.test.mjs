@@ -1,14 +1,12 @@
-import { readFileSync } from 'node:fs'
-
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import {
   BackgroundAssetPriceService,
   mergeDefiLlamaMarketChanges
-} from '../../../src/store/price/sources.ts'
-import { DefiLlamaMarketChangeService } from '../../../src/store/price/defi-llama-market-change-service.ts'
-import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
+} from '../../../src/services/market/sources.ts'
+import { DefiLlamaMarketChangeService } from '../../../src/services/market/defi-llama-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/asset-price.ts'
 import {
   DEFI_LLAMA_PERCENTAGE_URL,
@@ -416,13 +414,4 @@ test('maps BNB and AVAX IDs and retains a cached quote on a partial response', a
     { assetId: bnbAssetId, percent24h: '2.5', freshness: 'fresh' },
     { assetId: avaxAssetId, percent24h: '-1', freshness: 'stale' }
   ])
-})
-
-test('does not render a repeated network name before direct-asset price change', () => {
-  const source = readFileSync(
-    new URL('../../../src/popup/components/portfolio/PortfolioAssetGroupCard.tsx', import.meta.url),
-    'utf8'
-  )
-
-  expect(source).not.toContain('networkName={directAsset')
 })

@@ -10,7 +10,7 @@ import {
   readSafeInteger,
   readString,
   readUnsignedDecimal
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { TASK_PEA_SCENES, type TaskPeaScene, type TaskPeaTask } from './task-pea'
 import { MAX_TASK_PEA_TOKEN_CAPS } from './task-pea-authorization'
 

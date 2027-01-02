@@ -1,78 +1,55 @@
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+import { decodeBase58, encodeBase58, parseBase58 } from '@/lib/base58'
+
 const NEAR_ACCOUNT_ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/
 
-function decodeBase58(value: string, label: string): Uint8Array {
-  if (value.length === 0 || value.length > 128) {
-    throw new Error(`${label} must be bounded base58`)
-  }
-  const littleEndianBytes = [0]
-  for (const character of value) {
-    const digit = BASE58_ALPHABET.indexOf(character)
-    if (digit < 0) throw new Error(`${label} must be base58`)
-    let carry = digit
-    for (let index = 0; index < littleEndianBytes.length; index += 1) {
-      carry += littleEndianBytes[index] * 58
-      littleEndianBytes[index] = carry & 0xff
-      carry >>= 8
-    }
-    while (carry > 0) {
-      littleEndianBytes.push(carry & 0xff)
-      carry >>= 8
-    }
-  }
-  let leadingZeroBytes = 0
-  while (value[leadingZeroBytes] === '1') leadingZeroBytes += 1
-  const significantBytes =
-    littleEndianBytes.length === 1 && littleEndianBytes[0] === 0 ? 0 : littleEndianBytes.length
-  const decoded = new Uint8Array(leadingZeroBytes + significantBytes)
-  for (let index = 0; index < significantBytes; index += 1) {
-    decoded[leadingZeroBytes + index] = littleEndianBytes[significantBytes - index - 1]
-  }
-  return decoded
+export function encodeNearBase58(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) throw new Error('NEAR public key bytes must not be empty')
+  return encodeBase58(bytes)
 }
 
-function encodeBase58(bytes: Uint8Array): string {
-  if (bytes.byteLength === 0) throw new Error('NEAR public key bytes must not be empty')
-  const digits = [0]
-  for (const byte of bytes) {
-    let carry = byte
-    for (let index = 0; index < digits.length; index += 1) {
-      carry += digits[index] << 8
-      digits[index] = carry % 58
-      carry = Math.floor(carry / 58)
-    }
-    while (carry > 0) {
-      digits.push(carry % 58)
-      carry = Math.floor(carry / 58)
-    }
-  }
-  let leadingZeroBytes = 0
-  while (bytes[leadingZeroBytes] === 0) leadingZeroBytes += 1
-  const significantDigits = digits.length === 1 && digits[0] === 0 ? 0 : digits.length
-  let encoded = '1'.repeat(leadingZeroBytes)
-  for (let index = significantDigits - 1; index >= 0; index -= 1) {
-    encoded += BASE58_ALPHABET[digits[index]]
-  }
-  return encoded
+export function decodeNearBase58(
+  value: unknown,
+  expectedBytes: number,
+  label: string,
+  maximumCharacters = 128
+): Uint8Array {
+  return decodeBase58(value, expectedBytes, label, maximumCharacters)
 }
 
 export function parseNearBase58(value: unknown, expectedBytes: number, label: string): string {
-  if (typeof value !== 'string' || decodeBase58(value, label).byteLength !== expectedBytes) {
-    throw new Error(`${label} must encode ${expectedBytes} bytes`)
-  }
-  return value
+  return parseBase58(value, expectedBytes, label)
 }
 
-export function parseNearAccountId(value: unknown, label = 'NEAR account ID'): string {
+export function canonicalNearAccountId(value: unknown): string | null {
   if (
     typeof value !== 'string' ||
     value.length < 2 ||
     value.length > 64 ||
     !NEAR_ACCOUNT_ID_PATTERN.test(value)
   ) {
-    throw new Error(`${label} must be a canonical NEAR account ID`)
+    return null
   }
   return value
+}
+
+export function parseNearAccountId(value: unknown, label = 'NEAR account ID'): string {
+  const accountId = canonicalNearAccountId(value)
+  if (accountId === null) throw new Error(`${label} must be a canonical NEAR account ID`)
+  return accountId
+}
+
+// A lowercase 0x EVM address matches the NEAR account pattern, but ORIGIN_CHAIN
+// refunds on NEAR must be a NEAR account.
+export function parseNearOriginRefundAccount(value: unknown): string {
+  const accountId = parseNearAccountId(value, 'NEAR refund account')
+  if (/^0x[0-9a-f]{40}$/.test(accountId)) {
+    throw new Error('NEAR refund account must not be an EVM address')
+  }
+  return accountId
+}
+
+export function isNearImplicitAccountId(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value)
 }
 
 export function parseNearPublicKey(value: unknown, label = 'NEAR public key'): string {
@@ -85,14 +62,14 @@ export function parseNearPublicKey(value: unknown, label = 'NEAR public key'): s
 
 export function nearImplicitAccountIdFromPublicKey(publicKeyValue: unknown): string {
   const publicKey = parseNearPublicKey(publicKeyValue)
-  return [...decodeBase58(publicKey.slice('ed25519:'.length), 'NEAR public key')]
+  return [...decodeBase58(publicKey.slice('ed25519:'.length), 32, 'NEAR public key')]
     .map(byte => byte.toString(16).padStart(2, '0'))
     .join('')
 }
 
 export function nearPublicKeyFromImplicitAccountId(accountIdValue: unknown): string {
   const accountId = parseNearAccountId(accountIdValue)
-  if (!/^[0-9a-f]{64}$/.test(accountId)) {
+  if (!isNearImplicitAccountId(accountId)) {
     throw new Error('NEAR account ID must be a lowercase implicit account ID')
   }
   const bytes = new Uint8Array(32)

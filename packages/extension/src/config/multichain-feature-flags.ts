@@ -5,22 +5,148 @@ export const EVM_CHAIN_FEATURE_FLAG = 'chain.evm' as const
 export const BITCOIN_CHAIN_FEATURE_FLAG = 'chain.bitcoin' as const
 export const SOLANA_CHAIN_FEATURE_FLAG = 'chain.solana' as const
 export const NEAR_CHAIN_FEATURE_FLAG = 'chain.near' as const
-export const ALL_CHAIN_FEATURE_FLAGS = Object.freeze([
-  ZCASH_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG,
-  BITCOIN_CHAIN_FEATURE_FLAG,
-  SOLANA_CHAIN_FEATURE_FLAG,
-  NEAR_CHAIN_FEATURE_FLAG
-] as const)
+export const CHAIN_FAMILY_POLICY = Object.freeze({
+  zcash: {
+    flag: ZCASH_CHAIN_FEATURE_FLAG,
+    label: 'Zcash',
+    namespace: 'bip122',
+    rpcProtocol: 'zcash-lightwalletd',
+    portfolio: { model: 'shielded', swap: true, publicTransfer: false },
+    privateKey: null,
+    defaultEnabled: true,
+    deferred: false,
+    legacy: true,
+    managed: true,
+    multichainSend: false
+  },
+  evm: {
+    flag: EVM_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
+    label: 'EVM',
+    namespace: 'eip155',
+    rpcProtocol: 'evm-json-rpc',
+    fastRecheck: 'scoped',
+    portfolio: { model: 'independent', swap: true, publicTransfer: true },
+    privateKey: 'eip155',
+    defaultEnabled: true,
+    deferred: false,
+    legacy: true,
+    managed: true,
+    multichainSend: true
+  },
+  bitcoin: {
+    flag: BITCOIN_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
+    label: 'Bitcoin',
+    fallbackReserveUsd: '1.50',
+    namespace: 'bip122',
+    rpcProtocol: 'bitcoin-esplora',
+    portfolio: { model: 'public', swap: true, publicTransfer: true },
+    privateKey: 'bip122',
+    defaultEnabled: false,
+    deferred: true,
+    legacy: true,
+    managed: false,
+    multichainSend: true
+  },
+  solana: {
+    flag: SOLANA_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
+    label: 'Solana',
+    namespace: 'solana',
+    rpcProtocol: 'solana-json-rpc',
+    fastRecheck: 'global',
+    portfolio: { model: 'public', swap: false, publicTransfer: false },
+    privateKey: 'solana',
+    defaultEnabled: false,
+    deferred: true,
+    legacy: true,
+    managed: false,
+    multichainSend: true
+  },
+  tron: {
+    flag: null,
+    label: 'TRON',
+    namespace: 'tron',
+    rpcProtocol: 'tron-http-api',
+    portfolio: { model: 'public', swap: false, publicTransfer: false },
+    privateKey: null,
+    defaultEnabled: false,
+    deferred: false,
+    legacy: true,
+    managed: false,
+    multichainSend: false
+  },
+  near: {
+    flag: NEAR_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
+    label: 'NEAR',
+    namespace: 'near',
+    rpcProtocol: 'near-json-rpc',
+    fastRecheck: 'global',
+    portfolio: { model: 'embedded', swap: true, publicTransfer: true },
+    privateKey: 'near',
+    defaultEnabled: true,
+    deferred: true,
+    legacy: false,
+    managed: true,
+    multichainSend: true
+  }
+} as const)
 
-export const DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object.freeze([
-  ZCASH_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG
-] as const)
+export type ChainFamily = keyof typeof CHAIN_FAMILY_POLICY
+export const CHAIN_FAMILIES = Object.freeze(Object.keys(CHAIN_FAMILY_POLICY) as ChainFamily[])
+export type AdapterFamily = {
+  [Family in ChainFamily]: (typeof CHAIN_FAMILY_POLICY)[Family]['flag'] extends null
+    ? never
+    : Family
+}[ChainFamily]
+
+export function isAdapterFamily(value: unknown): value is AdapterFamily {
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(CHAIN_FAMILY_POLICY, value) &&
+    CHAIN_FAMILY_POLICY[value as ChainFamily].flag !== null
+  )
+}
+
+export const ADAPTER_FAMILIES = Object.freeze(CHAIN_FAMILIES.filter(isAdapterFamily))
+
+export function fastRecheckMode(family: unknown) {
+  if (!isAdapterFamily(family)) return undefined
+  const policy = CHAIN_FAMILY_POLICY[family]
+  return 'fastRecheck' in policy ? policy.fastRecheck : undefined
+}
+
+export type PrivateKeyFamily = NonNullable<
+  (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['privateKey']
+>
+
+export function privateKeyAdapterFamily(value: unknown): AdapterFamily | undefined {
+  if (typeof value !== 'string') return undefined
+  return ADAPTER_FAMILIES.find(family => CHAIN_FAMILY_POLICY[family].privateKey === value)
+}
+
+export const ALL_CHAIN_FEATURE_FLAGS = Object.freeze(
+  ADAPTER_FAMILIES.map(family => CHAIN_FAMILY_POLICY[family].flag)
+)
+
+export function isChainFamilyEnabled(
+  family: string,
+  enabledFlags: readonly ChainFeatureFlagValue[]
+): boolean {
+  return isAdapterFamily(family) && enabledFlags.includes(CHAIN_FAMILY_POLICY[family].flag)
+}
+
+export const DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object.freeze(
+  ADAPTER_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].defaultEnabled).map(
+    family => CHAIN_FAMILY_POLICY[family].flag
+  )
+)
 
 const CHAIN_FEATURE_FLAG_PATTERN = /^chain\.[a-z0-9][a-z0-9.-]*$/
 
-function isChainFeatureFlag(value: string): value is ChainFeatureFlagValue {
+export function isChainFeatureFlag(value: string): value is ChainFeatureFlagValue {
   return CHAIN_FEATURE_FLAG_PATTERN.test(value)
 }
 

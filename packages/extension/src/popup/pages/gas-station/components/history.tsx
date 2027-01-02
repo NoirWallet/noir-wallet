@@ -5,11 +5,15 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useWalletStore } from '@/store/wallet-store'
 
-import type { HistoryPage } from '../api/endpoints'
-import { gasStationApi } from '../api/popup-client'
+import type { HistoryPage } from '@/services/gas-station/api/endpoints'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
+import { readBusinessMessage } from '@/services/api/business-message'
 import { useChains } from '../hooks/use-chains'
 import { gasStationHistoryExplorerUrl } from '../history-explorer'
-import { isGasStationHistoryFailed, isGasStationHistoryPending } from '../history-status'
+import {
+  isGasStationHistoryFailed,
+  isGasStationHistoryPending
+} from '@/services/gas-station/history-status'
 
 import { GasStationHistoryItem } from './history-item'
 
@@ -102,12 +106,20 @@ export function GasStationHistory({
                   ? t('gasStation.historyGas')
                   : item.type === 'withdraw'
                     ? t('portfolio.withdraw')
-                    : t('portfolio.deposit')
+                    : item.type === 'merge_in'
+                      ? t('gasStation.historyMergeIn')
+                      : item.type === 'merge_out'
+                        ? t('gasStation.historyMergeOut')
+                        : t('portfolio.deposit')
+              const useLegacyFields = !item.origin_chain && !item.origin_symbol
+              const displayChain = useLegacyFields ? item.chain : item.origin_chain
+              const displaySymbol = useLegacyFields ? item.symbol : item.origin_symbol
               return (
                 <GasStationHistoryItem
                   key={item.id}
-                  title={`${label}${item.symbol ? ` ${item.symbol}` : ''}`}
-                  chain={item.chain}
+                  title={`${label}${item.type !== 'gas_request' && displaySymbol ? ` ${displaySymbol}` : ''}`}
+                  chain={displayChain}
+                  token={item.type === 'gas_request' ? null : displaySymbol}
                   amount={
                     failed
                       ? t('activity.failed')
@@ -128,7 +140,7 @@ export function GasStationHistory({
                   date={formatTimestamp(item.created_at)}
                   loading={pending}
                   failed={failed}
-                  failureReason={failed ? (item.error ?? '') : ''}
+                  failureReason={failed ? readBusinessMessage(item.error) : undefined}
                   explorerUrl={gasStationHistoryExplorerUrl(
                     item.chain,
                     item.tx_hash,

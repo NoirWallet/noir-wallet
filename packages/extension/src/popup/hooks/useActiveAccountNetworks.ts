@@ -1,120 +1,206 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
+import { create } from 'zustand'
 import {
   accountNetworksClient,
+  projectSelectedAccount,
+  resolveEffectiveAccountNetworks,
   type AccountNetworksCatalogView,
   type AccountNetworksView
-} from '../services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
+import { useSettingsStore } from '@/store/settings-store'
+import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getAccountDisplayName } from '@/lib/format'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
-export function useActiveAccountNetworks({ retryOnError = false } = {}) {
-  const sequence = useRef(0)
-  const [contextChanging, setContextChanging] = useState(false)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
-  const scope = `${currentNetwork}:${currentWalletId}:${currentAccountId}`
-  const [requestState, setRequestState] = useState<{
-    scope: string
-    status: 'loading' | 'ready' | 'error'
-  }>({ scope, status: 'loading' })
-  const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(() =>
-    accountNetworksClient.readCachedCatalog(scope)
+interface ActiveCatalog {
+  key: string | null
+  catalog: AccountNetworksCatalogView | null
+  status: 'loading' | 'ready' | 'error'
+  pendingChanges: number
+  revision: number
+}
+
+const useActiveCatalog = create<ActiveCatalog>(() => ({
+  key: null,
+  catalog: null,
+  status: 'loading',
+  pendingChanges: 0,
+  revision: 0
+}))
+
+let pending: { key: string; retry: boolean; promise: Promise<void> } | undefined
+
+async function synchronizeAccountContext(operation: () => Promise<void>) {
+  pending = undefined
+  useActiveCatalog.setState(state => ({
+    key: null,
+    catalog: null,
+    status: 'loading',
+    pendingChanges: state.pendingChanges + 1,
+    revision: state.revision + 1
+  }))
+  try {
+    await operation()
+  } finally {
+    useActiveCatalog.setState(state => ({ pendingChanges: state.pendingChanges - 1 }))
+  }
+}
+
+let lastChange: { generationId: unknown; hydration: Promise<void>; revision: number } | undefined
+
+export function refreshAccountContext(generationId: unknown) {
+  const hydration = synchronizeAccountContext(rehydrateWalletStore)
+  lastChange = { generationId, hydration, revision: useActiveCatalog.getState().revision }
+  return hydration
+}
+
+export async function switchAccountContext(target: { walletId: string; accountId: string }) {
+  const previous = useActiveCatalog.getState()
+  const wallet = useWalletStore.getState()
+  const endpoints = getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings)
+  await synchronizeAccountContext(async () => {
+    const revision = useActiveCatalog.getState().revision
+    const selection = await zcashWalletRuntimeClient.switchAccount(
+      target.walletId,
+      target.accountId
+    )
+    const change = lastChange
+    if (
+      !change ||
+      change.revision !== revision + 1 ||
+      !change.generationId ||
+      change.generationId !== selection.generationId ||
+      previous.status !== 'ready' ||
+      !previous.catalog ||
+      previous.key !== catalogKey(walletScope(wallet), endpoints)
+    )
+      return
+    const hydrated = await change.hydration.then(
+      () => true,
+      () => false
+    )
+    const current = useWalletStore.getState()
+    const native = current.currentWalletId === null && current.currentAccountId === null
+    if (
+      !hydrated ||
+      change.revision !== useActiveCatalog.getState().revision ||
+      current.currentNetwork !== wallet.currentNetwork ||
+      (!native &&
+        (current.currentWalletId !== target.walletId ||
+          current.currentAccountId !== target.accountId)) ||
+      getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings) !== endpoints
+    )
+      return
+    const catalog = projectSelectedAccount(previous.catalog, target, selection)
+    if (catalog)
+      useActiveCatalog.setState({
+        key: catalogKey(walletScope(current), endpoints),
+        catalog,
+        status: 'ready'
+      })
+  })
+}
+
+function walletScope({
+  currentNetwork,
+  currentWalletId,
+  currentAccountId
+}: ReturnType<typeof useWalletStore.getState>) {
+  return `${currentNetwork}:${currentWalletId}:${currentAccountId}`
+}
+
+function catalogKey(scope: string, endpoints: string) {
+  return JSON.stringify([scope, endpoints])
+}
+
+function currentCatalogKey(scope = walletScope(useWalletStore.getState())) {
+  return catalogKey(
+    scope,
+    getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings)
   )
-  const [loadedScope, setLoadedScope] = useState<string | null>(scope)
+}
 
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current
-    setRequestState({ scope, status: 'loading' })
+async function refreshCatalog(retry: boolean) {
+  if (useActiveCatalog.getState().pendingChanges) return
+  const wallet = useWalletStore.getState()
+  const scope = walletScope(wallet)
+  const key = currentCatalogKey(scope)
+  if (pending?.key === key) {
+    pending.retry ||= retry
+    return pending.promise
+  }
+  const { currentWalletId, currentAccountId } = wallet
+  const matchesScope = (result: AccountNetworksCatalogView | null) => {
+    const active = result?.accounts.find(account => account.active)
+    return (
+      !active ||
+      !currentWalletId ||
+      !currentAccountId ||
+      (active.walletId === currentWalletId && active.accountId === currentAccountId)
+    )
+  }
+  const request = { key, retry, promise: Promise.resolve() }
+  const isCurrentRequest = () => pending === request && currentCatalogKey() === key
+  pending = request
+  const current = useActiveCatalog.getState()
+  if (current.key !== key || current.status !== 'ready') {
+    useActiveCatalog.setState({
+      key,
+      catalog: current.key === key ? current.catalog : null,
+      status: 'loading'
+    })
+  }
+  request.promise = (async () => {
     try {
-      const matchesScope = (result: AccountNetworksCatalogView | null) => {
-        const active = result?.accounts.find(account => account.active)
-        return (
-          !active ||
-          !currentWalletId ||
-          !currentAccountId ||
-          (active.walletId === currentWalletId && active.accountId === currentAccountId)
-        )
-      }
       let result = await accountNetworksClient.getCatalog({ scope }).catch(async error => {
-        if (!retryOnError || request !== sequence.current) throw error
+        if (!request.retry || !isCurrentRequest()) throw error
         console.error(error)
         await waitForDelayOrAbort(300)
-        if (request !== sequence.current) throw error
+        if (!isCurrentRequest()) throw error
         return accountNetworksClient.getCatalog({ scope })
       })
-      if (request !== sequence.current) return
+      if (!isCurrentRequest()) return
       if (!matchesScope(result)) {
         await rehydrateWalletStore()
-        const state = useWalletStore.getState()
-        if (
-          request !== sequence.current ||
-          `${state.currentNetwork}:${state.currentWalletId}:${state.currentAccountId}` !== scope
-        )
-          return
+        if (!isCurrentRequest()) return
         result = await accountNetworksClient.getCatalog({ scope })
-        if (request !== sequence.current) return
+        if (!isCurrentRequest()) return
         if (!matchesScope(result))
           throw new Error('Account addresses do not match the active account')
       }
-      setCatalog(result)
-      setLoadedScope(scope)
-      setRequestState({ scope, status: 'ready' })
-      setContextChanging(false)
+      useActiveCatalog.setState({ catalog: result, status: 'ready' })
     } catch (error) {
-      if (request !== sequence.current) return
-      if (retryOnError) console.error(error)
-      setRequestState({ scope, status: 'error' })
-      setContextChanging(false)
+      if (!isCurrentRequest()) return
+      if (request.retry) console.error(error)
+      useActiveCatalog.setState({ status: 'error' })
+    } finally {
+      if (pending === request) pending = undefined
     }
-  }, [scope, currentWalletId, currentAccountId, retryOnError])
+  })()
+  return request.promise
+}
+
+export function useActiveAccountNetworks({ retryOnError = false } = {}) {
+  const currentWalletId = useWalletStore(state => state.currentWalletId)
+  const currentAccountId = useWalletStore(state => state.currentAccountId)
+  const scope = useWalletStore(walletScope)
+  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
+  const endpoints = useSettingsStore(state =>
+    getChainEndpointRuntimeKey(state.chainEndpointSettings)
+  )
+  const key = catalogKey(scope, endpoints)
+  const state = useActiveCatalog()
+  const catalog = state.key === key ? state.catalog : null
+  const refresh = useCallback(() => refreshCatalog(retryOnError), [retryOnError])
 
   useEffect(() => {
-    // Keep same-account metadata visible during a route refresh. visibleCatalog
-    // masks a changed account scope immediately; metadata mutations invalidate it below.
-    void refresh()
-    const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
-      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-      if (
-        typeof message !== 'object' ||
-        message === null ||
-        (message as { type?: unknown }).type !== 'ACCOUNT_CONTEXT_CHANGED'
-      ) {
-        return
-      }
-      const invalidation = ++sequence.current
-      setContextChanging(true)
-      setCatalog(null)
-      setRequestState({ scope, status: 'loading' })
-      void rehydrateWalletStore()
-        .then(() => {
-          if (invalidation !== sequence.current) return
-          const state = useWalletStore.getState()
-          if (
-            `${state.currentNetwork}:${state.currentWalletId}:${state.currentAccountId}` === scope
-          ) {
-            void refresh()
-          }
-        })
-        .catch(() => {
-          if (invalidation !== sequence.current) return
-          setRequestState({ scope, status: 'error' })
-          setContextChanging(false)
-        })
-    }
-    chrome.runtime.onMessage.addListener(listener)
-    return () => {
-      sequence.current++
-      chrome.runtime.onMessage.removeListener(listener)
-    }
-  }, [refresh, scope])
+    if (!state.pendingChanges) void refresh()
+  }, [key, refresh, state.pendingChanges, state.revision])
 
   const visibleCatalog = useMemo(() => {
-    if (loadedScope !== scope || !catalog) return null
+    if (!catalog) return null
     return Object.freeze({
       ...catalog,
       accounts: Object.freeze(
@@ -131,18 +217,21 @@ export function useActiveAccountNetworks({ retryOnError = false } = {}) {
         )
       )
     })
-  }, [accountDisplayNames, catalog, loadedScope, scope])
+  }, [accountDisplayNames, catalog])
   const activeAccount: AccountNetworksView | null = visibleCatalog
     ? resolveEffectiveAccountNetworks(visibleCatalog.accounts, currentWalletId, currentAccountId)
     : null
 
   return Object.freeze({
     catalog: visibleCatalog,
-    publicCatalog: visibleCatalog ? null : accountNetworksClient.readCachedPublicCatalog(scope),
+    publicCatalog:
+      visibleCatalog || state.pendingChanges
+        ? null
+        : accountNetworksClient.readCachedPublicCatalog(scope),
     activeAccount,
-    loading: requestState.scope !== scope || requestState.status === 'loading',
-    error: requestState.scope === scope && requestState.status === 'error',
+    loading: state.key !== key || state.status === 'loading',
+    error: state.key === key && state.status === 'error',
     refresh,
-    contextChanging: contextChanging || requestState.scope !== scope
+    contextChanging: state.key !== key || (!catalog && state.status === 'loading')
   })
 }

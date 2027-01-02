@@ -5,7 +5,7 @@
 export type Network = 'mainnet' | 'testnet'
 
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder } from '@/core/transactions/one-click-order'
 import type { BonsaiAccountProjection } from '@/core/zcash/bonsai'
 
 export type AddressType = 'transparent' | 'shielded' | 'bonsai'
@@ -18,11 +18,6 @@ export type Nu8PaymentReview = Readonly<{
   quoteId: string
   max: boolean
 }>
-
-export interface ZcashAddress {
-  address: string
-  type: AddressType
-}
 
 export interface ZcashTransaction {
   txid: string
@@ -86,7 +81,10 @@ export interface AccountData {
   isHidden: boolean
 }
 
-export type KeySource = 'software' | 'private-key' | 'keystone' | 'ledger'
+export type KeySource =
+  | 'software'
+  | 'private-key'
+  | import('@/core/keyring/domain/hardware-capabilities').ZcashDeviceVendor
 
 /**
  * Hardware wallet credential payload, stored AES-GCM encrypted under `hw_<walletId>`.
@@ -112,6 +110,7 @@ export interface WalletItem {
   createdAt: number
   isPinned: boolean
   keySource?: KeySource
+  needsReconnect?: boolean
   /** Recorded when the mnemonic enters the wallet; absent for legacy metadata. */
   secretPhraseOrigin?: 'created' | 'imported'
   /** A positive revision distinguishes generated wallets created after backup confirmation became mandatory. */

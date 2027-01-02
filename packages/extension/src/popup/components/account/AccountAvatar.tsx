@@ -1,6 +1,6 @@
 import { useState, type ImgHTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
-import { getAccountAvatarSrc } from '@/popup/lib/account-avatars'
+import { getAccountAvatarSrc } from '@/popup/components/account/account-avatars'
 
 interface AccountAvatarProps extends Pick<
   ImgHTMLAttributes<HTMLImageElement>,

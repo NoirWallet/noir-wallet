@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  closeConnection,
   loadTransparentTxCache,
   mutateTransactions,
   saveTransparentTxCache
 } from '../../../src/lib/indexed-db.ts'
 
-function transactionDatabase() {
+function transactionDatabase(t) {
   const records = new Map()
   let queue = Promise.resolve()
   return {
@@ -49,6 +48,7 @@ function transactionDatabase() {
             return transaction
           }
         }
+        t.after(() => request.result.onclose?.())
         request.onsuccess?.()
       })
       return request
@@ -58,10 +58,9 @@ function transactionDatabase() {
 
 test('concurrent transparent history and recipient writes retain both bodies', async t => {
   const originalIndexedDb = globalThis.indexedDB
-  const database = transactionDatabase()
+  const database = transactionDatabase(t)
   globalThis.indexedDB = database
   t.after(() => {
-    closeConnection()
     globalThis.indexedDB = originalIndexedDb
   })
 
@@ -132,6 +131,7 @@ test('cancelling after the transaction updater runs prevents its IDB commit', as
             return transaction
           }
         }
+        t.after(() => request.result.onclose?.())
         request.onsuccess?.()
       })
       return request
@@ -139,7 +139,6 @@ test('cancelling after the transaction updater runs prevents its IDB commit', as
   }
   globalThis.indexedDB = database
   t.after(() => {
-    closeConnection()
     globalThis.indexedDB = originalIndexedDb
   })
 

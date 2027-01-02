@@ -5,13 +5,13 @@ import {
   runWithSpendabilityRecovery,
   SPENDABILITY_REPAIR_STARTED_MESSAGE,
   SPENDABILITY_RESTART_REQUIRED_MESSAGE
-} from '../../../src/core/wallet/spendability-recovery.ts'
+} from '../../../src/background/chains/zcash/spendability-recovery.ts'
 import {
   computePassiveSyncDelayMinutes,
   getPeriodicSyncGap,
   shouldResumeInterruptedSync
-} from '../../../src/background/passive-sync-policy.ts'
-import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
+} from '../../../src/background/sync/passive-sync-policy.ts'
+import { shouldMarkSyncJobInterrupted } from '../../../src/core/zcash/sync-job.ts'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 
 const metadataError = () => new Error('WALLET_SPENDABILITY_INCONSISTENT')

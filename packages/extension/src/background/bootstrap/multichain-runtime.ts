@@ -1,0 +1,658 @@
+import { evmState } from '../chains/evm/runtime-state'
+import { createBackgroundPortfolioCoordinator } from '../portfolio/portfolio'
+import { createPortfolioReaders } from '../portfolio/portfolio-readers'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { backgroundState } from './runtime-state'
+import { backgroundServices } from './services'
+import {
+  chainEndpointSettingsCoordinator,
+  confidentialFundingStore,
+  tokenDiscoveryRefreshes
+} from './context'
+import { evmFeatureRuntimePolicy } from './feature-flags'
+import {
+  chainRuntimes,
+  createReceiveTargetSelectors,
+  initializeChainMonitors,
+  mountChainRuntimes,
+  registeredRuntimes,
+  reloadChainRuntimes
+} from './chain-runtime'
+import { promptUnlock } from '../dapp/dapp-entry'
+import { notifyEvmSiteChainChanged } from '../dapp/dapp-network'
+import { taskZcashFundingPort } from '../chains/zcash/background-zcash-tx'
+import { readDirectoryNearPrivateExecutionAddress } from '../swap/swap-runtime'
+import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import { dappHandler } from '../dapp/dapp-handler'
+import { dappManager } from '../dapp/dapp-runtime'
+import { accountContextTransition } from '../account/account-context-transition'
+import {
+  getChainEndpointRuntimeKey,
+  type ChainEndpointSettings
+} from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import { getZcashChainId } from '@/core/chains/registry'
+import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
+import { syncScheduler } from '../sync/sync-scheduler'
+import {
+  createBackgroundUserEvmAssetRuntime,
+  backgroundTokenTradability
+} from '../portfolio/user-evm-assets'
+import { readDetectedNearAssets } from '@/services/balance/rpc-sources'
+import { createBackgroundActivityCoordinator } from '../activity/activity'
+import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
+import {
+  discoverZcashTransparentReceipts,
+  refreshZcashReceiveConfirmations
+} from '../chains/zcash/zcash-receive-confirmations'
+import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
+import { createBackgroundAdditionalReceiveTargetsCoordinator } from '../account/receive-targets'
+import { createBackgroundAccountNetworksCoordinator } from '../account/account-networks'
+import {
+  attachShieldFundingRuntime,
+  createBackgroundShieldFundingRuntime
+} from '../dapp/shield/shield-runtime'
+import { createRheaSwapActions } from '../swap/rhea/rhea-swap-actions'
+import { createBackgroundWorkbenchDAppHandler } from '../dapp/workbench/workbench-dapp'
+import { taskFeaturesEnabled } from '@/services/task/task-features'
+import { createBackgroundTaskFundingLoopService } from '../task/task-funding'
+import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
+import { BackgroundMultichainSessionDAppHandler } from '../dapp/multichain-session-dapp-handler'
+import { openNetworkManager, openTokenManager } from '../surface/wallet-surface'
+import {
+  applyTokenDisplayPolicy,
+  type TokenDisplayPolicy,
+  type PortfolioScope
+} from '@/core/portfolio'
+import { readFirstPartyDAppSessionSnapshot } from '../dapp/first-party-dapp-session'
+import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
+import {
+  BackgroundNearIntentsTransactionMonitor,
+  NEAR_INTENTS_TRANSACTION_MONITOR_ALARM
+} from '../swap/near-intents-transaction-monitor'
+import {
+  isRheaSwapWalletAssetToken,
+  type RheaSwapToken
+} from '@/services/swap/rhea/rhea-swap-model'
+import {
+  getCachedBackgroundRheaSwapTokens,
+  readBackgroundRheaSwapCatalog
+} from '../swap/rhea/rhea-swap'
+import {
+  createIntentsWalletAssetCatalog,
+  resolveIntentsWalletAsset
+} from '@/services/tokens/intents-wallet-assets'
+import { notifyBalanceChanged } from '@/store/balance/updates'
+import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
+import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
+import type { AdditionalReceiveTargetsSnapshot } from '../account/receive-targets'
+import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coordinator'
+import { credentialSession } from '../wallet/credential-session'
+import { transactionMonitor } from '../transactions/transaction-monitor'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+
+export function refreshAssetPrices(assetId?: string) {
+  return backgroundServices.assetPriceStore.then(store => store.refresh(assetId))
+}
+export function applyChainEndpointSettings(
+  settings: unknown,
+  expectedSettings?: unknown
+): Promise<ChainEndpointSettings> {
+  return updateChainEndpointSettings(() =>
+    chainEndpointSettingsCoordinator.apply(settings, expectedSettings)
+  )
+}
+
+export function updateChainEndpointSettings(
+  update: () => Promise<ChainEndpointSettings>
+): Promise<ChainEndpointSettings> {
+  const previousReadiness = backgroundState.multichainRuntimeReady
+  let reconfiguring = false
+  const operation = previousReadiness
+    .catch(() => {})
+    .then(() =>
+      accountContextTransition.runActiveOperation(async () => {
+        const previous = await chainEndpointSettingsCoordinator.read()
+        const siteChains = new Map<string, string>()
+        for (const connection of await dappManager.getAllConnections()) {
+          const state = await dappManager.getEvmNetworkState(connection.origin)
+          if (state) siteChains.set(connection.origin, state.activeChainId)
+        }
+        const result = await update()
+        reconfiguring = true
+        await reloadMultichainRuntime(result)
+        await Promise.all(
+          [...siteChains].map(([origin, chainId]) => notifyEvmSiteChainChanged(origin, chainId))
+        )
+        const previousZcashRpc = previous.overrides.find(
+          override => override.chainId === getZcashChainId(DEFAULT_NETWORK)
+        )?.rpc?.url
+        const nextZcashRpc = result.overrides.find(
+          override => override.chainId === getZcashChainId(DEFAULT_NETWORK)
+        )?.rpc?.url
+        if (previousZcashRpc !== nextZcashRpc) {
+          await waitForHydration()
+          await backgroundZcashWalletRuntime.applyRpcEndpointChange()
+          syncScheduler.onRequestSync()
+        }
+        return result
+      })
+    )
+  // Validation and concurrent-edit rejections leave the existing runtime ready.
+  backgroundState.multichainRuntimeReady = operation.then(
+    () => undefined,
+    error => {
+      if (reconfiguring) throw error
+      return previousReadiness
+    }
+  )
+  void backgroundState.multichainRuntimeReady.catch(() => {})
+  return operation
+}
+
+async function reloadMultichainRuntime(
+  settings: ChainEndpointSettings,
+  force = false,
+  cancelAwaitingApprovals = true
+): Promise<void> {
+  const solanaOperationsEnabled = chainRuntimes.solana.enabled
+  const nearOperationsEnabled = chainRuntimes.near.enabled
+  const nextKey = getChainEndpointRuntimeKey(settings)
+  if (!force && nextKey === backgroundState.multichainRuntimeKey) return
+  const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
+  for (const runtime of registeredRuntimes) {
+    if (runtime.prepare) await runtime.prepare(settings)
+  }
+  const isRuntimeReconfiguration = backgroundState.multichainRuntimeKey !== ''
+  const endpointRuntimeChanged =
+    isRuntimeReconfiguration && nextKey !== backgroundState.multichainRuntimeKey
+  const shouldCancelAwaitingApprovals = isRuntimeReconfiguration && cancelAwaitingApprovals
+  if (endpointRuntimeChanged || shouldCancelAwaitingApprovals) {
+    for (const runtime of registeredRuntimes) runtime.dispose?.()
+  }
+  const customEvmNetworks = catalog.filter(network => network.source === 'custom')
+  const priceStore = await backgroundServices.assetPriceStore
+  const userAssets = await createBackgroundUserEvmAssetRuntime(
+    DEFAULT_NETWORK,
+    catalog,
+    customEvmNetworks,
+    priceStore,
+    refreshIntentsProtocolAssets
+  )
+  evmState.userAssetCoordinator = userAssets.coordinator
+  evmState.detectedAssetCoordinator = userAssets.detectedCoordinator
+  evmState.tokenVisibility = userAssets.visibility
+  evmState.userAssetRecords = userAssets.records
+  evmState.detectedAssetRecords = userAssets.detectedRecords
+  if (userAssets.catalogStatus === 'error') {
+    console.warn(
+      '[User EVM Assets] Stored catalog failed validation; built-in assets remain active'
+    )
+  }
+
+  if (shouldCancelAwaitingApprovals) {
+    await backgroundState.swapActions?.invalidate()
+  }
+  const runtimeContext = {
+    settings,
+    userAssets: userAssets.definitions,
+    updateSettings: updateChainEndpointSettings
+  }
+  await reloadChainRuntimes(runtimeContext, shouldCancelAwaitingApprovals)
+  const detectedNearAssets = nearOperationsEnabled
+    ? await readDetectedNearAssets(DEFAULT_NETWORK, [
+        ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
+        ...userAssets.definitions,
+        ...backgroundState.intentsProtocolAssets
+      ])
+    : []
+  backgroundServices.balanceStore.configure((enrich, schedule) =>
+    createBackgroundPortfolioCoordinator(
+      createPortfolioReaders(settings, catalog),
+      customEvmNetworks,
+      userAssets.definitions,
+      backgroundState.intentsProtocolAssets,
+      settings,
+      detectedNearAssets,
+      enrich,
+      schedule
+    )
+  )
+  backgroundState.activityCoordinator = createBackgroundActivityCoordinator(
+    scope => zcashTxMonitor.loadLocalReceiptContext(scope),
+    settings,
+    (scope, chainId, mode) =>
+      backgroundServices.activityNotifications.historyRead(
+        { ...scope, network: DEFAULT_NETWORK },
+        chainId,
+        mode
+      ),
+    async scope => {
+      await rehydrateWalletStore()
+      const network = DEFAULT_NETWORK
+      const zcashChainId = getZcashChainId(network)
+      const account = useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
+      if (!account || !isAccountChainEnabled(account, network, 'zcash', zcashChainId)) return
+      const [discovery] = await Promise.allSettled([
+        discoverZcashTransparentReceipts(network, scope.keyDomainId, account),
+        refreshZcashReceiveConfirmations(network, scope.keyDomainId, scope.accountId)
+      ])
+      if (discovery.status === 'fulfilled' && discovery.value) {
+        backgroundServices.activityNotifications.historyRead({ ...scope, network }, zcashChainId)
+      }
+    },
+    () => {
+      if (!backgroundState.networkRestartRequired) {
+        void chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
+      }
+    },
+    (scope, chainId) =>
+      readDirectoryNearPrivateExecutionAddress(scope.keyDomainId, scope.accountId, chainId),
+    discoverIncomingEvmTokens
+  )
+  backgroundState.additionalReceiveTargetsCoordinator =
+    createBackgroundAdditionalReceiveTargetsCoordinator(
+      customEvmNetworks,
+      createReceiveTargetSelectors()
+    )
+  backgroundState.accountNetworksCoordinator = createBackgroundAccountNetworksCoordinator(
+    customEvmNetworks,
+    scope => {
+      if (scope.chainId !== getZcashChainId(DEFAULT_NETWORK)) return null
+      return (
+        useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
+          ?.networkAddresses?.[DEFAULT_NETWORK]?.shielded || null
+      )
+    }
+  )
+  const scopes = mountChainRuntimes(runtimeContext, {
+    shield: () => {
+      backgroundState.confidentialFundingCoordinator = evmFeatureRuntimePolicy.newOperationsEnabled
+        ? createBackgroundShieldFundingRuntime({
+            evmNetworks: catalog,
+            customEvmNetworks,
+            userEvmAssets: userAssets.definitions,
+            protocolAssets: backgroundState.intentsProtocolAssets,
+            protocolTokens: backgroundState.intentsFullCatalogTokens,
+            endpointSettings: settings,
+            store: confidentialFundingStore,
+            zcashReceivers: backgroundZcashWalletRuntime,
+            balanceStore: backgroundServices.balanceStore,
+            readActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
+            readCatalog: () =>
+              backgroundState.accountNetworksCoordinator.readCatalog({
+                deriveMissingAddresses: false
+              })
+          })
+        : null
+      attachShieldFundingRuntime(backgroundState.confidentialFundingCoordinator, {
+        transactionMonitor,
+        resumeRecovery: !isRuntimeReconfiguration
+      })
+    },
+    swap: () => {
+      backgroundState.swapActions = backgroundServices.rheaSwapSessions
+        ? createRheaSwapActions(
+            backgroundServices.rheaSwapSessions,
+            settings,
+            { solana: solanaOperationsEnabled, near: nearOperationsEnabled },
+            async ({ scope: { keyDomainId, accountId }, chainIds }) => {
+              await backgroundServices.balanceStore.invalidate(
+                { network: DEFAULT_NETWORK, keyDomainId, accountId },
+                chainIds
+              )
+            }
+          )
+        : null
+    },
+    tasks: () => {
+      backgroundState.workbenchDAppHandler = taskFeaturesEnabled
+        ? createBackgroundWorkbenchDAppHandler(
+            settings,
+            () => backgroundState.taskFundingLoopService,
+            () => promptUnlock({ restoreZcashRuntime: false }),
+            solanaOperationsEnabled
+          )
+        : null
+      // Task funding moves Shield funds, which exist only on Mainnet.
+      backgroundState.taskFundingLoopService =
+        taskFeaturesEnabled && DEFAULT_NETWORK === 'mainnet'
+          ? createBackgroundTaskFundingLoopService({
+              endpointSettings: settings,
+              getShield: () => backgroundState.confidentialFundingCoordinator,
+              readProtocolTokens: () => backgroundSwapTokenCatalog.read(),
+              refreshProtocolAssets: refreshIntentsProtocolAssets,
+              zcash: taskZcashFundingPort
+            })
+          : null
+      if (!isRuntimeReconfiguration) {
+        void backgroundState.taskFundingLoopService?.tick().catch(error => {
+          console.warn(
+            '[Task Funding] Startup recovery failed:',
+            error instanceof Error ? error.name : 'UnknownError'
+          )
+        })
+      }
+    }
+  })
+  backgroundState.multichainSessionDAppHandler = new BackgroundMultichainSessionDAppHandler({
+    openNetworkManager,
+    openTokenManager,
+    readTokenList: async scope => {
+      const model = await backgroundServices.balanceStore.readCachedActive()
+      if (
+        !model ||
+        model.scope.keyDomainId !== scope.keyDomainId ||
+        model.scope.accountId !== scope.accountId
+      ) {
+        throw new Error('Wallet account changed')
+      }
+      const visible = applyTokenDisplayPolicy(model, await readTokenDisplayPolicy())
+      return visible.assets
+        .filter(row => scope.chainIds.includes(row.asset.chainId))
+        .map(row => ({
+          assetId: row.asset.id,
+          chainId: row.asset.chainId,
+          contractAddress: row.asset.kind === 'native' ? null : row.asset.reference,
+          symbol: row.metadata.symbol,
+          decimals: row.metadata.decimals,
+          enabled: true
+        }))
+    },
+    scopes,
+    readFirstPartySnapshot: () =>
+      readFirstPartyDAppSessionSnapshot(backgroundState.accountNetworksCoordinator),
+    manager: dappManager,
+    approval: dappHandler
+  })
+  priceStore.configure({
+    userEvmAssets: userAssets.definitions,
+    protocolAssets: backgroundState.intentsProtocolAssets,
+    protocolPriceMappings: backgroundState.intentsProtocolPriceMappings,
+    customEvmNetworks
+  })
+  if (DEFAULT_NETWORK === 'mainnet') {
+    backgroundState.nearIntentsTransactionMonitor ??= new BackgroundNearIntentsTransactionMonitor()
+  } else {
+    backgroundState.nearIntentsTransactionMonitor = null
+    await chrome.alarms.clear(NEAR_INTENTS_TRANSACTION_MONITOR_ALARM)
+  }
+  backgroundState.multichainRuntimeKey = nextKey
+
+  await Promise.all([
+    ...initializeChainMonitors('reload'),
+    backgroundServices.balanceStore.readCachedActive()
+  ])
+}
+
+export function scheduleMultichainRuntimeReload(
+  settings?: ChainEndpointSettings,
+  force = false,
+  cancelAwaitingApprovals = true
+): Promise<void> {
+  const operation = backgroundState.multichainRuntimeReady
+    .catch(() => {})
+    .then(async () => {
+      const next = settings ?? (await chainEndpointSettingsCoordinator.read())
+      return accountContextTransition.runActiveOperation(() =>
+        reloadMultichainRuntime(next, force, cancelAwaitingApprovals)
+      )
+    })
+  backgroundState.multichainRuntimeReady = operation
+  return operation
+}
+
+function getPortfolioSwapChainIds(): readonly number[] {
+  const settings = getActiveChainEndpointSettings()
+  const filters = new Map(
+    registeredRuntimes.flatMap(runtime =>
+      runtime.enabled && runtime.swapFilter
+        ? [[runtime.family, runtime.swapFilter(settings)] as const]
+        : []
+    )
+  )
+  return RHEA_SWAP_CHAIN_CATALOG.filter(chain => {
+    return chain.walletFamily && filters.get(chain.walletFamily)?.(chain.apiChainId)
+  }).map(chain => chain.tokenListChainId)
+}
+
+export function refreshIntentsProtocolAssets(force = false): Promise<void> {
+  if (
+    DEFAULT_NETWORK !== 'mainnet' ||
+    !registeredRuntimes.some(runtime => runtime.enabled && runtime.swapFilter)
+  ) {
+    return Promise.resolve()
+  }
+  if (backgroundState.intentsProtocolAssetRefresh)
+    return backgroundState.intentsProtocolAssetRefresh
+
+  const applyCatalog = async (fullCatalog: readonly RheaSwapToken[]) => {
+    if (fullCatalog.length === 0) throw new Error('Intents token catalog is unavailable')
+    if (
+      !force &&
+      fullCatalog === backgroundState.intentsFullCatalogTokens &&
+      backgroundState.intentsProtocolCatalogKey
+    )
+      return
+    const key = JSON.stringify(
+      fullCatalog.map(token => [
+        token.assetId,
+        token.symbol,
+        token.blockchain,
+        token.contractAddress,
+        token.decimals,
+        token.icon,
+        token.coingeckoIcon,
+        token.coingeckoId
+      ])
+    )
+    backgroundState.intentsFullCatalogTokens = fullCatalog
+    if (key === backgroundState.intentsProtocolCatalogKey && !force) return
+    const walletTokens = fullCatalog.filter(
+      token =>
+        isRheaSwapWalletAssetToken(token) && resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
+    )
+    if (walletTokens.length > 0) {
+      const catalog = createIntentsWalletAssetCatalog(walletTokens, DEFAULT_NETWORK)
+      backgroundState.intentsProtocolAssets = catalog.definitions
+      backgroundState.intentsProtocolAssetIds = Object.freeze(
+        catalog.preferences.map(preference => preference.assetId)
+      )
+      backgroundState.intentsProtocolPriceMappings = catalog.priceMappings
+      await evmState.tokenVisibility?.synchronizeProtocolDefaults(catalog.preferences)
+    } else {
+      backgroundState.intentsProtocolAssets = Object.freeze([])
+      backgroundState.intentsProtocolAssetIds = Object.freeze([])
+      backgroundState.intentsProtocolPriceMappings = Object.freeze([])
+    }
+    await refreshMultichainRuntimeForUserAssets(false)
+    void refreshAssetPrices().catch(error => {
+      console.warn(
+        '[Intents assets] Market data refresh after catalog change failed:',
+        error instanceof Error ? error.message : 'Unknown error'
+      )
+    })
+    backgroundState.intentsProtocolCatalogKey = key
+    const model = await backgroundServices.balanceStore.readCachedActive()
+    if (model) void notifyBalanceChanged(model.scope)
+  }
+  const operation = (async () => {
+    const input = { direction: 'from' as const, tokenListChainIds: getPortfolioSwapChainIds() }
+    if (input.tokenListChainIds.length === 0) return
+    const cached = getCachedBackgroundRheaSwapTokens()
+    if (cached.length > 0) await applyCatalog(cached)
+    await readBackgroundRheaSwapCatalog(input)
+    const refreshed = getCachedBackgroundRheaSwapTokens()
+    if (refreshed.length > 0 && refreshed !== cached) await applyCatalog(refreshed)
+  })()
+  backgroundState.intentsProtocolAssetRefresh = operation
+  void operation.then(
+    () => {
+      if (backgroundState.intentsProtocolAssetRefresh === operation)
+        backgroundState.intentsProtocolAssetRefresh = null
+    },
+    () => {
+      if (backgroundState.intentsProtocolAssetRefresh === operation)
+        backgroundState.intentsProtocolAssetRefresh = null
+    }
+  )
+  return operation
+}
+
+export async function revealSettledSwapDestinationAsset(assetId: string): Promise<void> {
+  await refreshIntentsProtocolAssets()
+  const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+  const asset = resolveManagedIntentsAssets(
+    backgroundState.intentsFullCatalogTokens,
+    DEFAULT_NETWORK,
+    networks
+  ).find(candidate => candidate.assetId === assetId)
+  if (!asset) return
+  const bundledEvmAsset =
+    asset.management === 'evm' &&
+    getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK).some(
+      candidate =>
+        candidate.chainId === asset.chainId &&
+        candidate.namespace === 'erc20' &&
+        candidate.reference.toLowerCase() === asset.reference.toLowerCase()
+    )
+  if (
+    asset.management === 'evm' &&
+    !bundledEvmAsset &&
+    !evmState.userAssetRecords.some(record => record.assetId === assetId)
+  ) {
+    const coordinator = evmState.userAssetCoordinator
+    if (!coordinator) return
+    await coordinator.ensure({
+      chainId: asset.chainId,
+      contractAddress: asset.reference,
+      expectedDecimals: asset.decimals,
+      ...(asset.iconUrl ? { iconUrl: asset.iconUrl } : {})
+    })
+    await refreshMultichainRuntimeForUserAssets(false, [asset.chainId])
+  }
+  await evmState.tokenVisibility?.revealUserSelectedAsset(asset.assetId)
+}
+
+export async function refreshMultichainRuntimeForUserAssets(
+  cancelAwaitingApprovals = true,
+  chainIds?: readonly string[]
+): Promise<void> {
+  await scheduleMultichainRuntimeReload(undefined, true, cancelAwaitingApprovals)
+  await backgroundServices.balanceStore.refreshActive(chainIds).catch(error => {
+    console.warn('[User EVM Assets] Portfolio refresh after catalog change failed', error)
+  })
+}
+
+export async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
+  const [overrides, allowedAssetIds] = await Promise.all([
+    evmState.tokenVisibility?.readUserOverrides().catch(() => undefined),
+    backgroundTokenTradability[DEFAULT_NETWORK].readAllowedAssetIds({
+      evmNetworks: resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+      detectedAssets: evmState.detectedAssetRecords
+    })
+  ])
+  return {
+    allowedAssetIds,
+    visibleAssetIds: new Set([
+      ...(overrides?.visibleAssetIds ?? []),
+      ...(DEFAULT_NETWORK === 'mainnet' ? MAINNET_STARTER_PORTFOLIO_ASSET_IDS : []),
+      ...evmState.userAssetRecords.flatMap(record =>
+        record.source === 'user-added' ? [record.assetId] : []
+      ),
+      ...(DEFAULT_NETWORK === 'testnet'
+        ? [
+            ...evmState.userAssetRecords.map(record => record.assetId),
+            ...evmState.detectedAssetRecords.map(record => record.assetId),
+            ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
+              .filter(asset => asset.kind === 'token')
+              .map(asset => `${asset.chainId}/${asset.namespace}:${asset.reference}`)
+          ]
+        : [])
+    ]),
+    hiddenAssetIds: new Set(overrides?.hiddenAssetIds ?? [])
+  }
+}
+
+function evmDiscoveryTargets(active: AdditionalReceiveTargetsSnapshot) {
+  const byAddress = new Map<string, Set<string>>()
+  for (const target of active.targets) {
+    if (target.kind !== 'evm') continue
+    const address = target.address.toLowerCase()
+    const chains = byAddress.get(address) ?? new Set<string>()
+    chains.add(target.chainId)
+    byAddress.set(address, chains)
+  }
+  return byAddress
+}
+
+async function publishDetectedEvmAssets(chainIds?: readonly string[]): Promise<void> {
+  await refreshMultichainRuntimeForUserAssets(false, chainIds)
+  const model = await backgroundServices.balanceStore.readCachedActive()
+  if (model) await notifyBalanceChanged(model.scope)
+}
+
+async function discoverIncomingEvmTokens(
+  scope: PortfolioScope,
+  main: string,
+  receipts: readonly EvmTokenReceipt[]
+): Promise<void> {
+  const coordinator = evmState.detectedAssetCoordinator
+  if (
+    !coordinator ||
+    backgroundState.networkRestartRequired ||
+    backgroundState.walletLockCleanupPending ||
+    !(await coordinator.hasActivityWork(receipts)) ||
+    !(await credentialSession.hasUnlockSession())
+  )
+    return
+  const active = await backgroundState.additionalReceiveTargetsCoordinator.readActive(scope)
+  if (!active || coordinator !== evmState.detectedAssetCoordinator) return
+  const address = main.toLowerCase()
+  const enabled = evmDiscoveryTargets(active).get(address)
+  if (!enabled) return
+  const incoming = receipts.filter(receipt => enabled.has(receipt.chainId))
+  if (!incoming.length) return
+  const known = new Set([
+    ...evmState.userAssetRecords.map(record => record.assetId),
+    ...backgroundState.intentsProtocolAssetIds
+  ])
+  const chainIds = [...new Set(incoming.map(receipt => receipt.chainId))]
+  const changed = await coordinator.refreshFromActivity(incoming, known, async () => {
+    const current = await backgroundState.additionalReceiveTargetsCoordinator.readActive(scope)
+    if (!current || current.generationId !== active.generationId) return false
+    const chains = evmDiscoveryTargets(current).get(address)
+    return (
+      chainIds.every(id => chains?.has(id)) &&
+      !backgroundState.networkRestartRequired &&
+      !backgroundState.walletLockCleanupPending &&
+      (await credentialSession.hasUnlockSession())
+    )
+  })
+  if (changed) await publishDetectedEvmAssets(chainIds)
+}
+
+export async function refreshDetectedEvmAssetsForActiveAccount(
+  scope: PortfolioScope,
+  force = false
+): Promise<void> {
+  const coordinator = evmState.detectedAssetCoordinator
+  if (!coordinator) return
+  const active = await backgroundState.additionalReceiveTargetsCoordinator.readActive(scope)
+  if (!active || coordinator !== evmState.detectedAssetCoordinator) return
+  const key = JSON.stringify([active.generationId, active.keyDomainId, active.accountId])
+  const pending = tokenDiscoveryRefreshes.get(key)
+  if (pending && force) await pending
+  if (coordinator !== evmState.detectedAssetCoordinator) return
+  return (
+    tokenDiscoveryRefreshes.get(key) ??
+    tokenDiscoveryRefreshes.start([key], async () => {
+      const targets = [...evmDiscoveryTargets(active)].map(([address, chains]) => ({
+        address,
+        chainIds: [...chains]
+      }))
+      if (await coordinator.refresh(targets, { force })) await publishDetectedEvmAssets()
+    })
+  )
+}

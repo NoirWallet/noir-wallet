@@ -12,12 +12,12 @@ import {
 import {
   resolveZcashFundingAvailability,
   resolveZcashTransferAvailability
-} from '../../../../src/popup/services/transfer-availability.ts'
+} from '../../../../src/services/send/transfer-availability.ts'
 import {
   getZcashShieldSources,
   resolveZcashSelfTransfer
-} from '../../../../src/popup/services/zcash-self-transfer.ts'
-import { resolveZcashTransparentShieldMaximum } from '../../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../../src/services/chains/zcash/zcash-self-transfer.ts'
+import { resolveZcashTransparentShieldMaximum } from '../../../../src/services/send/zcash-send-validation.ts'
 
 const balance = {
   shielded: '2',

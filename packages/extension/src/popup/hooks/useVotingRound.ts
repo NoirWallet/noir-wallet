@@ -10,6 +10,10 @@ import type {
 import { TimeoutError, waitForDelayOrAbort, waitForSharedPromise } from '@/lib/async-utils'
 import {
   advanceVotingBallot,
+  VOTING_CONFIRMATION_INTERVAL_MS,
+  VOTING_IDLE_TIMEOUT_MS
+} from '@/services/chains/zcash/voting-submission'
+import {
   buildVotingBallot,
   getVotingErrorCode,
   getVotingRoundControls,
@@ -19,21 +23,19 @@ import {
   parseVotingProposals,
   parseVotingRoundStatus,
   toggleVotingChoice,
-  VOTING_CONFIRMATION_INTERVAL_MS,
-  VOTING_IDLE_TIMEOUT_MS,
   votingErrorKey,
   votingSubmissionStage,
   type VotingWork
-} from '@/lib/voting'
+} from '@/core/zcash/voting'
 import {
   activeVotingEpoch,
   clearVotingDraft,
   readVotingRecord,
   saveVotingRecord,
   type VotingRecord
-} from '@/lib/voting-draft'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { discoverVotingRounds } from '@/popup/services/voting-discovery'
+} from '@/infrastructure/persistence/voting-draft'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { discoverVotingRounds } from '@/services/dapp/voting-discovery'
 
 type BallotSubmission = ReturnType<typeof buildVotingBallot> & { retryRejected: boolean }
 

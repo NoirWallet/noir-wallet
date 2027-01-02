@@ -1,0 +1,121 @@
+import { getEvmNetworkConfigs } from '@/config/networks'
+import {
+  DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+  parseChainEndpointSettings,
+  type CustomEvmNetwork
+} from '@/core/chains/chain-endpoint-settings'
+import type { Network } from '@/types'
+import { NetworkSettingsError, type NetworkErrorKey } from '@/core/chains/network-settings-error'
+
+export interface CustomEvmNetworkForm {
+  name: string
+  chainId: string
+  currencyName: string
+  currencySymbol: string
+  decimals: string
+  rpcUrl: string
+  explorerUrl: string
+}
+
+export type CustomEvmNetworkField = keyof CustomEvmNetworkForm
+export type CustomEvmNetworkErrors = Partial<Record<CustomEvmNetworkField, NetworkErrorKey>>
+
+export function emptyCustomEvmNetworkForm(): CustomEvmNetworkForm {
+  return {
+    name: '',
+    chainId: '',
+    currencyName: '',
+    currencySymbol: '',
+    decimals: '18',
+    rpcUrl: '',
+    explorerUrl: ''
+  }
+}
+
+export function customEvmNetworkToForm(network: CustomEvmNetwork): CustomEvmNetworkForm {
+  return {
+    name: network.displayName,
+    chainId: String(network.numericChainId),
+    currencyName: network.nativeCurrency.name,
+    currencySymbol: network.nativeCurrency.symbol,
+    decimals: String(network.nativeCurrency.decimals),
+    rpcUrl: network.rpc.url,
+    explorerUrl: network.explorer?.baseUrl ?? ''
+  }
+}
+
+export function buildCustomEvmNetwork(
+  form: CustomEvmNetworkForm,
+  networkMode: Network,
+  existing?: CustomEvmNetwork
+): { network?: CustomEvmNetwork; errors: CustomEvmNetworkErrors } {
+  const errors: CustomEvmNetworkErrors = {}
+  const values = Object.fromEntries(
+    Object.entries(form).map(([key, value]) => [key, value.trim()])
+  ) as unknown as CustomEvmNetworkForm
+  for (const field of ['name', 'chainId', 'currencyName', 'currencySymbol', 'rpcUrl'] as const) {
+    if (!values[field]) errors[field] = 'networks.required'
+  }
+  if (
+    values.chainId &&
+    (!/^[1-9][0-9]*$/.test(values.chainId) || !Number.isSafeInteger(Number(values.chainId)))
+  ) {
+    errors.chainId = 'networks.invalidChainId'
+  }
+  if (existing && values.chainId !== String(existing.numericChainId)) {
+    errors.chainId = 'networks.fixedChainId'
+  }
+  if (!errors.chainId) {
+    const builtInMode = (['mainnet', 'testnet'] as const).find(mode =>
+      getEvmNetworkConfigs(mode).some(item => item.numericChainId === Number(values.chainId))
+    )
+    if (builtInMode) {
+      errors.chainId =
+        builtInMode === networkMode
+          ? 'networks.builtInChain'
+          : builtInMode === 'mainnet'
+            ? 'networks.builtInMainnet'
+            : 'networks.builtInTestnet'
+    }
+  }
+  if (
+    values.decimals === '' ||
+    !/^(0|[1-9][0-9]*)$/.test(values.decimals) ||
+    Number(values.decimals) > 255
+  ) {
+    errors.decimals = 'networks.invalidDecimals'
+  }
+  if (Object.keys(errors).length > 0) return { errors }
+
+  const network = {
+    chainId: `eip155:${values.chainId}`,
+    numericChainId: Number(values.chainId),
+    displayName: values.name,
+    nativeCurrency: {
+      name: values.currencyName,
+      symbol: values.currencySymbol,
+      decimals: Number(values.decimals)
+    },
+    rpc: { protocol: 'evm-json-rpc', label: values.name, url: values.rpcUrl },
+    ...(values.explorerUrl
+      ? {
+          explorer: {
+            label: values.name,
+            baseUrl: values.explorerUrl,
+            transactionPath: existing?.explorer?.transactionPath ?? 'tx'
+          }
+        }
+      : {})
+  }
+  try {
+    const parsed = parseChainEndpointSettings({
+      ...DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+      customEvmNetworks: [network]
+    })
+    return { network: parsed.customEvmNetworks[0], errors }
+  } catch (error) {
+    if (error instanceof NetworkSettingsError) errors[error.field] = error.key
+    else errors.name = 'networks.invalidField'
+    return { errors }
+  }
+}

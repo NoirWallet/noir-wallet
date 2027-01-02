@@ -1,10 +1,9 @@
 import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import {
   decodePersistedWalletSettings,
-  SETTINGS_STORAGE_KEY,
-  updatePersistedWalletSettings,
-  withWalletSettingsLock
-} from '@/lib/wallet-settings-storage'
+  patchStoredWalletSettings,
+  SETTINGS_STORAGE_KEY
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import type { Network } from '@/types'
 
 export const ZERO_INDEXER_NODES_STORAGE_KEY = 'zero_indexer_nodes_v1'
@@ -39,11 +38,5 @@ export async function readZeroIndexerEnabled(): Promise<boolean> {
 }
 
 export async function writeZeroIndexerEnabled(enabled: boolean): Promise<void> {
-  await withWalletSettingsLock(async () => {
-    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
-    const raw = stored[SETTINGS_STORAGE_KEY]
-    await chrome.storage.local.set({
-      [SETTINGS_STORAGE_KEY]: updatePersistedWalletSettings(raw, { zeroIndexerEnabled: enabled })
-    })
-  })
+  await patchStoredWalletSettings({ zeroIndexerEnabled: enabled })
 }

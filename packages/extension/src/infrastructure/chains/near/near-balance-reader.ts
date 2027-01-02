@@ -1,14 +1,16 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { getNearNetworkConfigs } from '@/config/networks'
+import { NEAR_PORTFOLIO_INVENTORY_LIMIT } from '@/core/chains/near/near-portfolio-assets'
 import { createAssetId, parseChainId } from '@/core/chains/registry'
 
-import type { NearReadRpc } from './near-rpc-types'
+import { NearRpcError, type NearReadRpc } from './near-rpc-types'
 import { readNearAccountId } from './near-rpc-codecs'
 import type {
   NearAccountTokenInventoryClient,
   NearIndexedFungibleTokenBalance
 } from './near-fastnear-client'
 
-const MAXIMUM_TOKEN_DEFINITIONS = 64
+const MAXIMUM_TOKEN_DEFINITIONS = NEAR_PORTFOLIO_INVENTORY_LIMIT
 const MAXIMUM_CONCURRENT_TOKEN_READS = 4
 
 export interface NearFungibleTokenDefinition {
@@ -126,26 +128,6 @@ function nearContractAssetReference(contractId: string): string {
   return contractId.replace(/_/g, '%5F')
 }
 
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  mapper: (value: T) => Promise<R>
-): Promise<readonly R[]> {
-  const results = new Array<R>(values.length)
-  let nextIndex = 0
-  const workers = Array.from(
-    { length: Math.min(MAXIMUM_CONCURRENT_TOKEN_READS, values.length) },
-    async () => {
-      while (nextIndex < values.length) {
-        const index = nextIndex
-        nextIndex += 1
-        results[index] = await mapper(values[index])
-      }
-    }
-  )
-  await Promise.all(workers)
-  return Object.freeze(results)
-}
-
 export async function readNearBalances(
   input: ReadNearBalancesInput
 ): Promise<NearBalanceReadModel> {
@@ -190,11 +172,17 @@ export async function readNearBalances(
   if (native.blockHash.length === 0) {
     throw new Error('NEAR missing-account projection requires a final block')
   }
+  // NEP-141 balances live on the token contract, so a missing implicit account can
+  // still hold them. A successful index is complete: omitted tokens are zero, and
+  // ft_balance_of runs only when the index is unavailable or a row has no amount.
   const tokens = await mapWithConcurrency(
-    account === null ? [] : tokenDefinitions,
+    tokenDefinitions,
+    MAXIMUM_CONCURRENT_TOKEN_READS,
     async definition => {
       const indexedBalance = indexedTokenBalances?.get(definition.contractId)
-      if (indexedTokenBalances && indexedBalance?.amountRaw !== null) {
+      const indexedAmount = indexedBalance?.amountRaw
+      const useIndexedAmount = indexedTokenBalances !== null && indexedAmount !== null
+      if (useIndexedAmount) {
         return Object.freeze({
           assetId: createAssetId(
             parsedChainId.id,
@@ -204,16 +192,23 @@ export async function readNearBalances(
           contractId: definition.contractId,
           symbol: definition.symbol,
           decimals: definition.decimals,
-          amountRaw: indexedBalance?.amountRaw ?? '0',
+          amountRaw: indexedAmount ?? '0',
           blockHash: native.blockHash,
           blockHeight: indexedBalance?.lastUpdateBlockHeight ?? native.blockHeight
         })
       }
-      const balance = await input.rpc.getFungibleTokenBalance(
-        definition.contractId,
-        accountId,
-        input.signal
-      )
+      let balance
+      try {
+        balance = await input.rpc.getFungibleTokenBalance(
+          definition.contractId,
+          accountId,
+          input.signal
+        )
+      } catch (error) {
+        if (input.signal?.aborted || (error instanceof NearRpcError && error.code === 'cancelled'))
+          throw error
+        return null
+      }
       if (balance.contractId !== definition.contractId || balance.accountId !== accountId) {
         throw new Error('NEAR fungible token response identity mismatch')
       }
@@ -248,7 +243,9 @@ export async function readNearBalances(
       blockHeight: native.blockHeight
     }),
     tokens: Object.freeze(
-      [...tokens].sort((left, right) => left.assetId.localeCompare(right.assetId))
+      tokens
+        .filter(token => token !== null)
+        .sort((left, right) => left.assetId.localeCompare(right.assetId))
     ),
     updatedAt
   })

@@ -5,7 +5,7 @@ import {
   calculateSwapPriceImpact,
   getSwapAmountValues,
   resolveSwapMarketPrice
-} from '../../../src/popup/services/swap-estimate.ts'
+} from '../../../src/services/swap/swap-estimate.ts'
 
 test.describe('Swap market valuation', () => {
   test('updates fiat values while the rate follows the executable output', () => {

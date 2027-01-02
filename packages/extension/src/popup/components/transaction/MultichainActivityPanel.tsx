@@ -1,9 +1,14 @@
+import {
+  getWalletActivity,
+  pendingActivityChainKey,
+  recheckPendingActivity
+} from '@/services/activity/wallet-activity-client'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { Network } from '@/types'
 import { Button } from '../ui/button'
 import {
@@ -20,22 +25,20 @@ import {
   accountNetworksClient,
   type AccountNetworksCatalogView,
   type AccountNetworkView
-} from '@/popup/services/account-networks-client'
-import {
-  formatChainAddressExplorerUrl,
-  resolveChainExplorerTarget
-} from '@/popup/services/chain-explorer'
+} from '@/services/account/account-networks-client'
+import { resolveZcashExplorer } from '@/lib/block-explorer-preferences'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { ListSkeleton, Skeleton } from '../ui/skeleton'
 import { NetworkFilter, NetworkFilterToolbar } from '../common/NetworkFilter'
 import { InlineError } from '../common/InlineError'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { MultichainActivityRow } from './MultichainActivityRow'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import {
   activityStatusLabels,
   filterActivityItems,
@@ -45,19 +48,19 @@ import {
   rememberActivitySnapshot,
   resolveAvailableActivityChainSelection,
   type ActivityStatusFilter
-} from '@/popup/services/activity-list-model'
-import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/activity-list-model'
+import { buildActivityExecutionAddressModes } from '@/services/activity/multichain-activity-presentation'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useAddressBookStore } from '@/store/address-book-store'
-import { shouldWarnSmallTransfer } from '@/popup/services/activity-small-transfer-warning'
+import { shouldWarnSmallTransfer } from '@/services/activity/activity-small-transfer-warning'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
-import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
-import type { SyncStateSnapshot } from '@/background/sync-scheduler'
+} from '@/services/shield/funding/client'
+import { getClusterSettledDestination } from '@/services/activity/multichain-activity-presentation'
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useWalletStore } from '@/store/wallet-store'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 
@@ -71,9 +74,14 @@ interface MultichainActivityPanelProps {
   readonly onItemClick?: (item: ActivityItem) => void
   readonly filterAssetId?: string
   readonly filterDomain?: 'public' | 'private' | 'shield'
-  readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
+  readonly shieldProvider?: ShieldProvider
   readonly showToolbar?: boolean
   readonly showStatusFilter?: boolean
+  readonly toolbarAction?: (context: {
+    selectedChainIds: readonly string[]
+    pendingChainKey: string
+    items: readonly ActivityItem[]
+  }) => ReactNode
   readonly pageSize?: number
   readonly localPagination?: boolean
   readonly historyFooter?: ReactNode
@@ -84,7 +92,7 @@ interface MultichainActivityPanelProps {
   readonly focusTransactionId?: string | null
 }
 
-const PENDING_EVM_RECHECK_INTERVAL_MS = 3_000
+const PENDING_RECHECK_INTERVAL_MS = 3_000
 const PENDING_ACTIVITY_REFRESH_INTERVAL_MS = 60_000
 const ACTIVITY_LOCAL_READ_TIMEOUT_MS = 5_000
 const ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS = 20_000
@@ -137,6 +145,7 @@ export function MultichainActivityPanel({
   shieldProvider,
   showToolbar = true,
   showStatusFilter = false,
+  toolbarAction,
   pageSize = ACTIVITY_DISPLAY_PAGE_SIZE,
   localPagination = false,
   historyFooter,
@@ -204,8 +213,9 @@ export function MultichainActivityPanel({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const filteredChainId = filterAssetId
     ? portfolio?.assets.find(asset => asset.asset.id === filterAssetId)?.asset.chainId
     : undefined
@@ -217,10 +227,19 @@ export function MultichainActivityPanel({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio
       }),
-    [endpointSettings, network, portfolio, userEvmAssets, detectedEvmAssets, catalogTokens]
+    [
+      endpointSettings,
+      network,
+      portfolio,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens
+    ]
   )
   const executionAddressModes = useMemo(
     () => buildActivityExecutionAddressModes(accountNetworks),
@@ -277,18 +296,18 @@ export function MultichainActivityPanel({
     async (
       action: 'read' | 'refresh',
       isCurrent: () => boolean,
-      options: Parameters<typeof evmWalletClient.getActivity>[2] = activityOptions,
+      options: Parameters<typeof getWalletActivity>[2] = activityOptions,
       timeout?: number
     ) => {
       const order = modelRequests.current
       let request = ++order.issued
-      const pending = evmWalletClient.getActivity(action, 'all', options)
+      const pending = getWalletActivity(action, 'all', options)
       let model = await (timeout ? withTimeout(pending, timeout) : pending)
       if (request < order.applied && action === 'refresh') {
         if (!isCurrent() || !isActivityModelForScope(model, walletId, accountId)) return false
         request = ++order.issued
         model = await withTimeout(
-          evmWalletClient.getActivity('read', 'all', options),
+          getWalletActivity('read', 'all', options),
           ACTIVITY_LOCAL_READ_TIMEOUT_MS
         )
       }
@@ -452,7 +471,7 @@ export function MultichainActivityPanel({
   const historyLinks = useMemo(() => {
     if (historyFooter !== undefined) return []
     if (shieldProvider === 'zcash-shield') {
-      const url = resolveChainExplorerTarget(getZcashChainId(network), network)?.baseUrl
+      const url = resolveZcashExplorer(network).baseUrl
       return url ? [{ id: getZcashChainId(network), name: 'Zcash', url }] : []
     }
     if (shieldProvider || filterDomain === 'shield') return []
@@ -464,7 +483,7 @@ export function MultichainActivityPanel({
         : entry.addresses.find(
             candidate => candidate.preferredForReceive && candidate.privacy === 'transparent'
           )?.value
-      const url = address && formatChainAddressExplorerUrl(entry.chain.id, address, network)
+      const url = address && formatExplorerUrl(entry.chain.id, address, 'account', network)
       return url ? [{ id: entry.chain.id, name: entry.chain.displayName, url }] : []
     })
   }, [
@@ -511,35 +530,19 @@ export function MultichainActivityPanel({
     focusedTransactionId.current = focusTransactionId
     onItemClick(item)
   }, [focusTransactionId, onItemClick, visibleModel])
-  const pendingEvmChainKey = useMemo(
-    () =>
-      [
-        ...new Set(
-          (visibleModel?.items ?? []).flatMap(item => {
-            const chainId = resolveActivityChainId(item)
-            const isPending =
-              item.status === 'signed' ||
-              item.status === 'broadcast' ||
-              item.status === 'confirming'
-            return isPending && chainId?.startsWith('eip155:') ? [chainId] : []
-          })
-        )
-      ]
-        .sort()
-        .join(','),
+  const pendingChainKey = useMemo(
+    () => pendingActivityChainKey(visibleModel?.items ?? []),
     [visibleModel]
   )
   useEffect(() => {
-    if (!walletId || !accountId || !pendingEvmChainKey) return
+    if (!walletId || !accountId || !pendingChainKey) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let lastSupplementalRefreshAt = 0
     const refreshPending = async () => {
       try {
         if (!isWalletPageActive()) return
-        await chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
-          .catch(() => {})
+        await recheckPendingActivity(pendingChainKey)
         const currentTime = Date.now()
         const shouldRefreshSupplemental =
           currentTime - lastSupplementalRefreshAt >= PENDING_ACTIVITY_REFRESH_INTERVAL_MS
@@ -547,24 +550,24 @@ export function MultichainActivityPanel({
           shouldRefreshSupplemental ? 'refresh' : 'read',
           () => active,
           shouldRefreshSupplemental
-            ? { ...activityOptions, chainIds: pendingEvmChainKey.split(',') }
+            ? { ...activityOptions, chainIds: pendingChainKey.split(',') }
             : activityOptions
         )
         if (shouldRefreshSupplemental) lastSupplementalRefreshAt = currentTime
       } catch {
-        // Keep the last valid Activity model and retry while it still contains pending EVM items.
+        return
       } finally {
         if (active) {
-          timer = setTimeout(() => void refreshPending(), PENDING_EVM_RECHECK_INTERVAL_MS)
+          timer = setTimeout(() => void refreshPending(), PENDING_RECHECK_INTERVAL_MS)
         }
       }
     }
-    timer = setTimeout(() => void refreshPending(), PENDING_EVM_RECHECK_INTERVAL_MS)
+    timer = setTimeout(() => void refreshPending(), PENDING_RECHECK_INTERVAL_MS)
     return () => {
       active = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [accountId, activityOptions, pendingEvmChainKey, requestModel, walletId])
+  }, [accountId, activityOptions, pendingChainKey, requestModel, walletId])
   const displayedItems = useMemo(
     () => visibleItems.slice(0, visibleLimit),
     [visibleItems, visibleLimit]
@@ -725,6 +728,7 @@ export function MultichainActivityPanel({
     <NetworkFilterToolbar>
       <NetworkFilter
         ariaLabelPrefix={t('activity.filterNetwork')}
+        showManageNetworks
         options={selectableAccountNetworks.map(entry => entry.chain)}
         selectedIds={selectedChainIds}
         onSelectionChange={chainIds =>
@@ -735,6 +739,7 @@ export function MultichainActivityPanel({
         }
       />
       {statusControl}
+      {toolbarAction?.({ selectedChainIds, pendingChainKey, items: visibleModel?.items ?? [] })}
     </NetworkFilterToolbar>
   ) : statusControl ? (
     <div className="shrink-0 px-4 py-3">{statusControl}</div>

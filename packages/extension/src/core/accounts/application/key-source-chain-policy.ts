@@ -1,6 +1,11 @@
+import { privateKeyAdapterFamily } from '@/config/multichain-feature-flags'
 import type { AccountId, ChainAccount } from '@/core/accounts/domain'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { KeyDomain, KeyDomainId, KeyDomainSource } from '@/core/keyring/domain'
+import {
+  hardwareSupportsAddressFamily,
+  hardwareSupportsChainFamily
+} from '@/core/wallet/execution-capability'
 
 export function keySourceSupportsChainFamily(
   source: KeyDomainSource,
@@ -8,39 +13,18 @@ export function keySourceSupportsChainFamily(
 ): boolean {
   if (source.kind === 'software') return true
   if (source.kind === 'private-key') {
-    return (
-      (source.chainFamily === 'eip155' && family === 'evm') ||
-      (source.chainFamily === 'bip122' && family === 'bitcoin') ||
-      source.chainFamily === family
-    )
+    return privateKeyAdapterFamily(source.chainFamily) === family
   }
-  if (source.vendor === 'ledger') {
-    return family !== 'tron' && source.capabilities.includes(family)
-  }
-  if (source.vendor !== 'keystone') return false
-  if (family === 'zcash') return source.capabilities.includes('zcash')
-  if (family === 'bitcoin') return source.capabilities.includes('bitcoin')
-  return family === 'evm' && source.capabilities.includes('evm')
+  return hardwareSupportsChainFamily(source, family)
 }
 
 export function keySourceSupportsAddressFamily(
   source: KeyDomainSource,
   family: ChainDefinition['family']
 ): boolean {
-  if (source.kind === 'software') return true
-  if (source.kind === 'private-key') {
-    return (
-      (source.chainFamily === 'eip155' && family === 'evm') ||
-      (source.chainFamily === 'bip122' && family === 'bitcoin') ||
-      source.chainFamily === family
-    )
-  }
-  if (source.vendor === 'ledger') {
-    return family !== 'tron' && source.capabilities.includes(family)
-  }
-  if (source.vendor !== 'keystone') return false
-  const capability = family === 'evm' ? 'evm' : family === 'bitcoin' ? 'bitcoin' : family
-  return source.capabilities.includes(capability)
+  return source.kind === 'hardware'
+    ? hardwareSupportsAddressFamily(source, family)
+    : keySourceSupportsChainFamily(source, family)
 }
 
 export function resolveKeyDomain(

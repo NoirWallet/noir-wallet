@@ -1,19 +1,14 @@
 import type { Account, Address, ChainAccount } from '@/core/accounts/domain'
 import {
   hasAvailableAddressCapability,
-  hasCompleteChainCapabilities,
   type AddressGatedChainRegistry,
-  type ChainRegistry,
   type ChainDefinition,
   type ReleaseGatedChainRegistry
 } from '@/core/chains/registry'
-import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { createWalletSetCatalog, type WalletSetCatalog } from './wallet-set-catalog'
-import {
-  keySourceSupportsAddressFamily,
-  keySourceSupportsChainFamily,
-  resolveKeyDomain
-} from './key-source-chain-policy'
+import { keySourceSupportsAddressFamily, resolveKeyDomain } from './key-source-chain-policy'
 
 type ActiveWalletSetRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
 
@@ -28,11 +23,6 @@ export interface ActiveWalletSetSnapshot {
   readonly catalog: WalletSetCatalog
   readonly activeAccount: Account | null
   readonly availableChainAccounts: readonly AvailableChainAccount[]
-}
-
-export interface LoadActiveWalletSetInput {
-  readonly repository: ActiveWalletSetRepository
-  readonly chainRegistry: ReleaseGatedChainRegistry
 }
 
 export interface LoadActiveReceiveWalletSetInput {
@@ -63,15 +53,12 @@ function requireAvailableChainAccount(
   })
 }
 
-async function loadActiveWalletSetForCapability(
+export async function loadActiveWalletSetForCapability(
   input: Readonly<{
     repository: ActiveWalletSetRepository
-    chainRegistry: ChainRegistry
+    chainRegistry: AddressGatedChainRegistry | ReleaseGatedChainRegistry
     isAvailable: (chain: ChainDefinition) => boolean
-    sourceSupports: (
-      source: Parameters<typeof keySourceSupportsChainFamily>[0],
-      family: ChainDefinition['family']
-    ) => boolean
+    sourceSupports: typeof keySourceSupportsAddressFamily
   }>
 ): Promise<ActiveWalletSetSnapshot | null> {
   const pointer = await input.repository.getActivePointer()
@@ -130,16 +117,6 @@ async function loadActiveWalletSetForCapability(
     catalog,
     activeAccount,
     availableChainAccounts: Object.freeze(availableChainAccounts)
-  })
-}
-
-export function loadActiveWalletSet(
-  input: LoadActiveWalletSetInput
-): Promise<ActiveWalletSetSnapshot | null> {
-  return loadActiveWalletSetForCapability({
-    ...input,
-    isAvailable: hasCompleteChainCapabilities,
-    sourceSupports: keySourceSupportsChainFamily
   })
 }
 

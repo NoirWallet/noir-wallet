@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { authorizeMultichainExtensionCommand } from '../../../../src/background/multichain-rpc-policy.ts'
+import { authorizeMultichainExtensionCommand } from '../../../../src/background/settings/multichain-rpc-policy.ts'
 
 function command(operation, payload = {}) {
   const binding =
-    operation === 'capabilities.get' || operation === 'signing.verify'
+    operation === 'capabilities.get' ||
+    operation === 'signing.verify' ||
+    operation === 'near.attached-key.create'
       ? { kind: 'unbound' }
       : operation === 'credential.lock-all'
         ? { kind: 'global', globalUnlockEpoch: 'global-unlock:rpc-policy' }
@@ -48,6 +50,7 @@ test.describe('Multichain extension-page RPC policy', () => {
       'credential.lock-all',
       'credential.get-state',
       'account.derive-public',
+      'near.attached-key.create',
       'account.derive-four-meme',
       'signing.prepare',
       'signing.sign-four-meme',

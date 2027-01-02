@@ -1,6 +1,52 @@
 import type { MessageCatalog } from '../translator'
 
 export const activityMessages = {
+  feeShortfall: [
+    'Not enough funds for the network fee.',
+    '네트워크 수수료를 낼 잔액이 부족합니다.',
+    '餘額不足以支付網路手續費。'
+  ],
+  recoveryUnavailable: [
+    'Unable to continue recovery. Check the transaction queue again.',
+    '복구를 계속할 수 없습니다. 거래 대기열을 다시 확인하세요.',
+    '無法繼續復原，請重新檢查交易佇列。'
+  ],
+  queueChanged: [
+    'The transaction queue changed. Check it again.',
+    '거래 대기열이 변경되었습니다. 다시 확인하세요.',
+    '交易佇列已變更，請重新檢查。'
+  ],
+  recoveryChanged: [
+    'The recovery review changed. Check the transaction queue again.',
+    '복구 내용이 변경되었습니다. 거래 대기열을 다시 확인하세요.',
+    '復原內容已變更，請重新檢查交易佇列。'
+  ],
+  recoveryExpired: [
+    'The review expired. Check the transaction queue again.',
+    '검토 시간이 만료되었습니다. 거래 대기열을 다시 확인하세요.',
+    '確認已逾時，請重新檢查交易佇列。'
+  ],
+  broadcast: ['Transaction broadcast.', '거래를 전파했습니다.', '已廣播交易。'],
+  waitingBroadcast: [
+    'Transaction is still waiting to be broadcast.',
+    '거래 전파를 기다리는 중입니다.',
+    '交易仍在等待廣播。'
+  ],
+  recoveryBroadcast: [
+    'Recovery transaction broadcast.',
+    '복구 거래를 전파했습니다.',
+    '已廣播復原交易。'
+  ],
+  recoveryWaiting: [
+    'Recovery transaction is waiting to be broadcast.',
+    '복구 거래 전파를 기다리는 중입니다.',
+    '復原交易正在等待廣播。'
+  ],
+  recoveryNotNeeded: [
+    'No nonce recovery needed.',
+    '논스 복구가 필요하지 않습니다.',
+    '無需復原 nonce。'
+  ],
   title: ['Multichain activity', '멀티체인 활동', '多鏈交易紀錄'],
   all: ['All status', '모든 상태', '所有狀態'],
   pending: ['Pending', '대기 중', '等待處理'],

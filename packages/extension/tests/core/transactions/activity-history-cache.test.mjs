@@ -1,7 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ActivityHistoryCache } from '../../../src/background/activity-history-cache.ts'
+import { ActivityHistoryCache } from '../../../src/background/activity/activity-history-cache.ts'
+import { readHistorySources } from '../../../src/services/activity/supplemental-history.ts'
+import { registerHistoryReaders } from '../../../src/infrastructure/chains/readers.ts'
+import {
+  createAddressGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '../../../src/core/chains/registry/index.ts'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const testnetChainId = 'bip122:000000000933ea01ad0ee984209779ba'
@@ -73,6 +79,8 @@ function memoryRepository() {
           if (prefixes.some(prefix => key.startsWith(prefix))) values.delete(key)
         }
       },
+      listKeys: async prefix =>
+        Object.freeze([...values.keys()].filter(key => String(key).startsWith(prefix))),
       clear: async () => values.clear()
     }
   }
@@ -156,7 +164,7 @@ test('persists bounded RPC Activity across Popup and Service Worker reconstructi
   })
 })
 
-test('partitions Activity by network and removes both projections with the Account', async () => {
+test('isolates Activity partitions by network and removes all projections with the Account', async () => {
   const memory = memoryStorage()
   const database = memoryRepository()
   const mainnet = new ActivityHistoryCache('mainnet', memory.storage, database.repository)
@@ -165,14 +173,18 @@ test('partitions Activity by network and removes both projections with the Accou
 
   await mainnet.write(scope, { [chainId]: 2_000 }, [item], 'p2wpkh')
   await mainnet.write(scope, { [chainId]: 3_000 }, [item], 'p2tr')
+  await mainnet.write(scope, { [chainId]: 4_000 }, [item], 'p2tr.secondary-partition')
   await testnet.write(scope, { [testnetChainId]: 2_000 }, [bitcoinActivityItem(testnetChainId)])
-  expect(database.values.size).toBe(3)
+  expect(database.values.size).toBe(4)
   expect(memory.values.size).toBe(0)
   await expect(mainnet.read(scope, 'p2wpkh')).resolves.toMatchObject({
     refreshedAtByChainId: { [chainId]: 2_000 }
   })
   await expect(mainnet.read(scope, 'p2tr')).resolves.toMatchObject({
     refreshedAtByChainId: { [chainId]: 3_000 }
+  })
+  await expect(mainnet.read(scope, 'p2tr.secondary-partition')).resolves.toMatchObject({
+    refreshedAtByChainId: { [chainId]: 4_000 }
   })
 
   await mainnet.deleteByScope(scope)
@@ -208,6 +220,87 @@ test('persists Solana and NEAR RPC Activity in the shared cache', async () => {
     },
     items: [items[1], items[0]]
   })
+})
+
+test('registered readers preserve cache ownership and pagination across a gated chain set', async () => {
+  const product = createInitialProductChainRegistry('mainnet')
+  const chains = createAddressGatedChainRegistry(product, ['chain.bitcoin', 'chain.evm'])
+  const evmId = 'eip155:1'
+  const btc = bitcoinActivityItem()
+  const foreign = nativeActivityItem('near:mainnet', '397', 'rpc:near:foreign')
+  const evm = nativeActivityItem(evmId, '60', 'rpc:evm:cached')
+  const key = `${evmId}:address`
+  const requests = []
+  const external = {
+    readCache: async () => ({
+      items: [evm],
+      retryAfterByChainId: { [evmId]: 2000 },
+      hasMoreByChainId: new Set([evmId]),
+      hasMoreKeys: new Set([key])
+    }),
+    refresh: async request => {
+      requests.push(request)
+      return [evm]
+    }
+  }
+  const registrations = registerHistoryReaders(chains, {
+    bitcoin: { createReader: () => ({ refresh: async () => [btc] }) },
+    evm: { createReader: () => external },
+    near: {
+      createReader: () => {
+        throw new Error('Disabled history source was constructed')
+      }
+    }
+  })
+  expect(() => registerHistoryReaders(chains, {})).toThrow(/Missing activity history reader/)
+  expect(() =>
+    registerHistoryReaders(chains, {
+      bitcoin: { createReader: () => ({ refresh: async () => [btc] }) },
+      evm: { createReader: () => undefined }
+    })
+  ).toThrow(/Missing activity history reader for eip155:/)
+  expect(() =>
+    registerHistoryReaders(chains, {
+      bitcoin: { createReader: () => external },
+      evm: { createReader: () => external }
+    })
+  ).toThrow(/cache ownership/)
+  const testnetNear = createAddressGatedChainRegistry(
+    createInitialProductChainRegistry('testnet'),
+    ['chain.near']
+  )
+  expect(
+    registerHistoryReaders(testnetNear, {
+      near: {
+        createReader: () => {
+          throw new Error('NEAR testnet has no supplemental source')
+        }
+      }
+    })
+  ).toEqual([])
+  const sources = await readHistorySources(registrations, scope, 'private', {
+    items: [btc, foreign],
+    refreshedAtByChainId: { [chainId]: 1000 }
+  })
+  const bitcoin = sources.find(source => source.chainIds.has(chainId))
+  const indexed = sources.find(source => source.chainIds.has(evmId))
+  expect(bitcoin.items).toEqual([btc])
+  expect(indexed.items).toEqual([evm])
+  expect(bitcoin.stale(chainId, 500_000, 2)).toBe(false)
+  expect(indexed.stale(evmId, 1500, 1)).toBe(false)
+  expect(indexed.stale(evmId, 1500, 2)).toBe(true)
+  await indexed.refresh(new Set([evmId]), 2, 'active-address-p2wpkh-v2')
+  expect(requests).toEqual([
+    {
+      scope,
+      mode: 'private',
+      chainIds: new Set([evmId]),
+      fallback: [evm],
+      pageCount: 2,
+      hasMoreKeys: new Set([key]),
+      partition: 'active-address-p2wpkh-v2'
+    }
+  ])
 })
 
 test('bounds durable Activity history to the newest 50 items', async () => {
@@ -314,4 +407,29 @@ test('does not serve old Chrome history when the current IndexedDB read fails', 
 
   await expect(cache.read(scope)).rejects.toThrow('IndexedDB unavailable')
   expect(memory.values.has(oldKey)).toBe(false)
+})
+
+test('clears NEAR Activity items and leaves the other chains in the account cache', async () => {
+  const memory = memoryStorage()
+  const database = memoryRepository()
+  const cache = new ActivityHistoryCache('mainnet', memory.storage, database.repository)
+  const nearChainId = 'near:mainnet'
+  const partition = 'active-address-p2wpkh-v2'
+  const bitcoin = bitcoinActivityItem()
+  const near = nativeActivityItem(nearChainId, '397', 'rpc:near:pinned-identity')
+  await cache.write(scope, { [chainId]: 2_000, [nearChainId]: 2_000 }, [bitcoin, near], partition)
+  await cache.write(
+    scope,
+    { [nearChainId]: 2_000 },
+    [nativeActivityItem(nearChainId, '397', 'rpc:near:only')],
+    'near-only'
+  )
+
+  await cache.clearNearItems(scope)
+
+  await expect(cache.read(scope, partition)).resolves.toEqual({
+    refreshedAtByChainId: { [chainId]: 2_000 },
+    items: [bitcoin]
+  })
+  await expect(cache.read(scope, 'near-only')).resolves.toBeNull()
 })

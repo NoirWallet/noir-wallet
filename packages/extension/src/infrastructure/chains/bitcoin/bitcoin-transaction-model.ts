@@ -4,11 +4,16 @@ import {
   parseSupportedBitcoinAddress,
   type BitcoinSupportedAddressType
 } from '@/core/chains/bitcoin'
+import type {
+  BitcoinTransferIntent,
+  BitcoinTransferAmount
+} from '@/core/chains/bitcoin/runtime-contract'
 
 export const BITCOIN_DEFAULT_FEE_TARGET_BLOCKS = 6
 export const BITCOIN_MAXIMUM_FEE_TARGET_BLOCKS = 1_008
 export const BITCOIN_MAXIMUM_FEE_RATE_SATS_PER_VBYTE = 10_000
 export const BITCOIN_MAXIMUM_SELECTION_UTXOS = 1_000
+export const BITCOIN_MAXIMUM_PSBT_BASE64_LENGTH = 2_000_000
 export const BITCOIN_MAXIMUM_MONEY_SATS = 2_100_000_000_000_000n
 
 export const BITCOIN_MAINNET_CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93'
@@ -59,15 +64,6 @@ export interface BitcoinSpendableUtxo {
 export interface BitcoinPreviousTransaction {
   readonly transactionId: string
   readonly rawTransactionHex: string
-}
-
-export type BitcoinTransferAmount =
-  | Readonly<{ mode: 'exact'; valueSats: string }>
-  | Readonly<{ mode: 'max' }>
-
-export interface BitcoinTransferIntent {
-  readonly recipient: string
-  readonly amount: BitcoinTransferAmount
 }
 
 export interface SelectBitcoinCoinsInput {

@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { DatePicker } from '../ui/date-picker'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import dayjs from '@/lib/dayjs'
 import {
   formatBirthdayResyncHint,
@@ -12,7 +12,7 @@ import {
   getUtcDayStartTimestamp,
   type BirthdayHeightSource
 } from '@/lib/zcash-birthday'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import {
   isValidZcashBirthdayHeight,
   parseZcashBirthdayHeightInput
@@ -94,13 +94,13 @@ export function ResyncZcashContent({
     }
 
     void load().catch(error => {
-      if (!cancelled) setError(classifyError(error).userMessage)
+      if (!cancelled) setError(presentError(error, t))
     })
 
     return () => {
       cancelled = true
     }
-  }, [walletId, accountId, birthdayHeight])
+  }, [walletId, accountId, birthdayHeight, t])
 
   const handleResync = async () => {
     setError(null)
@@ -132,7 +132,7 @@ export function ResyncZcashContent({
       await onConfirm(height)
     } catch (e) {
       console.error('Resync failed:', e)
-      setError(classifyError(e).userMessage)
+      setError(presentError(e, t))
     } finally {
       setIsLoading(false)
     }

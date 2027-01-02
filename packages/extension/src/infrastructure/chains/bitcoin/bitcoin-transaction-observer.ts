@@ -25,6 +25,7 @@ export type BitcoinTransactionObservation =
 export interface BroadcastSignedBitcoinTransactionInput {
   readonly rawTransactionHex: string
   readonly expectedTransactionId: string
+  readonly mismatchError?: () => Error
   readonly rpc: Pick<BitcoinTransactionRpc, 'broadcastRawTransaction'>
   readonly signal?: AbortSignal
 }
@@ -53,10 +54,10 @@ export async function broadcastSignedBitcoinTransaction(
   input: BroadcastSignedBitcoinTransactionInput
 ): Promise<string> {
   const expected = parseTransactionId(input.expectedTransactionId)
-  const broadcast = parseTransactionId(
-    await input.rpc.broadcastRawTransaction(input.rawTransactionHex, input.signal)
-  )
+  const broadcast = await input.rpc.broadcastRawTransaction(input.rawTransactionHex, input.signal)
   if (broadcast !== expected) {
+    if (input.mismatchError) throw input.mismatchError()
+    parseTransactionId(broadcast)
     throw new BitcoinRpcError('invalid-response', 'Bitcoin RPC returned a different transaction ID')
   }
   return broadcast

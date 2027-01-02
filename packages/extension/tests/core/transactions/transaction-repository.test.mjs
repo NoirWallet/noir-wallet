@@ -1,14 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 import {
   IndexedDbTransactionRepository,
-  InMemoryTransactionRepository,
   TRANSACTION_REPOSITORY_LIMITS
 } from '../../../src/infrastructure/persistence/repositories/index.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
-import { createGasStationFundingActivityGraph } from '../../../src/background/gas-station-funding-activity.ts'
+import { createGasStationFundingActivityGraph } from '../../../src/background/gas-station/gas-station-funding-activity.ts'
 import {
   parseTransactionEventId,
   parseTransactionId,
@@ -380,6 +379,96 @@ test.describe('Transaction repository', () => {
     await expect(repository.list({ scope: scope('account:2') })).resolves.toHaveLength(1)
   })
 
+  test('prunes only terminal history originating on the selected EVM chain and Account', async () => {
+    const repository = new InMemoryTransactionRepository()
+    const otherChainId = 'eip155:137'
+    const active = graph('transaction:active', 'account:1', ethereumChainId)
+    const terminal = (id, accountId, chainId) =>
+      graph(id, accountId, chainId, {
+        root: { status: 'final' },
+        segment: { status: 'final' }
+      })
+    const history = graph('transaction:history', 'account:1', ethereumChainId)
+    const protectedHistory = terminal('transaction:protected', 'account:1', ethereumChainId)
+    const otherAccount = terminal('transaction:other-account', 'account:2', ethereumChainId)
+    const otherChain = terminal('transaction:other-chain', 'account:1', otherChainId)
+    otherChain.root.segmentIds.push('segment:destination')
+    otherChain.segments.push({
+      ...otherChain.segments[0],
+      id: 'segment:destination',
+      role: 'destination',
+      target: { kind: 'onchain', chainId: ethereumChainId },
+      dependsOn: [otherChain.segments[0].id]
+    })
+    for (const value of [active, history, protectedHistory, otherAccount, otherChain]) {
+      await repository.create(value)
+    }
+    const final = event('event:final', 'final', 1_100)
+    await expect(
+      repository.applySegmentEvent(mutation(history.root.id, final))
+    ).resolves.toMatchObject({
+      status: 'applied'
+    })
+
+    await expect(
+      repository.pruneEvmActivity(scope(), ethereumChainId, [protectedHistory.root.id])
+    ).resolves.toBe(1)
+    await expect(repository.get(scope(), history.root.id)).resolves.toBeNull()
+    await repository.create(history)
+    await expect(repository.hasAppliedEvent(scope(), history.root.id, final.id)).resolves.toBe(
+      false
+    )
+    for (const value of [active, protectedHistory, otherAccount, otherChain]) {
+      await expect(repository.get(value.root.scope, value.root.id)).resolves.toEqual(value)
+    }
+  })
+
+  test('deletes only an unsigned Gas Station Activity placeholder', async () => {
+    const repository = new InMemoryTransactionRepository()
+    const placeholder = createGasStationFundingActivityGraph(
+      {
+        id: 'task-persist',
+        keyDomainId: 'key-domain:1',
+        accountId: 'account:1',
+        chainId: ethereumChainId,
+        transactionId: 'transaction:evm:task-persist',
+        segmentId: 'segment:evm:task-persist',
+        activity: {
+          kind: 'swap',
+          senderAddress: '0xabc',
+          recipientAddress: '0xabc',
+          recipientChainId: ethereumChainId,
+          assetId: 'eip155:1/slip44:60',
+          amountRaw: '1',
+          feeAssetId: 'eip155:1/slip44:60',
+          feeLimitRaw: '1'
+        }
+      },
+      1_000
+    )
+    const signed = graph('transaction:signed', 'account:1', ethereumChainId, {
+      root: { status: 'signed' },
+      segment: {
+        status: 'signed',
+        evidence: { transactionHash: `0x${'a'.repeat(64)}` }
+      }
+    })
+    await repository.create(placeholder)
+    await repository.create(signed)
+
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), signed.root.id)
+    ).resolves.toBe(false)
+    await expect(repository.get(scope(), signed.root.id)).resolves.toEqual(signed)
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), placeholder.root.id)
+    ).resolves.toBe(true)
+    await expect(repository.get(scope(), placeholder.root.id)).resolves.toBeNull()
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), placeholder.root.id)
+    ).resolves.toBe(false)
+  })
+
   test('finds older Confidential graphs beyond the ordinary Activity limit', async () => {
     const repository = new InMemoryTransactionRepository()
     const older = graph('transaction:confidential-old', 'account:1', ethereumChainId, {
@@ -392,7 +481,11 @@ test.describe('Transaction repository', () => {
       ...older.segments[0],
       id: relayId,
       role: 'relay',
-      target: { kind: 'protocol', provider: 'Confidential Intents', account: '0x' + '1'.repeat(40) },
+      target: {
+        kind: 'protocol',
+        provider: 'Confidential Intents',
+        account: '0x' + '1'.repeat(40)
+      },
       status: 'created',
       requiredForFinality: false,
       dependsOn: [older.segments[0].id],
@@ -412,24 +505,11 @@ test.describe('Transaction repository', () => {
       )
     }
 
-    expect((await repository.list({ scope: scope(), limit: 200 })).map(item => item.root.id)).not.toContain(
-      older.root.id
-    )
+    expect(
+      (await repository.list({ scope: scope(), limit: 200 })).map(item => item.root.id)
+    ).not.toContain(older.root.id)
     await expect(
       repository.list({ scope: scope(), protocolProvider: 'Confidential Intents', limit: 201 })
     ).resolves.toMatchObject([{ root: { id: older.root.id } }])
-  })
-
-  test('keeps repository ports independent from browser and V1 stores', () => {
-    const sourceCode = [
-      '../../../src/ports/repositories/transaction-repository.ts',
-      '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-    ]
-      .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
-      .join('\n')
-
-    expect(sourceCode).not.toMatch(
-      /chrome\.|zustand|account-data-store|indexed-db|zcash-wallet-runtime|wasm/i
-    )
   })
 })

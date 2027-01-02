@@ -16,9 +16,9 @@ import {
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog,
-  resolvePersistedEvmNetworkChainIds,
   resolveReleasedChainEndpointSettings
 } from '../../../../src/core/chains/evm-runtime-config.ts'
+import { resolvePersistedEvmNetworkChainIds } from '../../../../src/infrastructure/chains/persisted-evm-networks.ts'
 import {
   isTrustedRuntimeMessageSender,
   parseTrustedExtensionRuntimeMessage

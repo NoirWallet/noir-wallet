@@ -3,26 +3,23 @@ import { it } from 'node:test'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { encodeFunctionData, keccak256, parseAbi, parseTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BackgroundEvmTransferController } from '../../../src/background/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../src/background/chains/evm/evm-transfer-controller.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
-import {
-  ChromeSessionEvmPendingTransferStore,
-  EvmTransferOrchestrator
-} from '../../../src/infrastructure/chains/evm/index.ts'
-import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
-import { loadLedgerSigningView } from '../../../src/popup/services/ledger-signing-view.ts'
-import { saveSwapApprovalContinuation } from '../../../src/background/swap-approval-continuation.ts'
+import { ChromeSessionEvmPendingTransferStore } from '../../../src/infrastructure/chains/evm/index.ts'
+import { EvmTransferOrchestrator } from '../../../src/services/chains/evm/evm-transfer-orchestrator.ts'
+import { parseEvmAccountBinding } from '../../../src/core/chains/evm/account-binding.ts'
+import { loadLedgerSigningView } from '../../../src/services/hardware/ledger-signing-view.ts'
+import { saveSwapApprovalContinuation } from '../../../src/background/swap/swap-approval-continuation.ts'
+import { restoreSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
-import {
-  InMemoryCredentialRepository,
-  InMemoryTransactionRepository
-} from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { InMemoryCredentialRepository } from '../../helpers/in-memory-credential-repository.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'eip155:1'
 const path = "m/44'/60'/7'/0/2"
@@ -106,7 +103,7 @@ async function fixture() {
     credentialRepository,
     network: 'mainnet',
     credentials: {
-      hasUnlockSession: async () => true,
+      getUnlockEpoch: async () => 'unlocked',
       getProvisioningPassword: async () => 'test-ledger-password'
     }
   })
@@ -143,7 +140,7 @@ async function fixture() {
     },
     rpc,
     assets: createAssetRegistry(
-      createEvmBitcoinChainRegistry('mainnet'),
+      createInitialProductChainRegistry('mainnet'),
       getBundledEvmAssetDefinitions('mainnet')
     ),
     now: () => 1_000,
@@ -303,6 +300,15 @@ it('binds a Swap continuation to the approved Ledger calldata and active account
       async () => active
     )
     assert.equal(savedConfidential.purpose, 'public-private-send')
+    globalThis.chrome.runtime = { sendMessage: async () => ({ result: savedConfidential }) }
+    assert.equal(await restoreSwapApproval(transactionId, active, 'swap'), null)
+    for (const [scope, purpose] of [
+      [active, 'transfer'],
+      [{ ...active, accountId: 'account:changed' }, 'public-private-send'],
+      [{ ...active, network: 'testnet' }, 'public-private-send']
+    ]) {
+      await assert.rejects(restoreSwapApproval(transactionId, scope, purpose), /does not match/)
+    }
     await assert.rejects(
       saveSwapApprovalContinuation(
         { ...confidentialSend, sourceMode: 'private' },

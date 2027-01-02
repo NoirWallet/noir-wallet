@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { resolveConfidentialEvmAssetSupport } from '../../../../src/core/services/rhea-swap/rhea-confidential-support.ts'
+import { resolveConfidentialEvmAssetSupport } from '../../../../src/services/swap/rhea/rhea-confidential-support.ts'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -9,27 +9,23 @@ import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
-  resolveEvmSendAvailableRaw,
+  readEvmPublicSendBalance,
   resolveEvmSendRoute
-} from '../../../../src/popup/services/evm-send-routing.ts'
+} from '../../../../src/services/send/evm-send-routing.ts'
 import {
   evmSendCatalogRequest,
   loadEvmSendCatalog,
   readEvmSendDestinationSupport
-} from '../../../../src/popup/services/evm-send-catalog.ts'
-import { createRheaSwapClient } from '../../../../src/popup/services/rhea-swap-client.ts'
-import {
-  createNativeTransferSource,
-  estimateNativeTransferMaximum,
-  estimateRheaRouteMaximum
-} from '../../../../src/popup/services/transfer-maximum.ts'
-import { createQuoteDepositTransferClient } from '../../../../src/popup/services/quote-deposit-transfer-client.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../../src/background/rhea-swap-service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/background/rhea-swap-catalog-client.ts'
-import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
+} from '../../../../src/services/send/evm-send-catalog.ts'
+import { createRheaSwapClient } from '../../../../src/services/swap/rhea/rhea-swap-client.ts'
+import { createNativeTransferSource } from '../../../../src/services/send/transfer-maximum.ts'
+import { estimateRheaRouteMaximum } from '../../../../src/services/swap/rhea/route-maximum.ts'
+import { requireAccountTransfer } from '../../../../src/services/chains/index.ts'
+import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { RheaSwapCatalogClient } from '../../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
+import { createEvmWalletClient } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 
 const chain = { id: 'eip155:1', family: 'evm', network: { kind: 'mainnet' } }
 const contract = `0x${'ab'.repeat(20)}`
@@ -102,11 +98,11 @@ it('matches contracts case-insensitively, never by symbol, catalog ID, or anothe
 
 it('retains usable rows while marking a malformed catalog as partial', async () => {
   const row = { ...token(), chain: '1', address: 'native', raw: {} }
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     { getFromTokens: async () => [row, { ...row, tokenListChainId: 999999 }] },
     new MemoryRheaSwapQuoteSessionStore()
   )
-  const result = await service.listTokens({ direction: 'from', tokenListChainIds: [1] })
+  const result = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [1] })
   assert.equal(result.tokens.length, 1)
   assert.deepEqual(result.failedChainIds, [1])
   assert.equal(support(result), 'unknown')
@@ -150,28 +146,23 @@ it('derives address roles from chain-scoped local identities and gives PEA prece
   assert.equal(isCurrentAccountPrivateEvmAddress(recipient, chain.id, accounts[0]), false)
   assert.equal(isCurrentAccountPrivateEvmAddress(pea, 'eip155:56', accounts[0]), false)
   assert.equal(isCurrentAccountPrivateEvmAddress(pea, chain.id, null), false)
-  assert.match(getEvmSendRecipientError('main', 'confidential', false, true), /your Incognito/)
-  assert.match(getEvmSendRecipientError('main', 'confidential'), /Send privately/)
-  assert.equal(getEvmSendRecipientError('main', 'unknown'), null)
-  assert.equal(getEvmSendPrivacyWarning('main', 'public'), null)
-  for (const role of ['confidential', 'unknown']) assert.ok(getEvmSendPrivacyWarning('main', role))
-  for (const role of ['public', 'confidential', 'unknown'])
-    assert.match(getEvmSendPrivacyWarning('private', role), /direct on-chain/)
+  assert.match(getEvmSendRecipientError('confidential', false, true), /your Incognito/)
+  assert.match(getEvmSendRecipientError('confidential'), /Send privately/)
+  assert.equal(getEvmSendRecipientError('unknown'), null)
+  assert.equal(getEvmSendPrivacyWarning('public'), null)
+  for (const role of ['confidential', 'unknown']) assert.ok(getEvmSendPrivacyWarning(role))
 })
 
 it('lets unknown EVM assets request a confidential quote before declaring route support', () => {
   for (const state of ['supported', 'unsupported', 'unknown'])
-    assert.equal(resolveEvmSendRoute('main', state), 'onchain')
-  assert.equal(resolveEvmSendRoute('private', 'supported'), 'confidential')
-  assert.equal(resolveEvmSendRoute('private', 'unsupported'), 'onchain')
-  assert.equal(resolveEvmSendRoute('private', 'unknown'), 'confidential')
-  assert.equal(resolveEvmSendRoute('main', 'supported', true), 'confidential')
-  assert.equal(resolveEvmSendRoute('main', 'unsupported', true), 'pending')
-  assert.equal(resolveEvmSendRoute('main', 'unknown', true), 'confidential')
-  assert.equal(getEvmSendRecipientError('main', 'confidential', true), null)
+    assert.equal(resolveEvmSendRoute(state), 'onchain')
+  assert.equal(resolveEvmSendRoute('supported', true), 'confidential')
+  assert.equal(resolveEvmSendRoute('unsupported', true), 'pending')
+  assert.equal(resolveEvmSendRoute('unknown', true), 'confidential')
+  assert.equal(getEvmSendRecipientError('confidential', true), null)
 })
 
-it('spends only the selected source on-chain balance, including when the abstract aggregate is larger', () => {
+it('never substitutes the aggregate balance for an unknown public EVM balance', () => {
   const balance = {
     availableRaw: '99999',
     mainRaw: '2000',
@@ -179,12 +170,9 @@ it('spends only the selected source on-chain balance, including when the abstrac
     privateOnchainRaw: '1000',
     confidentialRaw: '96000'
   }
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'main'), '2000')
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'private'), '1000')
-  const { privateOnchainRaw, ...legacy } = balance
-  assert.equal(resolveEvmSendAvailableRaw(legacy, 'private'), null)
+  assert.equal(readEvmPublicSendBalance(balance), '2000')
   const { mainRaw, ...missingMain } = balance
-  assert.equal(resolveEvmSendAvailableRaw(missingMain, 'main'), null)
+  assert.equal(readEvmPublicSendBalance(missingMain), null)
 })
 
 it('binds the reviewed payload to account, network, source, asset, recipient, amount, and route', () => {
@@ -379,12 +367,12 @@ it('does not let SDK row filtering or missing metadata prove exclusion', async (
       )
     }
   })
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
   const request = { direction: 'from', tokenListChainIds: [1] }
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  const supported = await service.listTokens(request)
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  const supported = await service.catalog.listTokens(request)
   assert.equal(support(supported), 'supported')
   assert.equal(calls, 4)
 })
@@ -464,43 +452,70 @@ it('reads Send network support from existing single-chain caches without fetchin
   assert.deepEqual(reads, [])
 })
 
-it('prepares native and ERC-20 direct Max probes from PEA without a privacy quote or approval', async () => {
+it('prepares native and ERC-20 direct Max probes from PEA without a privacy quote or approval', async context => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  context.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+  const network = createInitialProductChainRegistry('mainnet').resolve(chain.id)
+  const transaction = requireAccountTransfer(
+    'evm',
+    chain.id,
+    {
+      walletId: 'wallet:1',
+      accountId: 'account:1',
+      accountIndex: 0,
+      active: true,
+      walletSource: { kind: 'software' },
+      networks: [{ chain: network, addresses: [{ value: main }], privateExecutionAddress: pea }]
+    },
+    'private'
+  )
   for (const definition of [native, erc20]) {
     const calls = []
     const asset = {
       asset: definition,
       metadata: { decimals: 18, symbol: 'TEST' },
-      balance: { availableRaw: '99999', mainRaw: '2000', privateOnchainRaw: '1000' }
+      balance: { availableRaw: '999999', mainRaw: '200000', privateOnchainRaw: '100000' }
     }
     const source = createNativeTransferSource({
       asset,
       chain: { chain },
-      sender: pea,
-      availableRaw: resolveEvmSendAvailableRaw(asset.balance, 'private')
+      availableRaw: asset.balance.privateOnchainRaw
     })
-    const client = createQuoteDepositTransferClient({
-      evm: {
-        estimateTransferFee: async (intent, options) => {
-          calls.push({ intent, options })
+    globalThis.chrome = {
+      runtime: {
+        sendMessage: async message => {
+          calls.push(message)
           return {
-            maximumFeeWei: '100',
-            ...(definition.kind === 'native' ? { amountIndependent: true } : {})
+            result: {
+              chainId: chain.id,
+              maximumFeeWei: '21000',
+              gasLimit: '21000',
+              maxFeePerGasWei: '1',
+              maxPriorityFeePerGasWei: '1',
+              amountIndependent: definition.kind === 'native'
+            }
           }
-        },
-        rejectTransfer: async id => calls.push({ rejected: id }),
-        approveTransfer: async () => assert.fail('Max cannot submit')
+        }
       }
-    })
-    const result = await estimateNativeTransferMaximum(
-      { source, recipient, executionMode: 'private' },
-      client
-    )
-    assert.equal(source.refundAddress, pea)
-    assert.equal(calls[0].options.executionMode, 'private')
-    assert.equal(calls[0].intent.assetId, definition.id)
-    assert.equal(calls[0].intent.recipient, recipient)
-    assert.equal(result.amountRaw, definition.kind === 'native' ? '875' : '1000')
-    assert.equal(calls.length, 1)
+    }
+    const result = await transaction.estimateMax({ source, recipient })
+    assert.deepEqual(calls, [
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        executionMode: 'private',
+        intent: {
+          assetId: definition.id,
+          recipient,
+          amountRaw: definition.kind === 'native' ? '1' : '100000'
+        }
+      }
+    ])
+    assert.equal(result.amountRaw, definition.kind === 'native' ? '73750' : '100000')
   }
 })
 
@@ -514,12 +529,14 @@ it('propagates a supported Confidential quote failure without preparing any dire
   await assert.rejects(
     estimateRheaRouteMaximum(
       {
-        source: createNativeTransferSource({
+        source: {
+          family: 'evm',
           asset,
+          networkFeeAsset: asset,
           chain: { chain },
-          sender: pea,
-          availableRaw: '1000'
-        }),
+          refundAddress: pea,
+          sourceAssetId: asset.asset.id
+        },
         tokenIn: token(),
         tokenOut: token(),
         recipient,

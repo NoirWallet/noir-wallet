@@ -1,5 +1,5 @@
 import type { ChainId, ChainNamespace, ChainReference } from '@/core/chains/domain'
-import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
+import { CHAIN_FAMILIES, type ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { parseChainId } from './caip2'
 import type {
   CapabilityStatus,
@@ -43,7 +43,7 @@ export interface ChainRegistry {
   readonly resolve: (chainId: string) => ChainDefinition
 }
 
-const CHAIN_FAMILIES = new Set(['zcash', 'evm', 'bitcoin', 'solana', 'tron', 'near'])
+const knownFamilies = new Set(CHAIN_FAMILIES)
 const NETWORK_KINDS = new Set(['mainnet', 'testnet', 'devnet', 'custom'])
 const CAPABILITY_STATUSES = new Set(['available', 'waiting', 'unsupported'])
 const TRANSACTION_MODELS = new Set(['account', 'utxo', 'hybrid-utxo'])
@@ -97,7 +97,7 @@ function assertCapabilityValues(
 
 export function defineChain(input: ChainDefinitionInput): ChainDefinition {
   const parsed = parseChainId(input.id)
-  assertAllowed(input.family, CHAIN_FAMILIES, 'chain family')
+  assertAllowed(input.family, knownFamilies, 'chain family')
   assertAllowed(input.network.kind, NETWORK_KINDS, 'network kind')
   assertAllowed(input.capabilities.address.status, CAPABILITY_STATUSES, 'address status')
   assertAllowed(input.capabilities.signing.status, CAPABILITY_STATUSES, 'signing status')

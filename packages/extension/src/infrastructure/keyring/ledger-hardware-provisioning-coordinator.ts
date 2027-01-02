@@ -1,20 +1,27 @@
 import { Buffer } from 'buffer'
 import { HDKey } from '@scure/bip32'
 import { networks, payments } from 'bitcoinjs-lib'
+import { retainLedgerConfidentialPrincipal } from '@/core/keyring/domain/hardware-credential'
 import {
   parseAccountId,
   parseAccountIndex,
   parseAddressId,
-  parseChainAccountId
+  parseChainAccountId,
+  type Address,
+  type ChainAccount
 } from '@/core/accounts/domain'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 import {
   buildChainAccountVerificationAnchorRef,
   commitCredentialBoundStorageV2Pointer
 } from '@/core/keyring/application'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import { assertDiscoverableEvmPath } from '@/core/wallet/hardware-incognito-path'
 import {
   CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
   CREDENTIAL_SET_SCHEMA_VERSION,
+  hardwareCredentialMetadataEquals,
   parseCredentialGenerationId,
   parseCredentialRef,
   parseEngineCredentialRef,
@@ -22,6 +29,7 @@ import {
   type HardwareCredentialMetadata
 } from '@/core/keyring/domain'
 import {
+  findLedgerPublicAccount,
   ledgerNearChainIdentity,
   ledgerNewAccountDisplayName,
   ledgerPublicAccountEquals,
@@ -30,25 +38,28 @@ import {
   type LedgerMultichainHardwareCredential,
   type LedgerPublicAccount
 } from '@/core/wallet/ledger-hardware-credential'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import {
   getEvmNetworkConfig,
   getNearNetworkConfig,
   getSolanaNetworkConfig
 } from '@/config/networks'
-import type { Network } from '@/types'
-import type { AccountAddresses } from '@/types'
+import type { AccountAddresses, Network } from '@/types'
 import { bytesToHex } from '@/lib/bytes'
+import {
+  readActiveLedgerHardwareCredential,
+  recoverActiveIncognitoCommit
+} from './active-hardware-credential-inventory'
 import {
   authenticateHardwareCredentialEnvelope,
   unwrapHardwareCredentialEnvelope
 } from './credential-envelope-authentication'
-import { readActiveLedgerHardwareCredential } from './active-hardware-credential-inventory'
+import { assertAdvanced, nextJournal } from './migration/credential-password-change-support'
+import { readHardwareCredentialEnvelope } from './migration/hardware-credential-password-change'
 import {
   decodeV1EncryptedCredentialEnvelope,
   encodeV1EncryptedCredentialEnvelope
 } from './migration/v1-credential-envelope'
-import { readHardwareCredentialEnvelope } from './migration/hardware-credential-password-change'
 import {
   parseCredentialArtifactRef,
   parseCredentialTransactionId,
@@ -56,15 +67,10 @@ import {
   parseStorageV2Snapshot,
   parseStorageV2SourceFingerprint
 } from '@/infrastructure/persistence/schema'
-import {
-  CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
-  type CredentialTransactionJournal,
-  type CredentialTransactionPhase,
-  type StorageV2Repository,
-  type StorageV2Snapshot
-} from '@/ports/repositories'
+import { CREDENTIAL_REPOSITORY_SCHEMA_VERSION } from '@/core/keyring/ports/credential-repository-types'
+import { STORAGE_V2_SCHEMA_VERSION, type StorageV2Snapshot } from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 
 export interface LedgerHardwareProvisioningInput {
   readonly credential: LedgerMultichainHardwareCredential
@@ -110,6 +116,38 @@ async function hash(value: string): Promise<string> {
   return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))))
 }
 
+async function ledgerWalletId(credential: LedgerMultichainHardwareCredential) {
+  const anchor = credential.accountExport.accounts[0]
+  if (!anchor) throw new Error('Ledger public account export is empty')
+  const rootHash = await hash(
+    JSON.stringify([
+      'noir-ledger-public-root-v3',
+      anchor.family,
+      anchor.derivationPath,
+      'ufvk' in anchor ? anchor.ufvk : anchor.publicKey
+    ])
+  )
+  return parseKeyDomainId(`wallet:ledger-v3:${rootHash}`)
+}
+
+function ledgerAccountId(suffix: string, index: number) {
+  return parseAccountId(`account:ledger-v3:${suffix}:${index}`)
+}
+
+async function ledgerSuffix(keyDomainId: string) {
+  return keyDomainId.startsWith('wallet:ledger-v3:')
+    ? keyDomainId.slice('wallet:ledger-v3:'.length, 'wallet:ledger-v3:'.length + 32)
+    : (await hash(keyDomainId)).slice(0, 32)
+}
+
+export async function newLedgerZcashIdentity(
+  credential: LedgerMultichainHardwareCredential,
+  accountIndex: number
+) {
+  const walletId = await ledgerWalletId(credential)
+  return { walletId, accountId: ledgerAccountId(await ledgerSuffix(walletId), accountIndex) }
+}
+
 function metadata(credential: LedgerMultichainHardwareCredential): HardwareCredentialMetadata {
   return { vendor: 'ledger', firmwareProfile: 'multi-app', capabilities: credential.capabilities }
 }
@@ -120,24 +158,6 @@ function publicInventory(credential: LedgerMultichainHardwareCredential): string
       ledgerPublicAccountIdentity(a).localeCompare(ledgerPublicAccountIdentity(b))
     )
   )
-}
-
-function nextJournal(
-  journal: CredentialTransactionJournal,
-  phase: CredentialTransactionPhase,
-  now: number
-): CredentialTransactionJournal {
-  return {
-    ...journal,
-    phase,
-    revision: journal.revision + 1,
-    updatedAt: Math.max(now, journal.updatedAt)
-  }
-}
-
-function advanced(status: string, label: string): void {
-  if (status !== 'advanced' && status !== 'already-applied')
-    throw new Error(`${label} failed: ${status}`)
 }
 
 function selectedAccounts(
@@ -176,6 +196,75 @@ function bitcoinIdentity(account: Extract<LedgerPublicAccount, { family: 'bitcoi
   if (address !== account.address)
     throw new Error('Ledger Bitcoin receive address does not match xpub')
   return address
+}
+
+function delegatedNearImplicitAddress(account: LedgerPublicAccount): string | null {
+  if (account.family !== 'near') return null
+  if (account.nearAccountId === undefined || account.nearAccountId === account.address) return null
+  return account.address
+}
+
+function hasStoredNearImplicitAddress(
+  addresses: readonly Address[],
+  chainAccountId: string,
+  implicitAddress: string
+): boolean {
+  return addresses.some(
+    address =>
+      address.chainAccountId === chainAccountId &&
+      address.scheme === 'near' &&
+      address.value === implicitAddress
+  )
+}
+
+function storedNearImplicitAddresses(
+  addresses: readonly Address[],
+  chainAccountId: string
+): readonly string[] {
+  return addresses
+    .filter(
+      address =>
+        address.chainAccountId === chainAccountId &&
+        address.scheme === 'near' &&
+        isNearImplicitAccountId(address.value)
+    )
+    .map(address => address.value)
+}
+
+function ledgerNearImplicitAddressId(chainAccountId: string) {
+  const suffix = chainAccountId.startsWith('chain-account:')
+    ? chainAccountId.slice('chain-account:'.length)
+    : chainAccountId
+  return parseAddressId(`address:${suffix}:implicit`)
+}
+
+function namedNearImplicitReceiveAddress(
+  chainAccount: Pick<ChainAccount, 'id' | 'derivation'>,
+  implicitAddress: string
+): Address {
+  return {
+    id: ledgerNearImplicitAddressId(chainAccount.id),
+    chainAccountId: chainAccount.id,
+    value: implicitAddress,
+    scheme: 'near',
+    purpose: 'receive',
+    derivation: { scheme: 'slip10', path: chainAccount.derivation.path },
+    rotatable: false,
+    preferredForReceive: false,
+    privacy: 'transparent',
+    walletCompatibility: 'broad'
+  }
+}
+
+function appendNamedNearImplicitAddress(
+  addresses: Address[],
+  chainAccount: Pick<ChainAccount, 'id' | 'derivation'>,
+  account: LedgerPublicAccount
+): void {
+  const implicitAddress = delegatedNearImplicitAddress(account)
+  if (implicitAddress === null) return
+  if (hasStoredNearImplicitAddress(addresses, chainAccount.id, implicitAddress)) return
+  addresses.push(namedNearImplicitReceiveAddress(chainAccount, implicitAddress))
 }
 
 function verifyPriorAccounts(
@@ -223,6 +312,74 @@ function verifyPriorAccounts(
   }
 }
 
+export function appendHardwareZcashProjection(
+  chainAccounts: StorageV2Snapshot['chainAccounts'][number][],
+  addresses: StorageV2Snapshot['addresses'][number][],
+  input: {
+    namespace: string
+    keyDomainId: ReturnType<typeof parseKeyDomainId>
+    accountId: ReturnType<typeof parseAccountId>
+    network: Network
+    derivationPath: string
+    addresses: AccountAddresses
+    timestamp: number
+  }
+) {
+  const { namespace, keyDomainId, accountId, network, derivationPath, timestamp } = input
+  if (!input.addresses.fullUnified || !input.addresses.shielded || !input.addresses.transparent) {
+    throw new Error('Zcash hardware account requires a verified wallet projection')
+  }
+  const chainAccountId = parseChainAccountId(`chain-account:${namespace}`)
+  const derivation = { scheme: 'zip32-unified', path: derivationPath }
+  chainAccounts.push({
+    id: chainAccountId,
+    scope: {
+      keyDomainId,
+      accountId,
+      chainId: parseChainId(getZcashChainId(network)).id
+    },
+    derivation,
+    identity: { kind: 'account-identifier', value: input.addresses.fullUnified },
+    createdAt: timestamp
+  })
+  addresses.push(
+    {
+      id: parseAddressId(`address:${namespace}:identity`),
+      chainAccountId,
+      value: input.addresses.fullUnified,
+      scheme: 'zcash-full-unified',
+      purpose: 'identity',
+      derivation,
+      rotatable: false,
+      preferredForReceive: false,
+      privacy: 'mixed',
+      walletCompatibility: 'limited'
+    },
+    {
+      id: parseAddressId(`address:${namespace}:shielded`),
+      chainAccountId,
+      value: input.addresses.shielded,
+      scheme: 'zcash-shielded-unified',
+      purpose: 'receive',
+      rotatable: true,
+      preferredForReceive: true,
+      privacy: 'shielded',
+      walletCompatibility: 'limited'
+    },
+    {
+      id: parseAddressId(`address:${namespace}:transparent`),
+      chainAccountId,
+      value: input.addresses.transparent,
+      scheme: 'zcash-transparent-p2pkh',
+      purpose: 'receive',
+      rotatable: false,
+      preferredForReceive: false,
+      privacy: 'transparent',
+      walletCompatibility: 'broad'
+    }
+  )
+}
+
 function buildSnapshot(
   source: StorageV2Snapshot | null,
   identity: CredentialIdentity,
@@ -249,12 +406,16 @@ function buildSnapshot(
       )
     ) {
       accounts.push({
-        id: parseAccountId(`account:ledger-v3:${suffix}:${index}`),
+        id: ledgerAccountId(suffix, index),
         keyDomainId: identity.keyDomainId,
         accountIndex: parseAccountIndex(index),
         displayName: ledgerNewAccountDisplayName(
           index,
-          selected.filter(account => account.accountIndex === index)
+          selected.filter(account => account.accountIndex === index),
+          {
+            requestedName: displayName,
+            importAccounts: selected
+          }
         ),
         createdAt: timestamp
       })
@@ -276,63 +437,19 @@ function buildSnapshot(
         if (
           !zcashProjection ||
           zcashProjection.accountId !== owner.id ||
-          zcashProjection.accountIndex !== account.accountIndex ||
-          !zcashProjection.addresses.fullUnified ||
-          !zcashProjection.addresses.shielded ||
-          !zcashProjection.addresses.transparent
+          zcashProjection.accountIndex !== account.accountIndex
         ) {
           throw new Error('Zcash Ledger account requires a verified wallet projection')
         }
-        const tag = `${account.accountIndex}:zcash:${getZcashChainId(network)}`
-        const chainAccountId = parseChainAccountId(`chain-account:ledger-v3:${suffix}:${tag}`)
-        const derivation = { scheme: 'zip32-unified', path: account.derivationPath }
-        chainAccounts.push({
-          id: chainAccountId,
-          scope: {
-            keyDomainId: identity.keyDomainId,
-            accountId: owner.id,
-            chainId: parseChainId(getZcashChainId(network)).id
-          },
-          derivation,
-          identity: { kind: 'account-identifier', value: zcashProjection.addresses.fullUnified },
-          createdAt: timestamp
+        appendHardwareZcashProjection(chainAccounts, addresses, {
+          namespace: `ledger-v3:${suffix}:${account.accountIndex}:zcash:${getZcashChainId(network)}`,
+          keyDomainId: identity.keyDomainId,
+          accountId: owner.id,
+          network,
+          derivationPath: account.derivationPath,
+          addresses: zcashProjection.addresses,
+          timestamp
         })
-        addresses.push(
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:identity`),
-            chainAccountId,
-            value: zcashProjection.addresses.fullUnified,
-            scheme: 'zcash-full-unified',
-            purpose: 'identity',
-            derivation,
-            rotatable: false,
-            preferredForReceive: false,
-            privacy: 'mixed',
-            walletCompatibility: 'limited'
-          },
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:shielded`),
-            chainAccountId,
-            value: zcashProjection.addresses.shielded,
-            scheme: 'zcash-shielded-unified',
-            purpose: 'receive',
-            rotatable: true,
-            preferredForReceive: true,
-            privacy: 'shielded',
-            walletCompatibility: 'limited'
-          },
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:transparent`),
-            chainAccountId,
-            value: zcashProjection.addresses.transparent,
-            scheme: 'zcash-transparent-p2pkh',
-            purpose: 'receive',
-            rotatable: false,
-            preferredForReceive: false,
-            privacy: 'transparent',
-            walletCompatibility: 'broad'
-          }
-        )
       }
       continue
     }
@@ -357,6 +474,7 @@ function buildSnapshot(
         ) {
           throw new Error('Existing Ledger chain account projection changed')
         }
+        appendNamedNearImplicitAddress(addresses, prior, account)
         continue
       }
       const tag = `${account.accountIndex}:${account.family}:${chainId}`
@@ -386,18 +504,39 @@ function buildSnapshot(
         privacy: 'transparent',
         walletCompatibility: 'broad'
       })
+      appendNamedNearImplicitAddress(
+        addresses,
+        { id: chainAccountId, derivation: { scheme, path: projectedPath } },
+        account
+      )
     }
+  }
+  const hardwareMetadata = metadata(credential)
+  const previousSource = sourceDomain?.source
+  const confidentialPrincipal = retainLedgerConfidentialPrincipal(
+    previousSource?.kind === 'hardware' ? (previousSource.confidentialPrincipal ?? null) : null,
+    sourceDomain === undefined
+      ? null
+      : previousSource?.kind === 'hardware'
+        ? previousSource.capabilities
+        : [],
+    hardwareMetadata.capabilities
+  )
+  const hardwareSource = {
+    kind: 'hardware' as const,
+    ...hardwareMetadata,
+    ...(confidentialPrincipal === null ? {} : { confidentialPrincipal })
   }
   const keyDomain = sourceDomain
     ? {
         ...sourceDomain,
         credentialRef: identity.credentialSetRef,
-        source: { kind: 'hardware' as const, ...metadata(credential) }
+        source: hardwareSource
       }
     : {
         id: identity.keyDomainId,
         credentialRef: identity.credentialSetRef,
-        source: { kind: 'hardware' as const, ...metadata(credential) },
+        source: hardwareSource,
         displayName,
         createdAt: timestamp
       }
@@ -433,6 +572,186 @@ function buildSnapshot(
   })
 }
 
+const LEDGER_NEAR_IMPLICIT_REPAIR_ATTEMPTS = 3
+
+export interface RepairLedgerNamedNearImplicitAddressesInput {
+  readonly storageRepository: StorageV2Repository
+  readonly credentialRepository: CredentialRepository
+  readonly password: string
+  readonly now?: () => number
+}
+
+export interface RepairLedgerNamedNearImplicitAddressesResult {
+  readonly generationId: string | null
+  readonly repaired: boolean
+}
+
+function ledgerNearDomainIds(snapshot: StorageV2Snapshot): ReadonlySet<string> {
+  return new Set(
+    snapshot.keyDomains
+      .filter(domain => domain.source.kind === 'hardware' && domain.source.vendor === 'ledger')
+      .map(domain => domain.id)
+  )
+}
+
+function isLedgerNearAccount(
+  chainAccount: ChainAccount,
+  ledgerDomainIds: ReadonlySet<string>
+): boolean {
+  return (
+    ledgerDomainIds.has(chainAccount.scope.keyDomainId) &&
+    chainAccount.scope.chainId.startsWith('near:') &&
+    chainAccount.identity.kind === 'account-identifier'
+  )
+}
+
+export function storageNeedsLedgerNamedNearImplicitRepair(snapshot: StorageV2Snapshot): boolean {
+  const ledgerDomainIds = ledgerNearDomainIds(snapshot)
+  return snapshot.chainAccounts.some(chainAccount => {
+    if (!isLedgerNearAccount(chainAccount, ledgerDomainIds)) return false
+    if (isNearImplicitAccountId(chainAccount.identity.value)) return false
+    return storedNearImplicitAddresses(snapshot.addresses, chainAccount.id).length === 0
+  })
+}
+
+function ledgerNamedNearAccountsMissingImplicit(
+  snapshot: StorageV2Snapshot
+): readonly ChainAccount[] {
+  const ledgerDomainIds = ledgerNearDomainIds(snapshot)
+  return snapshot.chainAccounts.filter(chainAccount => {
+    if (!isLedgerNearAccount(chainAccount, ledgerDomainIds)) return false
+    const stored = storedNearImplicitAddresses(snapshot.addresses, chainAccount.id)
+    if (!isNearImplicitAccountId(chainAccount.identity.value)) return stored.length === 0
+    // Ordinary implicit stores only its identity. A bound implicit that lost the
+    // derived address stores only the bound identity. Repair reads the credential
+    // and skips the ordinary account.
+    return stored.every(address => address === chainAccount.identity.value)
+  })
+}
+
+export async function repairLedgerNamedNearImplicitAddresses(
+  input: RepairLedgerNamedNearImplicitAddressesInput
+): Promise<RepairLedgerNamedNearImplicitAddressesResult> {
+  const now = input.now ?? Date.now
+  for (let attempt = 0; attempt < LEDGER_NEAR_IMPLICIT_REPAIR_ATTEMPTS; attempt += 1) {
+    const pointer = await input.storageRepository.getActivePointer()
+    if (!pointer) return Object.freeze({ generationId: null, repaired: false })
+    const source = await readActiveStorageV2Snapshot(input.storageRepository)
+    if (!source) return Object.freeze({ generationId: null, repaired: false })
+    const missing = ledgerNamedNearAccountsMissingImplicit(source)
+    if (missing.length === 0) {
+      return Object.freeze({ generationId: source.manifest.generationId, repaired: false })
+    }
+
+    const credentials = new Map<string, LedgerMultichainHardwareCredential>()
+    const nextAddresses = [...source.addresses]
+    const appendedIds: string[] = []
+    for (const chainAccount of missing) {
+      const owner = source.accounts.find(account => account.id === chainAccount.scope.accountId)
+      if (!owner) throw new Error('Ledger NEAR account projection is missing')
+      let credential = credentials.get(chainAccount.scope.keyDomainId)
+      if (!credential) {
+        const stored = await readActiveLedgerHardwareCredential(
+          input.credentialRepository,
+          source,
+          chainAccount.scope.keyDomainId,
+          input.password
+        )
+        credential = parseLedgerMultichainHardwareCredential(stored)
+        credentials.set(chainAccount.scope.keyDomainId, credential)
+      }
+      const exported = findLedgerPublicAccount(credential, {
+        family: 'near',
+        accountIndex: owner.accountIndex,
+        derivationPath: chainAccount.derivation.path
+      })
+      if (!exported) throw new Error('Ledger NEAR credential account is missing')
+      if (ledgerNearChainIdentity(exported) !== chainAccount.identity.value) {
+        throw new Error('Existing Ledger chain account projection changed')
+      }
+      const implicitAddress = delegatedNearImplicitAddress(exported)
+      if (implicitAddress === null) continue
+      if (!isNearImplicitAccountId(implicitAddress)) {
+        throw new Error('Ledger named NEAR account is missing its implicit address')
+      }
+      if (hasStoredNearImplicitAddress(nextAddresses, chainAccount.id, implicitAddress)) continue
+      const address = namedNearImplicitReceiveAddress(chainAccount, implicitAddress)
+      nextAddresses.push(address)
+      appendedIds.push(address.id)
+    }
+    if (appendedIds.length === 0) {
+      return Object.freeze({ generationId: source.manifest.generationId, repaired: false })
+    }
+
+    const sourceFingerprint = parseStorageV2SourceFingerprint(
+      await hash(
+        JSON.stringify({
+          schema: 'ledger-near-implicit-repair-v1',
+          sourceGenerationId: pointer.generationId,
+          addresses: appendedIds
+        })
+      )
+    )
+    const generationId = parseStorageV2GenerationId(
+      `storage-v2:ledger-near-implicit:${sourceFingerprint}`
+    )
+    const timestamp = Math.max(source.manifest.verifiedAt ?? 0, pointer.committedAt, now())
+    const target = parseStorageV2Snapshot({
+      manifest: {
+        ...source.manifest,
+        generationId,
+        sourceFingerprint,
+        counts: {
+          keyDomains: source.keyDomains.length,
+          accounts: source.accounts.length,
+          chainAccounts: source.chainAccounts.length,
+          addresses: nextAddresses.length
+        },
+        createdAt: timestamp,
+        verifiedAt: timestamp
+      },
+      keyDomains: source.keyDomains,
+      accounts: source.accounts,
+      chainAccounts: source.chainAccounts,
+      addresses: nextAddresses
+    })
+    await input.storageRepository.stage(target)
+    let status
+    try {
+      status = await commitCredentialBoundStorageV2Pointer(
+        input.storageRepository,
+        input.credentialRepository,
+        {
+          schemaVersion: STORAGE_V2_SCHEMA_VERSION,
+          generationId,
+          sourceFingerprint,
+          committedAt: timestamp
+        },
+        pointer.generationId
+      )
+    } catch (error) {
+      if ((await input.storageRepository.getActivePointer())?.generationId === generationId) {
+        return Object.freeze({ generationId, repaired: true })
+      }
+      await input.storageRepository.discardUncommittedGeneration(generationId)
+      throw error
+    }
+    if (status === 'committed') {
+      return Object.freeze({ generationId, repaired: true })
+    }
+    if (status !== 'active-generation-changed') {
+      await input.storageRepository.discardUncommittedGeneration(generationId)
+      throw new Error(`Ledger named NEAR implicit address repair failed: ${status}`)
+    }
+    const active = await input.storageRepository.getActivePointer()
+    if (active?.generationId === generationId) {
+      return Object.freeze({ generationId, repaired: true })
+    }
+    await input.storageRepository.discardUncommittedGeneration(generationId)
+  }
+  throw new Error('Ledger named NEAR implicit address repair changed concurrently too many times')
+}
+
 export class LedgerHardwareProvisioningCoordinator {
   private readonly now: () => number
   private queue: Promise<void> = Promise.resolve()
@@ -453,7 +772,8 @@ export class LedgerHardwareProvisioningCoordinator {
   private async run(
     input: LedgerHardwareProvisioningInput
   ): Promise<LedgerHardwareProvisioningResult> {
-    const credential = parseLedgerMultichainHardwareCredential(input.credential)
+    let credential = parseLedgerMultichainHardwareCredential(input.credential)
+    if (credential.incognitoBindings) throw new Error('Cannot import Incognito bindings')
     if (
       typeof input.password !== 'string' ||
       !input.password ||
@@ -483,23 +803,17 @@ export class LedgerHardwareProvisioningCoordinator {
       activePointer &&
       (!source ||
         source.manifest.status !== 'verified' ||
+        source.manifest.generationId !== activePointer.generationId ||
         source.manifest.sourceFingerprint !== activePointer.sourceFingerprint)
     ) {
       throw new Error('Active Storage V2 generation is invalid')
     }
-    const anchor = credential.accountExport.accounts[0]
-    if (!anchor) throw new Error('Ledger public account export is empty')
-    const rootHash = await hash(
-      JSON.stringify([
-        'noir-ledger-public-root-v3',
-        anchor.family,
-        anchor.derivationPath,
-        'ufvk' in anchor ? anchor.ufvk : anchor.publicKey
-      ])
-    )
+    if (source) {
+      await recoverActiveIncognitoCommit(this.options.credentialRepository, source, input.password)
+    }
     const keyDomainId = input.existingKeyDomainId
       ? parseKeyDomainId(input.existingKeyDomainId)
-      : parseKeyDomainId(`wallet:ledger-v3:${rootHash}`)
+      : await ledgerWalletId(credential)
     const existing = source?.keyDomains.find(item => item.id === keyDomainId)
     if (
       input.existingKeyDomainId &&
@@ -515,11 +829,16 @@ export class LedgerHardwareProvisioningCoordinator {
         input.password
       )
       if (old.schemaVersion !== 3 || publicInventory(old) !== publicInventory(credential)) {
-        throw new Error('Ledger Wallet already exists; select it to add accounts')
+        throw new Error('Ledger Wallet already exists')
       }
       const set = await this.options.credentialRepository.getCredentialSet(existing.credentialRef)
       if (!set) throw new Error('Active Ledger CredentialSet is missing')
-      return this.result('already-committed', source, keyDomainId, set.transactionId)
+      return this.result(
+        'already-committed',
+        await this.snapshotAfterNamedNearRepair(source, input.password),
+        keyDomainId,
+        set.transactionId
+      )
     }
     if (existing && source) {
       const old = await readActiveLedgerHardwareCredential(
@@ -529,15 +848,35 @@ export class LedgerHardwareProvisioningCoordinator {
         input.password
       )
       verifyPriorAccounts(old, credential, input.anchorProof, source, keyDomainId)
+      if (old.schemaVersion === 3 && old.incognitoBindings) {
+        credential = parseLedgerMultichainHardwareCredential({
+          ...credential,
+          incognitoBindings: old.incognitoBindings
+        })
+      }
       if (old.schemaVersion === 3 && publicInventory(old) === publicInventory(credential)) {
         const set = await this.options.credentialRepository.getCredentialSet(existing.credentialRef)
         if (!set) throw new Error('Active Ledger CredentialSet is missing')
-        return this.result('already-committed', source, keyDomainId, set.transactionId)
+        return this.result(
+          'already-committed',
+          await this.snapshotAfterNamedNearRepair(source, input.password),
+          keyDomainId,
+          set.transactionId
+        )
       }
     }
-    const suffix = keyDomainId.startsWith('wallet:ledger-v3:')
-      ? keyDomainId.slice('wallet:ledger-v3:'.length, 'wallet:ledger-v3:'.length + 32)
-      : (await hash(keyDomainId)).slice(0, 32)
+    for (const account of credential.accountExport.accounts) {
+      if (account.family !== 'evm') continue
+      const registered = source?.chainAccounts.some(
+        item =>
+          item.scope.keyDomainId === keyDomainId &&
+          item.scope.chainId.startsWith('eip155:') &&
+          item.derivation.path === account.derivationPath &&
+          item.identity.value.toLowerCase() === account.address.toLowerCase()
+      )
+      if (!registered) assertDiscoverableEvmPath(account.derivationPath)
+    }
+    const suffix = await ledgerSuffix(keyDomainId)
     const revisionHash = await hash(
       JSON.stringify([
         'noir-ledger-credential-v3',
@@ -677,7 +1016,7 @@ export class LedgerHardwareProvisioningCoordinator {
     await this.verifyCredential(identity, credential, input.password, transactionId)
     if (journal.phase === 'staging') {
       const next = nextJournal(journal, 'verified', this.now())
-      advanced(
+      assertAdvanced(
         await this.options.credentialRepository.advanceJournal(next, journal.revision),
         'Ledger credential verification'
       )
@@ -685,7 +1024,7 @@ export class LedgerHardwareProvisioningCoordinator {
     }
     if (journal.phase === 'verified') {
       const next = nextJournal(journal, 'committing', this.now())
-      advanced(
+      assertAdvanced(
         await this.options.credentialRepository.advanceJournal(next, journal.revision),
         'Ledger credential commit preparation'
       )
@@ -712,7 +1051,7 @@ export class LedgerHardwareProvisioningCoordinator {
         if (status !== 'committed') throw new Error(`Ledger provisioning commit failed: ${status}`)
       }
       const next = nextJournal(journal, 'committed-pending-cleanup', this.now())
-      advanced(
+      assertAdvanced(
         await this.options.credentialRepository.advanceJournal(next, journal.revision),
         'Ledger commit finalization'
       )
@@ -724,7 +1063,28 @@ export class LedgerHardwareProvisioningCoordinator {
         const sourceSet = await this.options.credentialRepository.getCredentialSetByGeneration(
           transition.sourceCredentialGenerationId
         )
-        if (!sourceSet) throw new Error('Retired Ledger CredentialSet is missing')
+        const pointer = await this.options.storageRepository.getActivePointer()
+        if (
+          !sourceSet ||
+          sourceSet.credentialSetRef !== existing?.credentialRef ||
+          sourceSet.manifest.keyDomainId !== keyDomainId ||
+          sourceSet.manifest.credentialGenerationId !== transition.sourceCredentialGenerationId ||
+          journal.transactionId !== transactionId ||
+          journal.operation !== 'migrate' ||
+          journal.transitions.length !== 1 ||
+          journal.targetMetadataGenerationId !== generationId ||
+          transition.keyDomainId !== keyDomainId ||
+          transition.targetCredentialGenerationId !== identity.credentialGenerationId ||
+          transition.targetCredentialSetRef !== identity.credentialSetRef ||
+          pointer?.generationId !== generationId ||
+          pointer.sourceFingerprint !== sourceFingerprint ||
+          !target.keyDomains.some(
+            domain =>
+              domain.id === keyDomainId && domain.credentialRef === identity.credentialSetRef
+          )
+        ) {
+          throw new Error('Ledger credential replacement could not be confirmed')
+        }
         const retirement = await this.options.credentialRepository.retire({
           schemaVersion: CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
           credentialSetRef: sourceSet.credentialSetRef,
@@ -747,7 +1107,7 @@ export class LedgerHardwareProvisioningCoordinator {
         }
       }
       const next = nextJournal(journal, 'complete', this.now())
-      advanced(
+      assertAdvanced(
         await this.options.credentialRepository.advanceJournal(next, journal.revision),
         'Ledger cleanup'
       )
@@ -767,9 +1127,9 @@ export class LedgerHardwareProvisioningCoordinator {
       set.transactionId !== transactionId ||
       set.manifest.keyDomainId !== identity.keyDomainId ||
       set.manifest.source !== 'hardware' ||
-      set.manifest.hardware?.vendor !== 'ledger' ||
-      set.manifest.hardware.firmwareProfile !== 'multi-app' ||
-      JSON.stringify(set.manifest.hardware.capabilities) !== JSON.stringify(expected.capabilities)
+      !hardwareCredentialMetadataEquals(set.manifest.hardware, metadata(expected)) ||
+      set.manifest.credentialGenerationId !== identity.credentialGenerationId ||
+      set.manifest.engines.multichain?.credentialRef !== identity.engineCredentialRef
     ) {
       throw new Error('Staged Ledger CredentialSet does not match')
     }
@@ -779,6 +1139,7 @@ export class LedgerHardwareProvisioningCoordinator {
     if (
       !envelope ||
       envelope.transactionId !== transactionId ||
+      envelope.aad.engine !== 'multichain' ||
       envelope.aad.keyDomainId !== identity.keyDomainId ||
       envelope.aad.credentialGenerationId !== identity.credentialGenerationId ||
       envelope.aad.credentialRef !== identity.engineCredentialRef
@@ -789,13 +1150,31 @@ export class LedgerHardwareProvisioningCoordinator {
       await unwrapHardwareCredentialEnvelope(envelope, password)
     )
     const actual = await readHardwareCredentialEnvelope(legacy, password)
-    if (
-      actual.vendor !== 'ledger' ||
-      actual.schemaVersion !== 3 ||
-      publicInventory(actual) !== publicInventory(expected)
-    ) {
-      throw new Error('Staged Ledger public account inventory changed')
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      throw new Error('Staged Ledger credential payload changed')
     }
+  }
+
+  private async snapshotAfterNamedNearRepair(
+    snapshot: StorageV2Snapshot,
+    password: string
+  ): Promise<StorageV2Snapshot> {
+    const repaired = await repairLedgerNamedNearImplicitAddresses({
+      storageRepository: this.options.storageRepository,
+      credentialRepository: this.options.credentialRepository,
+      password,
+      now: this.now
+    })
+    if (!repaired.repaired || repaired.generationId === snapshot.manifest.generationId) {
+      return snapshot
+    }
+    const next = repaired.generationId
+      ? await this.options.storageRepository.getSnapshot(
+          parseStorageV2GenerationId(repaired.generationId)
+        )
+      : null
+    if (!next) throw new Error('Repaired Ledger Storage V2 generation is missing')
+    return next
   }
 
   private result(

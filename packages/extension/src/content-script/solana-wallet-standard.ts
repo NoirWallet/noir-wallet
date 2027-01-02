@@ -36,24 +36,13 @@ const FEATURES = Object.freeze([
 ])
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
-export function encodeBase58(value: Uint8Array): string {
-  if (value.byteLength === 0) throw new Error('Cannot encode empty base58 bytes')
-  let number = 0n
-  for (const byte of value) number = (number << 8n) | BigInt(byte)
-  let encoded = ''
-  while (number > 0n) {
-    encoded = BASE58_ALPHABET[Number(number % 58n)] + encoded
-    number /= 58n
-  }
-  for (const byte of value) {
-    if (byte !== 0) break
-    encoded = `1${encoded}`
-  }
-  return encoded
-}
-
-export function decodeBase58(value: string, expectedLength?: number): Uint8Array {
-  if (value.length === 0 || value.length > 128) throw new Error('Invalid base58 value')
+export function decodeBase58(
+  value: string,
+  expectedLength?: number,
+  maximumCharacters = 128
+): Uint8Array {
+  if (value.length === 0 || value.length > maximumCharacters)
+    throw new Error('Invalid base58 value')
   let number = 0n
   for (const character of value) {
     const index = BASE58_ALPHABET.indexOf(character)

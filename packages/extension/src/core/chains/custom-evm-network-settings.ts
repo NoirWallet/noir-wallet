@@ -6,15 +6,16 @@ import {
   type ChainEndpointSettings
 } from './chain-endpoint-settings'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import { parseChainId } from './registry'
+import { NetworkSettingsError } from './network-settings-error'
 
 export function assertChainEndpointSettingsUnchanged(
   current: ChainEndpointSettings,
   expected: unknown
 ): void {
   if (JSON.stringify(current) !== JSON.stringify(parseChainEndpointSettings(expected))) {
-    throw new Error('Network settings changed. Reopen the settings page and try again.')
+    throw new NetworkSettingsError('networks.settingsChanged', 'Network settings changed')
   }
 }
 
@@ -32,7 +33,10 @@ export async function assertCustomEvmNetworksHaveNoPendingTransactions(
         limit: 1
       })
       if (pending.length > 0) {
-        throw new Error('Complete pending transactions before removing this network')
+        throw new NetworkSettingsError(
+          'networks.pendingTransactions',
+          'Network has pending transactions'
+        )
       }
     }
   }
@@ -48,12 +52,12 @@ export function saveCustomEvmNetworkSettings(
   const expected = expectedValue === undefined ? undefined : parseCustomEvmNetwork(expectedValue)
   const current = settings.customEvmNetworks.find(item => item.chainId === network.chainId)
   if (expected === undefined) {
-    if (current) throw new Error('This network already exists. Open it to edit its settings.')
+    if (current) throw new NetworkSettingsError('networks.alreadyAdded', 'Network already exists')
   } else if (
     expected.chainId !== network.chainId ||
     JSON.stringify(current) !== JSON.stringify(expected)
   ) {
-    throw new Error('Network settings changed. Reopen the network and try again.')
+    throw new NetworkSettingsError('networks.settingsChanged', 'Network settings changed')
   }
   return withCustomEvmNetwork(settings, network)
 }
@@ -65,7 +69,7 @@ export function removeCustomEvmNetworkSettings(
   const expected = parseCustomEvmNetwork(value)
   const current = settings.customEvmNetworks.find(item => item.chainId === expected.chainId)
   if (JSON.stringify(current) !== JSON.stringify(expected)) {
-    throw new Error('Network settings changed. Reopen the network and try again.')
+    throw new NetworkSettingsError('networks.settingsChanged', 'Network settings changed')
   }
   return withoutCustomEvmNetwork(settings, expected.chainId)
 }

@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calculateSwapPriceImpact } from '../../../src/popup/services/swap-estimate.ts'
+import { calculateSwapPriceImpact } from '../../../src/services/swap/swap-estimate.ts'
 import {
   buildLiveSwapQuoteRequest,
+  canEnableOrdinarySwapReceiveNetwork,
   createSwapQuoteRefreshTarget,
+  isOrdinarySwapDestinationEnabled,
   isSwapQuoteRefreshReady,
-  resolveManagedSwapRecipient,
-  resolveSwapRecipientChainId
-} from '../../../src/popup/services/swap-page-model.ts'
+  resolveOrdinarySwapRecipientNotice,
+  resolveSwapRecipientChainId,
+  shouldBuildOrdinaryLiveSwapQuote,
+  nearNativeSwapSpendableRaw,
+  nearNativeSwapShortageMessage,
+  isOrdinaryZcashSwapAmountInsufficient
+} from '../../../src/services/swap/swap-page-model.ts'
+import { resolveZcashTransferAvailability } from '../../../src/services/send/transfer-availability.ts'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity,
   loadReversedSwapPair
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
 
 const zec = {
   assetId: 'nep141:zec.omft.near',
@@ -62,36 +69,125 @@ const zcashChain = {
 const arbitrumChain = { id: 'eip155:42161', family: 'evm', network: { kind: 'mainnet' } }
 const bnbChain = { id: 'eip155:56', family: 'evm', network: { kind: 'mainnet' } }
 
-test('only the current destination account can restore a managed recipient and allow reversal', () => {
-  const publicAddress = `0x${'a'.repeat(40)}`
-  const privateAddress = `0x${'b'.repeat(40)}`
-  const input = { walletAddress: publicAddress, privateAddress, isEvm: true }
-  assert.equal(
-    resolveManagedSwapRecipient({ ...input, address: publicAddress.toUpperCase() }),
-    'main'
-  )
-  assert.equal(resolveManagedSwapRecipient({ ...input, address: privateAddress }), 'private')
-  assert.equal(resolveManagedSwapRecipient({ ...input, address: `0x${'c'.repeat(40)}` }), null)
-  assert.equal(resolveManagedSwapRecipient({ ...input, address: '' }), null)
-  const zcash = { zcashAddresses: { shielded: 'u1own', transparent: 't1own' }, isEvm: false }
-  assert.equal(resolveManagedSwapRecipient({ ...zcash, address: 't1own' }), 'transparent')
-  assert.equal(resolveManagedSwapRecipient({ ...zcash, address: 'u1own' }), 'shielded')
-  assert.equal(resolveManagedSwapRecipient({ ...zcash, address: 'U1OWN' }), null)
-  assert.equal(
-    resolveManagedSwapRecipient({
-      address: 'Alice.near',
-      walletAddress: 'alice.near',
-      isEvm: false
-    }),
-    null
-  )
-})
-
 test('recipient books follow the destination chain even without a current account receive target', () => {
   assert.equal(resolveSwapRecipientChainId(usdc, 'mainnet'), arbitrumChain.id)
   assert.equal(resolveSwapRecipientChainId(zec, 'mainnet'), zcashChain.id)
   assert.equal(resolveSwapRecipientChainId(null, 'mainnet'), null)
   assert.equal(resolveSwapRecipientChainId({ rheaChainId: 'unsupported' }, 'mainnet'), null)
+})
+
+test('ordinary Swap destinations stay on enabled receive networks and explain a missing recipient', () => {
+  assert.equal(isOrdinarySwapDestinationEnabled(usdc, [arbitrumChain], 'mainnet'), true)
+  assert.equal(isOrdinarySwapDestinationEnabled(usdc, [zcashChain], 'mainnet'), false)
+  assert.equal(
+    resolveOrdinarySwapRecipientNotice({
+      tokenOut: usdc,
+      recipientAddress: '',
+      destinationLoading: false,
+      selectionReady: true,
+      network: 'mainnet'
+    }),
+    'cannotReceive'
+  )
+  assert.equal(
+    resolveOrdinarySwapRecipientNotice({
+      tokenOut: usdc,
+      recipientAddress: '',
+      destinationLoading: false,
+      selectionReady: true,
+      network: 'mainnet',
+      receiveTargetsReady: false
+    }),
+    null
+  )
+  assert.equal(
+    resolveOrdinarySwapRecipientNotice({
+      tokenOut: { ...usdc, rheaChainId: 'unsupported' },
+      recipientAddress: '',
+      destinationLoading: false,
+      selectionReady: true,
+      network: 'mainnet'
+    }),
+    'networkUnavailable'
+  )
+  assert.equal(
+    canEnableOrdinarySwapReceiveNetwork({
+      tokenOut: usdc,
+      enabledChains: [zcashChain],
+      bonsai: true,
+      walletId: 'wallet',
+      accountId: 'account',
+      network: 'mainnet'
+    }),
+    true
+  )
+  assert.equal(
+    canEnableOrdinarySwapReceiveNetwork({
+      tokenOut: usdc,
+      enabledChains: [arbitrumChain],
+      bonsai: true,
+      walletId: 'wallet',
+      accountId: 'account',
+      network: 'mainnet'
+    }),
+    false
+  )
+})
+
+test('NEAR unavailable settlement does not build a live Swap quote', () => {
+  assert.equal(shouldBuildOrdinaryLiveSwapQuote({ kind: 'unavailable' }), false)
+  assert.equal(shouldBuildOrdinaryLiveSwapQuote({ kind: 'direct-wrap' }), false)
+  assert.equal(shouldBuildOrdinaryLiveSwapQuote({ kind: 'rhea' }), true)
+  assert.equal(shouldBuildOrdinaryLiveSwapQuote(null), true)
+})
+
+test('ZEC swap amounts above the fee-adjusted spendable balance are insufficient', () => {
+  const availability = resolveZcashTransferAvailability({
+    availableBalance: '1',
+    selectedFeeZats: 20_000,
+    standardFeeZats: 10_000,
+    feeAlreadyReservedZats: 0
+  })
+  assert.equal(availability.amount, '0.9998')
+  assert.equal(
+    isOrdinaryZcashSwapAmountInsufficient({
+      amount: '1',
+      available: '1',
+      pending: '0',
+      spendable: availability.amount
+    }),
+    true
+  )
+  assert.equal(
+    isOrdinaryZcashSwapAmountInsufficient({
+      amount: '0.9998',
+      available: '1',
+      pending: '0',
+      spendable: availability.amount
+    }),
+    false
+  )
+})
+
+test('native NEAR hold reduces spendable Max and reports the shortage', () => {
+  assert.equal(nearNativeSwapSpendableRaw('1000', '200'), '800')
+  assert.equal(nearNativeSwapSpendableRaw('1000', '1000'), '0')
+  assert.equal(
+    nearNativeSwapShortageMessage({
+      availableRaw: '1000',
+      amountRaw: '900',
+      holdRaw: '200'
+    }) !== null,
+    true
+  )
+  assert.equal(
+    nearNativeSwapShortageMessage({
+      availableRaw: '1000',
+      amountRaw: '700',
+      holdRaw: '200'
+    }),
+    null
+  )
 })
 
 test('reports a positive price impact when the quoted output loses market value', () => {

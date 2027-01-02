@@ -1,30 +1,175 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { buildAccountKey } from '../../../src/core/wallet/account-scope.ts'
 import {
-  canShieldTransparentFunds,
   getShieldableTransparentBalance,
   getShieldInputAmountFromHistory,
+  hasEnoughTransparentBalanceToShield,
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '../../../src/core/zcash/shielding.ts'
 import {
   getZcashTransparentToShieldMoveAmountError,
   resolveZcashTransparentShieldFundingBalance
-} from '../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../src/services/send/zcash-send-validation.ts'
 
 const describe = it.describe
 
-const readSource = path => readFileSync(new URL(path, import.meta.url), 'utf-8')
+const walletId = 'wallet-1'
+const accountId = 'account-1'
+const accountKey = buildAccountKey('mainnet', walletId, accountId)
+const transactionId = 'shield-1'
 
-const walletConfigSource = readSource('../../../src/config/wallet.ts')
-const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
-const approvalSource = readSource('../../../src/popup/pages/dapp/Approval.tsx')
-const backgroundSource = readSource('../../../src/background/index.ts')
-const dappHandlerSource = readSource('../../../src/background/dapp-handler.ts')
-const walletRpcErrorsSource = readSource('../../../src/core/zcash/wallet-rpc-errors.ts')
+async function shieldingRuntime(context, shieldable) {
+  const replace = (target, key, value) => {
+    const original = Object.getOwnPropertyDescriptor(target, key)
+    Object.defineProperty(target, key, { configurable: true, value })
+    context.after(() => {
+      if (original) Object.defineProperty(target, key, original)
+      else delete target[key]
+    })
+  }
+  const messages = []
+  const storage = { get: async () => ({}) }
+  replace(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', ['chain.zcash'])
+  replace(globalThis, '__MULTICHAIN_CONFORMANCE_RPC_ENABLED__', false)
+  replace(globalThis, 'location', {
+    href: 'chrome-extension://test/index.html',
+    pathname: '/index.html'
+  })
+  replace(globalThis, 'chrome', {
+    storage: { local: storage, session: storage, onChanged: { addListener() {} } },
+    runtime: {
+      id: 'test',
+      getURL: path => `chrome-extension://test${path}`,
+      async sendMessage(message) {
+        if (message.type !== 'APPEND_DIAGNOSTIC_LOG') messages.push(message)
+      }
+    }
+  })
+  replace(navigator, 'locks', { request: async (_name, operation) => operation() })
 
-describe('Shielding minimum balance regressions', () => {
+  const { handleBackgroundZcashTx } =
+    await import('../../../src/background/chains/zcash/background-zcash-tx.ts')
+  const { backgroundZcashWalletRuntime: runtime } =
+    await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
+  const { transactionRecorder } =
+    await import('../../../src/background/transactions/transaction-recorder.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
+
+  const wallet = { keySource: 'software' }
+  const account = {
+    derivationIndex: 0,
+    addresses: { shielded: 'zs-test', transparent: 't-test' },
+    networkSelections: { mainnet: ['zcash'] }
+  }
+  const core = {
+    syncSessionSetup: async () => {},
+    getBalance: async () => ({ transparent: '0.01', shieldable }),
+    shieldFunds: context.mock.fn(async () => {
+      throw new Error('Failed to propose shielding: InsufficientFunds')
+    })
+  }
+  const { mock } = context
+  mock.method(runtime, 'getWalletCore', async () => core)
+  mock.method(useWalletStore, 'getState', () => ({
+    currentWalletId: walletId,
+    currentAccountId: accountId,
+    currentNetwork: 'mainnet',
+    getAccount: () => account,
+    getWallet: () => wallet
+  }))
+  mock.method(syncScheduler, 'pauseForTx', () => {})
+  mock.method(syncScheduler, 'resumeAfterTx', () => {})
+  mock.method(syncScheduler, 'waitForWalletSyncIdle', async () => true)
+  return { core, messages, wallet, runtime, transactionRecorder, handleBackgroundZcashTx }
+}
+
+async function approvedShieldRuntime(context, shieldable) {
+  const { core, messages, wallet, runtime, transactionRecorder } = await shieldingRuntime(
+    context,
+    shieldable
+  )
+  const { DAppHandler } = await import('../../../src/background/dapp/dapp-handler.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const handler = new DAppHandler()
+  const { mock } = context
+  mock.method(handler, 'waitForReady', async () => {})
+  mock.method(handler, 'syncFirstPartyAccounts', async () => {})
+  mock.method(handler, 'ensurePermission', async () => ({ walletId, accountId, wallet }))
+  mock.method(handler, 'ensureApprovedAccountContext', async () => {})
+  mock.method(runtime, 'prepareDAppAccount', async () => {})
+  mock.method(useAccountDataStore, 'getState', () => ({
+    getBalance: () => ({ transparent: '0.01', shieldable: '0.01' })
+  }))
+  mock.method(handler, 'requestUserApprovalWithId', async (_origin, _action, review) => {
+    assert.equal(review.amount, '0.01')
+    return {
+      requestId: 'shield-request',
+      approved: true,
+      walletId,
+      accountId,
+      feeQuoteId: 'reviewed-fee',
+      feeTier: 'standard',
+      marginalFeeZats: 5000,
+      feeZats: 10000
+    }
+  })
+  core.estimateShieldFee = mock.fn(async () => ({
+    feeQuote: { id: 'reviewed-fee' },
+    feeZats: '10000'
+  }))
+  const submit = () =>
+    handler.handleRequest({ method: 'zcash_shieldFunds', origin: 'https://connected.example' })
+  return { core, messages, transactionRecorder, submit }
+}
+
+describe('Shielding regressions', () => {
+  it('records and monitors the approved account and actual shield amount after dApp broadcast', async context => {
+    const { core, messages, transactionRecorder, submit } = await approvedShieldRuntime(
+      context,
+      '0.01'
+    )
+    const { zcashTxMonitor } =
+      await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+    const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
+    const { mock } = context
+    const txHash = 'ab'.repeat(32)
+    const amount = '0.0035'
+    core.shieldFunds = mock.fn(async () => ({ txid: txHash, amount }))
+    core.getLatestBlock = async () => 1000
+    mock.method(syncScheduler, 'runTransactionCatchUp', async () => 'completed')
+    const record = mock.method(transactionRecorder, 'addTransaction', async () => ({
+      id: transactionId
+    }))
+    const update = mock.method(transactionRecorder, 'updateTransaction', async () => {})
+    const monitor = mock.method(zcashTxMonitor, 'addTransaction', async () => {})
+
+    assert.equal(await submit(), txHash)
+    const [pending] = record.mock.calls[0].arguments
+    assert.equal(pending.accountKey, accountKey)
+    assert.equal(pending.transaction.type, 'shield')
+    assert.equal(pending.transaction.status, 'pending')
+    assert.partialDeepStrictEqual(update.mock.calls[0].arguments, [
+      accountKey,
+      transactionId,
+      { txHash, amount }
+    ])
+    assert.partialDeepStrictEqual(monitor.mock.calls[0].arguments[0], {
+      accountKey,
+      walletId,
+      accountId,
+      transactionId,
+      txHash,
+      amount,
+      type: 'shield'
+    })
+    assert.deepEqual(messages, [
+      { type: 'DAPP_TX_RESULT', requestId: 'shield-request', success: true, txHash }
+    ])
+  })
+
   it('excludes pending transparent funds from the shield amount', () => {
     const balance = mapWasmAccountBalanceToZcashBalance({
       unshielded_balance: 328_475,
@@ -47,7 +192,10 @@ describe('Shielding minimum balance regressions', () => {
 
     assert.equal(balance.transparent, '0.001443')
     assert.equal(balance.shieldable, '0')
-    assert.equal(canShieldTransparentFunds(balance), false)
+    assert.equal(
+      hasEnoughTransparentBalanceToShield(getShieldableTransparentBalance(balance)),
+      false
+    )
     assert.equal(resolveZcashTransparentShieldFundingBalance(balance).available, '0')
   })
 
@@ -78,61 +226,87 @@ describe('Shielding minimum balance regressions', () => {
     )
   })
 
-  it('uses the same 100,000-zatoshi minimum as the WASM shielding proposal', () => {
-    assert.match(walletConfigSource, /SHIELDING_THRESHOLD_ZATOSHIS\s*=\s*100_000/)
-    assert.match(
-      walletConfigSource,
-      /SHIELDING_THRESHOLD:\s*SHIELDING_THRESHOLD_ZATOSHIS\s*\/\s*10\s*\*\*\s*ZEC_DECIMALS/
-    )
-    assert.match(shieldingSource, /safeBig\(balance\)\.gte\(WALLET_CONFIG\.SHIELDING_THRESHOLD\)/)
+  it('accepts exactly 100,000 zatoshis and rejects one zatoshi less', () => {
+    assert.equal(hasEnoughTransparentBalanceToShield('0.00099999'), false)
+    assert.equal(hasEnoughTransparentBalanceToShield('0.001'), true)
   })
 
-  it('blocks dApp approval and both background execution paths below the minimum', () => {
-    assert.match(approvalSource, /disabled=\{[\s\S]*?!hasEnoughShieldingBalance/)
+  it('rejects an approved dApp shield when refreshed shieldable funds fall below the minimum', async context => {
+    const { core, messages, submit } = await approvedShieldRuntime(context, '0.00099999')
 
-    const dappShieldHandler = dappHandlerSource.slice(
-      dappHandlerSource.indexOf('private async shieldFunds'),
-      dappHandlerSource.indexOf('private async getTransactionHistory')
-    )
-    const dappValidation = dappShieldHandler.indexOf('hasEnoughTransparentBalanceToShield')
-    const dappShieldCall = dappShieldHandler.indexOf('walletCore.shieldFunds')
-    assert.ok(dappValidation !== -1 && dappShieldCall !== -1 && dappValidation < dappShieldCall)
-
-    const backgroundShieldValidation = backgroundSource.indexOf("if (action === 'shield')")
-    const backgroundShieldCall = backgroundSource.indexOf(
-      'walletCore.shieldFunds',
-      backgroundShieldValidation
-    )
-    assert.ok(
-      backgroundShieldValidation !== -1 &&
-        backgroundShieldCall !== -1 &&
-        backgroundShieldValidation < backgroundShieldCall
-    )
+    await assert.rejects(submit(), { message: MIN_SHIELDING_BALANCE_MESSAGE })
+    assert.equal(core.estimateShieldFee.mock.callCount(), 0)
+    assert.equal(core.shieldFunds.mock.callCount(), 0)
+    assert.deepEqual(messages, [
+      {
+        type: 'DAPP_TX_RESULT',
+        requestId: 'shield-request',
+        success: false,
+        error: MIN_SHIELDING_BALANCE_MESSAGE
+      }
+    ])
   })
 
-  it('does not overwrite a build failure with a confirmation-status failure', () => {
-    const failureHandler = backgroundSource.slice(
-      backgroundSource.indexOf(
-        '} catch (error: any) {',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
-      ),
-      backgroundSource.indexOf(
-        '// Chrome notification for failure',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
-      )
-    )
+  for (const { name, shieldable, attempts } of [
+    {
+      name: 'blocks background shielding below the minimum',
+      shieldable: '0.00099999',
+      attempts: 0
+    },
+    {
+      name: 'reports a shield build failure without a confirmation update',
+      shieldable: '0.001',
+      attempts: 1
+    }
+  ]) {
+    it(name, async context => {
+      const { core, messages, runtime, transactionRecorder, handleBackgroundZcashTx } =
+        await shieldingRuntime(context, shieldable)
+      const { credentialLifecycle } =
+        await import('../../../src/background/wallet/credential-lifecycle.ts')
+      const { credentialSession } =
+        await import('../../../src/background/wallet/credential-session.ts')
+      const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+      const { mock } = context
+      mock.method(useWalletStore.persist, 'rehydrate', async () => {})
+      mock.method(useWalletStore.persist, 'hasHydrated', () => true)
+      mock.method(credentialLifecycle, 'assertActiveAccountSupportsChain', async () => {})
+      mock.method(credentialSession, 'hasUnlockSession', async () => true)
+      mock.method(runtime, 'initialize', async () => {})
+      mock.method(runtime, 'getSessionPassword', () => 'test-session')
+      mock.method(runtime, 'isLocked', () => false)
+      mock.method(runtime, 'ensureWalletCoreAccount', async () => {})
+      mock.method(runtime, 'waitForAccountReady', async () => {})
+      const record = { status: 'pending', txHash: '' }
+      mock.method(transactionRecorder, 'requirePendingTransaction', async () => record)
+      mock.method(transactionRecorder, 'replayBackgroundCompletion', async () => false)
+      mock.method(transactionRecorder, 'updateTransaction', async (key, id, update) => {
+        assert.equal(key, accountKey)
+        assert.equal(id, transactionId)
+        Object.assign(record, update)
+      })
 
-    assert.match(failureHandler, /transactionRecorder\.updateTransaction/)
-    assert.match(
-      failureHandler,
-      /transactionRecorder\.publishCompletion\(accountKey, transactionId, \{ error: userMessage \}\)/
-    )
-    assert.doesNotMatch(failureHandler, /type:\s*'TRANSACTION_STATUS_UPDATED'/)
-    assert.match(
-      walletRpcErrorsSource,
-      /InsufficientFunds[\s\S]*return MIN_SHIELDING_BALANCE_MESSAGE/
-    )
-  })
+      await handleBackgroundZcashTx({
+        action: 'shield',
+        walletId,
+        accountId,
+        accountKey,
+        transactionId
+      })
+
+      assert.equal(core.shieldFunds.mock.callCount(), attempts)
+      assert.equal(record.status, 'failed')
+      assert.equal(record.txHash, '')
+      assert.deepEqual(messages, [
+        {
+          type: 'ZCASH_TX_COMPLETED',
+          accountKey,
+          transactionId,
+          error: MIN_SHIELDING_BALANCE_MESSAGE
+        }
+      ])
+    })
+  }
 
   it('caps transparent move validation at shieldable confirmed funds', () => {
     const balance = mapWasmAccountBalanceToZcashBalance({

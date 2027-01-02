@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Big from '@/lib/big'
 import { findAssetPrice } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { useGasStationAccountScope } from '../../hooks/use-gas-station-account-scope'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -10,14 +11,17 @@ import {
   useZcashBalance,
   useZcashFundingOptions
 } from '@/popup/hooks/usePortfolioSnapshot'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
+import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { useWalletStore } from '@/store/wallet-store'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { FundingSource } from '@/types'
-import type { DepositAsset } from '../deposit-assets'
-import { listDepositPickerAssets, resolveDepositAssetAvailable } from '../deposit-assets'
-import { resolveGasStationDepositOrigin } from '../quote'
+import type { DepositAsset } from '@/services/gas-station/deposit-assets'
+import {
+  listDepositPickerAssets,
+  resolveDepositAssetAvailable
+} from '@/services/gas-station/deposit-assets'
+import { resolveGasStationDepositOrigin } from '@/services/gas-station/deposit-quote'
 
 export interface DepositTokenRow {
   readonly id: string
@@ -81,24 +85,25 @@ export function useDepositTokenSelector(open: boolean) {
   const catalogZcash = activeAccount?.networks.find(
     item => item.chain.id === getZcashChainId(network)
   )
-  const zcashAddresses = {
-    transparent:
-      scopedAccount?.addresses.transparent ||
-      catalogZcash?.addresses.find(address => address.scheme === 'zcash-transparent-p2pkh')
-        ?.value ||
-      '',
-    shielded:
-      scopedAccount?.addresses.shielded ||
-      catalogZcash?.addresses.find(address => address.privacy === 'shielded')?.value ||
-      ''
-  }
-  const zcashSources = useZcashFundingOptions(
-    zcash,
-    zcashAddresses,
-    scopedWallet?.keySource,
-    network,
-    false
+  const zcashAddresses = useMemo(
+    () => ({
+      transparent:
+        scopedAccount?.addresses.transparent ||
+        catalogZcash?.addresses.find(address => address.scheme === 'zcash-transparent-p2pkh')
+          ?.value ||
+        '',
+      shielded:
+        scopedAccount?.addresses.shielded ||
+        catalogZcash?.addresses.find(address => address.privacy === 'shielded')?.value ||
+        ''
+    }),
+    [catalogZcash, scopedAccount]
   )
+  const { keySource: zcashKeySource } = getAccountExecutionCapabilities(
+    activeAccount?.walletSource,
+    scopedWallet?.keySource
+  ).zcash
+  const zcashSources = useZcashFundingOptions(zcash, zcashAddresses, zcashKeySource, network, false)
   const unavailableZcashSources = useMemo(() => {
     const unavailable = new Set<FundingSource>()
     for (const source of zcashSources) {

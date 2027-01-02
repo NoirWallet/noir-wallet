@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { SwapToken } from '@/core/services/intents-api'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 
 export function useSwapTokenCatalog(enabled = true): readonly SwapToken[] | null {
   const [tokens, setTokens] = useState<readonly SwapToken[] | null>(null)

@@ -1,9 +1,6 @@
+import { isRecord } from '@/lib/record'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
 import { createChromeStorageAdapter } from './chrome-storage-adapter'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export function createWalletSettingsPersistStorage<S>(): PersistStorage<S, Promise<void>> {
   const storage = createChromeStorageAdapter('local')

@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPreview } from '@/services/shield'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+} from '@/services/shield/funding/client'
+import { useTranslation } from '@/i18n'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
+import {
+  getSwapQuoteIssue,
+  swapQuoteIssue,
+  type SwapQuoteIssue
+} from '@/services/swap/swap-quote-error-message'
 
 const PREVIEW_DEBOUNCE_MS = 350
 const PREVIEW_EXPIRY_BUFFER_MS = 5_000
@@ -12,7 +18,7 @@ const PREVIEW_EXPIRY_BUFFER_MS = 5_000
 type PreviewState = Readonly<{
   key: string | null
   value: ConfidentialFundingPreview | null
-  error: string | null
+  error: SwapQuoteIssue | { reason: 'authorization'; message: string } | null
   loading: boolean
 }>
 
@@ -20,6 +26,7 @@ export function useConfidentialFundingPreview(
   request: PrepareConfidentialFundingRequest | null,
   scopeKey: string
 ) {
+  const { t } = useTranslation()
   const [state, setState] = useState<PreviewState>({
     key: null,
     value: null,
@@ -56,24 +63,29 @@ export function useConfidentialFundingPreview(
         .then(value => {
           if (!active) return
           const remaining = value.expiresAt - Date.now() - PREVIEW_EXPIRY_BUFFER_MS
-          if (remaining <= 0) throw new Error('Shield quote expired. Try again.')
-          setState({ key, value, error: null, loading: false })
-          expiryTimer = window.setTimeout(() => {
+          const expire = () => {
             if (active)
               setState({
                 key,
                 value: null,
-                error: 'Shield quote expired. Try again.',
+                error: swapQuoteIssue('expired', t),
                 loading: false
               })
-          }, remaining)
+          }
+          if (remaining <= 0) return expire()
+          setState({ key, value, error: null, loading: false })
+          expiryTimer = window.setTimeout(expire, remaining)
         })
         .catch(error => {
           if (active)
             setState({
               key,
               value: null,
-              error: getSwapQuoteFailureMessage(error),
+              error:
+                (error instanceof Error ? error.message : error) ===
+                CONFIDENTIAL_SESSION_REQUIRED_ERROR
+                  ? { reason: 'authorization', message: t('send.updateShield') }
+                  : getSwapQuoteIssue(error, t),
               loading: false
             })
         })
@@ -83,7 +95,7 @@ export function useConfidentialFundingPreview(
       window.clearTimeout(debounceTimer)
       if (expiryTimer !== undefined) window.clearTimeout(expiryTimer)
     }
-  }, [key, revision])
+  }, [key, revision, t])
 
   return {
     preview:
@@ -93,7 +105,8 @@ export function useConfidentialFundingPreview(
         ? state.value
         : null,
     loading: Boolean(key) && (state.key !== key || state.loading),
-    error: state.key === key ? state.error : null,
+    error: state.key === key ? (state.error?.message ?? null) : null,
+    reason: state.key === key ? state.error?.reason : undefined,
     retry: () => setRevision(value => value + 1)
   }
 }

@@ -39,8 +39,8 @@ import {
   updateTaskDelivery,
   TASK_STEP_GAP_MAX_MS,
   TASK_STEP_GAP_MIN_MS
-} from '../../../src/core/services/task-funding/index.ts'
-import { taskStatus } from '../../../src/core/services/task-funding/task-wallets.ts'
+} from '../../../src/services/task/index.ts'
+import { taskStatus } from '../../../src/services/task/task-wallets.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   buildSolanaCloseAccountsTransaction,
@@ -49,15 +49,15 @@ import {
   solanaTaskTransactionFee,
   SOLANA_TASK_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS
 } from '../../../src/infrastructure/chains/solana/solana-task-transactions.ts'
-import { TaskFundingLoopService } from '../../../src/background/task-funding-loop.ts'
-import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { TaskFundingLoopService } from '../../../src/background/task/task-funding-loop.ts'
+import { taskPeaAppId } from '../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 import { SOLANA_USDC_MINT } from '../../../src/core/chains/solana/identifiers.ts'
 import { interpretSolanaInstruction } from '../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
 import { VersionedTransaction } from '@solana/web3.js'
 import {
   buildTaskFundingRequest,
   DEFAULT_TASK_FUNDING_FORM
-} from '../../../src/popup/services/task-funding-presentation.ts'
+} from '../../../src/services/task/task-funding-presentation.ts'
 
 const SOL = Object.freeze({
   assetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',

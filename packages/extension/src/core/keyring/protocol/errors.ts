@@ -1,3 +1,4 @@
+import { isRecord, hasExactKeys } from '@/lib/record'
 export const KEYRING_ERROR_PROTOCOL_VERSION = 2 as const
 
 export type KeyringRetryStrategy =
@@ -61,18 +62,6 @@ export interface KeyringErrorEnvelope {
   readonly retry: KeyringRetryStrategy
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
-}
-
 function isKeyringErrorCode(value: unknown): value is KeyringErrorCode {
   return (
     typeof value === 'string' &&
@@ -124,23 +113,4 @@ export function parseKeyringErrorEnvelope(value: unknown): KeyringErrorEnvelope 
   }
 
   return createKeyringErrorEnvelope(value.code)
-}
-
-export function isKeyringErrorEnvelope(value: unknown): value is KeyringErrorEnvelope {
-  try {
-    parseKeyringErrorEnvelope(value)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function normalizeKeyringError(error: unknown): KeyringErrorEnvelope {
-  if (error instanceof KeyringError) {
-    return error.toJSON()
-  }
-  if (isKeyringErrorEnvelope(error)) {
-    return parseKeyringErrorEnvelope(error)
-  }
-  return createKeyringErrorEnvelope('INTERNAL_ERROR')
 }

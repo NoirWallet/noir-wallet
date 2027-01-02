@@ -5,7 +5,12 @@ import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '../../../src/core/chains/registry/index.ts'
-import { createAccountNetworksClient } from '../../../src/popup/services/account-networks-client.ts'
+import {
+  createAccountNetworksClient,
+  projectSelectedAccount
+} from '../../../src/services/account/account-networks-client.ts'
+import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
+import { isMainWalletWithdrawalAccount } from '../../../src/core/gas-station/withdrawal-eligibility.ts'
 
 const walletId = 'wallet:account-networks-client'
 const accountId = 'account:account-networks-client:0'
@@ -33,6 +38,7 @@ function result(overrides = {}) {
   return {
     result: {
       generationId: 'storage-v2:generation:account-networks-client',
+      mainKeyDomainId: walletId,
       accounts: [
         {
           walletId,
@@ -79,6 +85,33 @@ function result(overrides = {}) {
 }
 
 test.describe('Account networks Popup client', () => {
+  test('only reuses the confirmed selection source and the exact wallet/account pair', async () => {
+    const first = result().result.accounts[0]
+    const target = { walletId: 'wallet:second', accountId }
+    const second = { ...first, ...target, active: false, networks: [first.networks[1]] }
+    const client = createAccountNetworksClient(
+      async () => result({ accounts: [first, second] }),
+      chains
+    )
+    const catalog = await client.getCatalog()
+    const selection = {
+      sourceGenerationId: catalog.generationId,
+      generationId: 'storage-v2:active-account:second'
+    }
+    const updated = projectSelectedAccount(catalog, target, selection)
+    expect(updated.generationId).toBe(selection.generationId)
+    expect(updated.accounts.filter(account => account.active)).toEqual([
+      { ...catalog.accounts[1], active: true }
+    ])
+    expect(catalog.accounts[0].active).toBe(true)
+    expect(
+      projectSelectedAccount(catalog, target, { ...selection, sourceGenerationId: 'stale' })
+    ).toBeNull()
+    expect(
+      projectSelectedAccount(catalog, { ...target, accountId: 'missing' }, selection)
+    ).toBeNull()
+  })
+
   test('requests the trusted catalog and strictly resolves enabled chains', async () => {
     const messages = []
     const client = createAccountNetworksClient(async message => {
@@ -91,6 +124,7 @@ test.describe('Account networks Popup client', () => {
     expect(messages).toEqual([{ type: 'GET_ACCOUNT_NETWORKS' }])
     expect(catalog).toMatchObject({
       generationId: 'storage-v2:generation:account-networks-client',
+      mainKeyDomainId: walletId,
       accounts: [
         {
           walletId,
@@ -127,6 +161,91 @@ test.describe('Account networks Popup client', () => {
       ]
     })
     expect(Object.isFrozen(catalog.accounts[0].networks)).toBe(true)
+  })
+
+  test('rejects missing or malformed main wallet identity used for Gas Station account checks', async () => {
+    const read = mainKeyDomainId =>
+      createAccountNetworksClient(async () => result({ mainKeyDomainId }), chains).getCatalog()
+    await expect(
+      createAccountNetworksClient(async () => {
+        const response = result()
+        delete response.result.mainKeyDomainId
+        return response
+      }, chains).getCatalog()
+    ).rejects.toMatchObject({ code: 'invalid-response' })
+    await expect(read('')).rejects.toMatchObject({ code: 'invalid-response' })
+    expect((await read(null)).mainKeyDomainId).toBeNull()
+    const catalog = await read(walletId)
+    const signingWalletId = resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId
+    expect(signingWalletId).toBe(walletId)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: signingWalletId,
+        keyDomainId: catalog.accounts[0].walletId
+      })
+    ).toBe(true)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: walletId,
+        keyDomainId: walletId
+      })
+    ).toBe(true)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: walletId,
+        keyDomainId: 'wallet:other'
+      })
+    ).toBe(false)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: null,
+        keyDomainId: walletId
+      })
+    ).toBe(false)
+
+    const fallbackCatalog = await createAccountNetworksClient(async () => {
+      const software = result().result.accounts[0]
+      return result({
+        mainKeyDomainId: 'wallet:hardware',
+        accounts: [
+          {
+            ...software,
+            walletId: 'wallet:hardware',
+            walletDisplayName: 'Hardware',
+            walletCreatedAt: 1,
+            walletSource: {
+              kind: 'hardware',
+              hardware: {
+                vendor: 'ledger',
+                firmwareProfile: 'multi-app',
+                capabilities: ['near']
+              }
+            },
+            accountId: 'account:hardware:0',
+            active: true
+          },
+          {
+            ...software,
+            walletCreatedAt: 2,
+            active: false
+          }
+        ]
+      })
+    }, chains).getCatalog()
+    const fallbackWalletId = resolveGasStationPrimaryAccountFromCatalog(fallbackCatalog)?.walletId
+    expect(fallbackWalletId).toBe(walletId)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: fallbackWalletId,
+        keyDomainId: 'wallet:hardware'
+      })
+    ).toBe(false)
+    expect(
+      isMainWalletWithdrawalAccount({
+        mainKeyDomainId: fallbackWalletId,
+        keyDomainId: walletId
+      })
+    ).toBe(true)
   })
 
   test('account catalogs retain wallet creation time and accept legacy entries without it', async () => {
@@ -225,6 +344,44 @@ test.describe('Account networks Popup client', () => {
     )
     await expect(
       createAccountNetworksClient(async () => result(), zcashOnly).getCatalog()
+    ).rejects.toMatchObject({ code: 'invalid-response' })
+  })
+
+  test('accepts a NEAR confidential address without relaxing the EVM address check', async () => {
+    const nearPrivate = 'b90b217039eed36162aef24e79ec0be08063210c65eff1a1c3d1af7c11fa8af4'
+    const withNearPrivate = result()
+    withNearPrivate.result.accounts[0].networks.find(
+      network => network.chainId === 'near:testnet'
+    ).privateExecutionAddress = nearPrivate
+    const client = createAccountNetworksClient(async () => withNearPrivate, chains)
+    const catalog = await client.getCatalog()
+    expect(
+      catalog.accounts[0].networks.find(network => network.chain.family === 'near')
+        .privateExecutionAddress
+    ).toBe(nearPrivate)
+
+    const invalidNear = [
+      nearPrivate.toUpperCase(),
+      '0xc1d4A6EB60b9c2CFaBcDFEF60C90D04BE174E0f3',
+      nearAddress,
+      `${nearPrivate}aa`
+    ]
+    for (const value of invalidNear) {
+      const response = result()
+      response.result.accounts[0].networks.find(
+        network => network.chainId === 'near:testnet'
+      ).privateExecutionAddress = value
+      await expect(
+        createAccountNetworksClient(async () => response, chains).getCatalog()
+      ).rejects.toMatchObject({ code: 'invalid-response' })
+    }
+
+    const evmAsNear = result()
+    evmAsNear.result.accounts[0].networks.find(
+      network => network.chainId === 'eip155:11155111'
+    ).privateExecutionAddress = nearPrivate
+    await expect(
+      createAccountNetworksClient(async () => evmAsNear, chains).getCatalog()
     ).rejects.toMatchObject({ code: 'invalid-response' })
   })
 })

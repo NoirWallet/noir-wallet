@@ -1,7 +1,7 @@
 import type { UserEvmAssetCandidate } from '@/core/chains/user-assets'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { PortfolioAssetView } from '@/core/portfolio'
-import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
+import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/swap/rhea-swap-request'
 
 export function isEvmTokenContractAddress(value: string): boolean {
   const address = value.trim()

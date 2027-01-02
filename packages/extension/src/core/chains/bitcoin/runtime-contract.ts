@@ -1,3 +1,30 @@
+import type { SigningSummary } from '@/core/keyring/domain'
+import type { PreparedSigningCommand, SigningCommandId } from '@/core/keyring/ports'
+import type { TransactionAccountScope, TransactionId } from '@/core/transactions/domain'
+
+export type BitcoinTransferAmount =
+  | Readonly<{ mode: 'exact'; valueSats: string }>
+  | Readonly<{ mode: 'max' }>
+
+export interface BitcoinTransferIntent {
+  readonly recipient: string
+  readonly amount: BitcoinTransferAmount
+}
+
+export interface BitcoinExternalSigningRequest {
+  readonly commandId: SigningCommandId
+  readonly transactionId: TransactionId
+  readonly scope: TransactionAccountScope
+  readonly chainId: string
+  readonly summary: SigningSummary
+  readonly request: Extract<
+    PreparedSigningCommand['execution'],
+    { readonly kind: 'external' }
+  >['request']
+  readonly payloadFingerprint: string
+  readonly expiresAt: number
+}
+
 export const BITCOIN_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',
   'account-unavailable',
@@ -5,6 +32,7 @@ export const BITCOIN_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'invalid-request',
   'network-unavailable',
   'insufficient-funds',
+  'user-rejected',
   'request-failed'
 ] as const)
 
@@ -22,6 +50,7 @@ const ERROR_MESSAGES: Readonly<Record<BitcoinWalletRuntimeErrorCode, string>> = 
   'invalid-request': 'The Bitcoin wallet request is invalid',
   'network-unavailable': 'The Bitcoin network is unavailable',
   'insufficient-funds': 'The Bitcoin balance is insufficient',
+  'user-rejected': 'The Bitcoin signing request was rejected',
   'request-failed': 'The Bitcoin wallet request failed'
 })
 

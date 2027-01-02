@@ -2,7 +2,7 @@ import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { Network } from '@/types'
 import {
   ledgerPublicAccountEquals,

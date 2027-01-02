@@ -1,10 +1,11 @@
+import { installWebLocksStub } from '../../helpers/web-locks.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import {
   ChromeConfidentialFundingStore,
   CONFIDENTIAL_BALANCE_CACHE_TTL_MS
-} from '../../../src/background/confidential-funding-store.ts'
+} from '../../../src/background/confidential/confidential-funding-store.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 
 function storageArea() {
@@ -29,33 +30,6 @@ function storageArea() {
     remove: async key => {
       for (const item of Array.isArray(key) ? key : [key]) values.delete(item)
     }
-  }
-}
-
-function installWebLocksStub() {
-  const previousLocks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')
-  let lockTail = Promise.resolve()
-  Object.defineProperty(globalThis.navigator, 'locks', {
-    configurable: true,
-    value: {
-      request: async (_name, operation) => {
-        const previous = lockTail
-        let release
-        lockTail = new Promise(resolve => {
-          release = resolve
-        })
-        await previous
-        try {
-          return await operation()
-        } finally {
-          release()
-        }
-      }
-    }
-  })
-  return () => {
-    if (previousLocks === undefined) delete globalThis.navigator.locks
-    else Object.defineProperty(globalThis.navigator, 'locks', previousLocks)
   }
 }
 
@@ -373,6 +347,107 @@ test('persists external Shield deposit quote bindings across a restart', async (
     expect(await store.listPlans()).toEqual([])
     expect(await store.getBalances('mainnet', 'wallet:one', 'account:one')).toEqual([])
     expect(await store.getSession('mainnet', 'wallet:one', 'account:one')).toBeNull()
+  } finally {
+    globalThis.chrome = previousChrome
+    restoreLocks()
+  }
+})
+
+test('persists a NEAR external Shield deposit signed by an implicit account', async () => {
+  const local = storageArea()
+  const session = storageArea()
+  const previousChrome = globalThis.chrome
+  globalThis.chrome = { storage: { local, session } }
+  const restoreLocks = installWebLocksStub()
+  try {
+    const store = new ChromeConfidentialFundingStore()
+    const signerId = '90b10ce55cb9e2661d50ffcaf6345473401155f9fb5bda4394dd00f712084f9b'
+    const refundAddress = '0xa1bf5fd8413d771e62f325d22a49a930c92fdb9b'
+    const depositAddress = '55d86651d6da008ae2b8f52507fb9aa045eea5819068df402455fd8da0a3b891'
+    const deadline = '2026-12-10T11:34:22.905Z'
+    const source = {
+      chainId: 'near:mainnet',
+      chainName: 'NEAR',
+      assetId: 'near:mainnet/slip44:397',
+      protocolAssetId: 'nep141:wrap.near',
+      amountRaw: '1100000000000000000000000'
+    }
+    const record = {
+      schemaVersion: 1,
+      depositId: 'near-one',
+      transactionId: 'tx:confidential-external:near-one',
+      network: 'mainnet',
+      keyDomainId: 'wallet:one',
+      accountId: 'account:one',
+      source,
+      destinationAssetId: source.assetId,
+      sourceSymbol: 'wNEAR',
+      sourceDecimals: 24,
+      signerId,
+      depositAddress,
+      refundAddress,
+      amountRaw: source.amountRaw,
+      amountMode: 'minimum',
+      expectedOutputRaw: '1099780000000000000000000',
+      minimumOutputRaw: '1088782200000000000000000',
+      slippageBps: 100,
+      expiresAt: Date.parse(deadline),
+      phase: 'awaiting-payment',
+      quote: {
+        correlationId: 'near-quote',
+        quoteRequest: {
+          swapType: 'FLEX_INPUT',
+          dry: false,
+          confidentiality: 'basic',
+          slippageTolerance: 100,
+          originAsset: source.protocolAssetId,
+          destinationAsset: source.protocolAssetId,
+          amount: source.amountRaw,
+          refundTo: refundAddress,
+          recipient: signerId,
+          depositType: 'ORIGIN_CHAIN',
+          refundType: 'ORIGIN_CHAIN',
+          recipientType: 'CONFIDENTIAL_INTENTS'
+        },
+        quote: {
+          amountIn: source.amountRaw,
+          minAmountIn: '1089000000000000000000000',
+          amountOut: '1099780000000000000000000',
+          minAmountOut: '1088782200000000000000000',
+          depositAddress,
+          deadline
+        }
+      },
+      createdAt: 1_000,
+      updatedAt: 1_000
+    }
+    await store.putExternalDeposit(record)
+    expect(await new ChromeConfidentialFundingStore().getExternalDeposit('near-one')).toEqual(
+      record
+    )
+    const checksumSigner = '0xA1BF5FD8413D771E62F325D22A49A930C92FDB9B'
+    const checksumRecord = {
+      ...record,
+      depositId: 'checksum-one',
+      transactionId: 'tx:confidential-external:checksum-one',
+      signerId: checksumSigner,
+      quote: {
+        ...record.quote,
+        quoteRequest: { ...record.quote.quoteRequest, recipient: checksumSigner }
+      }
+    }
+    await store.putExternalDeposit(checksumRecord)
+    expect(await store.getExternalDeposit('checksum-one')).toEqual(checksumRecord)
+    await expect(
+      store.putExternalDeposit({
+        ...record,
+        signerId: 'Not-A-Signer',
+        quote: {
+          ...record.quote,
+          quoteRequest: { ...record.quote.quoteRequest, recipient: 'Not-A-Signer' }
+        }
+      })
+    ).rejects.toThrow('Stored external Shield deposit is invalid')
   } finally {
     globalThis.chrome = previousChrome
     restoreLocks()

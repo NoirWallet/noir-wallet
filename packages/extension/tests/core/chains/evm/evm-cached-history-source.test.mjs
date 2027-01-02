@@ -616,4 +616,61 @@ test.describe('cached EVM history source', () => {
     ])
     expect(calls).toBe(0)
   })
+
+  test('refreshes a cached rpc approve that is missing evmApproval with a full scan', async () => {
+    const hash = `0x${'e'.repeat(64)}`
+    const token = `0x${'3'.repeat(40)}`
+    const spender = `0x${'4'.repeat(40)}`
+    const stale = activityItem(
+      {
+        id: `rpc:evm:${chainId}:${hash}:native`,
+        kind: 'approve',
+        snapshot: {
+          schemaVersion: 1,
+          direction: 'contract',
+          sender: { chainId, address },
+          recipient: { chainId, address: token }
+        }
+      },
+      hash
+    )
+    const fresh = activityItem(
+      {
+        ...stale,
+        snapshot: {
+          ...stale.snapshot,
+          evmApproval: { schemaVersion: 1, spender, amountRaw: '1' }
+        }
+      },
+      hash
+    )
+    const cache = memoryCache({
+      schemaVersion: 1,
+      chainId,
+      address,
+      scope,
+      lastAttemptAt: 1_000,
+      successfulSyncAt: 1_000,
+      retryAfter: 100_000,
+      items: [stale]
+    })
+    let fromBlock = -1
+    const cachedSource = createCachedEvmActivityHistorySource({
+      chainId,
+      cache: cache.repository,
+      now: () => 2_000,
+      source: source(async input => {
+        fromBlock = input.fromBlock
+        return [fresh]
+      })
+    })
+
+    const [item] = await cachedSource.readAddressActivity({ scope, address })
+    expect(fromBlock).toBeUndefined()
+    expect(item.snapshot.evmApproval).toEqual({
+      schemaVersion: 1,
+      spender,
+      amountRaw: '1'
+    })
+  })
 })

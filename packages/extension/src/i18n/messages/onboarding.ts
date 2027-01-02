@@ -1,6 +1,11 @@
 import type { MessageCatalog } from '../translator'
 
 export const onboardingMessages = {
+  generateFailed: [
+    'Could not create a recovery phrase.',
+    '비밀 복구 구문을 만들지 못했습니다.',
+    '無法建立助記詞。'
+  ],
   wallet: ['Wallet', '지갑', '錢包'],
   welcome: ['Welcome to Noir Wallet', 'Noir Wallet에 오신 것을 환영합니다', '歡迎使用 Noir Wallet'],
   createWalletButton: ['Create Wallet', '지갑 만들기', '建立錢包'],
@@ -35,11 +40,6 @@ export const onboardingMessages = {
   evmNetworks: ['Ethereum & EVM', '이더리움 및 EVM', '以太坊與 EVM'],
   networkAddress: ['{network} address', '{network} 주소', '{network} 地址'],
   loading: ['Loading…', '불러오는 중…', '載入中…'],
-  zcashSyncWarning: [
-    'Zcash synchronization takes time. Uncheck Zcash if you don’t need it now. You can add it later.',
-    'Zcash 동기화에는 시간이 걸립니다. 지금 필요하지 않다면 선택을 해제하세요. 나중에 추가할 수 있습니다.',
-    '同步 Zcash 需要一些時間。若目前不需要，可取消選取，日後再新增。'
-  ],
   secureWallet: ['Secure your wallet', '지갑 보호하기', '保護您的錢包'],
   backupNextScreen: [
     "On the next screen, you'll see your {count}-word recovery phrase.",
@@ -79,6 +79,11 @@ export const onboardingMessages = {
     '請選擇第 {first} 和第 {second} 個單字。'
   ],
   selectedWords: ['Selected words:', '선택한 단어:', '已選擇的單字：'],
+  phraseWordsMismatch: [
+    'Selected words do not match.',
+    '선택한 단어가 일치하지 않습니다.',
+    '所選單字不相符。'
+  ],
   ordinal: ['{number}', '{number}번째', '第 {number} 個'],
   creatingWallet: ['Creating wallet...', '지갑을 만드는 중…', '正在建立錢包…'],
   creating: ['Creating...', '만드는 중…', '建立中…'],
@@ -117,6 +122,16 @@ export const onboardingMessages = {
   ],
   newZcashAccount: ['New Zcash Account', '새 Zcash 계정', '新的 Zcash 帳戶'],
   restoreZcashAccount: ['Restore Zcash Account', 'Zcash 계정 복원', '還原 Zcash 帳戶'],
+  zcashBirthdayLookupPrivacy: [
+    'To look for a Zcash birthday backup, the server sees your transparent address and IP address.',
+    'Zcash 동기화 시작점 백업을 조회할 때 서버에 투명 주소와 IP 주소가 표시됩니다.',
+    '查詢 Zcash 同步起點備份時，伺服器可見您的透明地址和 IP 位址。'
+  ],
+  zcashBirthdayRecovered: [
+    'Wallet birthday recovered at block {height}.',
+    '지갑 동기화 시작점을 블록 {height}(으)로 복구했습니다.',
+    '已找回錢包同步起點，區塊高度為 {height}。'
+  ],
   zcashHistoryStart: ['Zcash history start', 'Zcash 내역 시작 지점', 'Zcash 紀錄起點'],
   date: ['Date', '날짜', '日期'],
   blockHeight: ['Block height', '블록 높이', '區塊高度'],
@@ -130,6 +145,12 @@ export const onboardingMessages = {
   selectDate: ['Select date', '날짜 선택', '選擇日期'],
   previousMonth: ['Previous month', '이전 달', '上個月'],
   nextMonth: ['Next month', '다음 달', '下個月'],
+  previousYear: ['Previous year', '이전 연도', '上一年'],
+  nextYear: ['Next year', '다음 연도', '下一年'],
+  previousYearRange: ['Previous year range', '이전 연도 범위', '上一組年份'],
+  nextYearRange: ['Next year range', '다음 연도 범위', '下一組年份'],
+  chooseMonth: ['Choose month, {month}', '월 선택, {month}', '選擇月份，{month}'],
+  chooseYear: ['Choose year, {year}', '연도 선택, {year}년', '選擇年份，{year} 年'],
   invalidHeight: [
     'Enter a valid Zcash block height.',
     '유효한 Zcash 블록 높이를 입력하세요.',
@@ -158,10 +179,6 @@ export const onboardingMessages = {
   ],
   create: ['Create', '만들기', '建立'],
   password: ['Password', '비밀번호', '密碼'],
-  currentPassword: ['Current Password', '현재 비밀번호', '目前的密碼'],
-  newPassword: ['New Password', '새 비밀번호', '新密碼'],
-  enterCurrentPassword: ['Enter current password', '현재 비밀번호 입력', '輸入目前的密碼'],
-  enterNewPassword: ['Enter new password', '새 비밀번호 입력', '輸入新密碼'],
   passwordLength: ['{min}–{max} characters', '{min}~{max}자', '{min} 至 {max} 個字元'],
   tooShort: [
     'Password must be at least {min} characters',
@@ -210,7 +227,6 @@ export const onboardingMessages = {
     '嘗試次數過多，請在 {seconds} 秒後重試。'
   ],
   lockedButton: ['Locked ({seconds}s)', '잠김({seconds}초)', '已鎖定（{seconds} 秒）'],
-  incorrectPassword: ['Incorrect password', '비밀번호가 올바르지 않습니다', '密碼錯誤'],
   remainingAttempts: [
     'Incorrect password. {count} attempts remaining.',
     '비밀번호가 올바르지 않습니다. 남은 시도 횟수: {count}회.',
@@ -231,7 +247,11 @@ export const onboardingMessages = {
     '지갑 접근 데이터가 손상되었습니다. 비밀 복구 구문으로 복원하세요.',
     '錢包存取資料已損毀，請使用助記詞還原。'
   ],
-  retryUnlock: ['Try unlocking again.', '잠금 해제를 다시 시도하세요.', '請重新解鎖。'],
+  retryUnlock: [
+    'Could not unlock the wallet.',
+    '지갑을 잠금 해제하지 못했습니다.',
+    '無法解鎖錢包。'
+  ],
   resetWallet: ['Reset Wallet', '지갑 초기화', '重設錢包'],
   resetRestore: [
     'After resetting, you can import your software wallets with their recovery phrases or reconnect your hardware wallets.',
@@ -248,9 +268,134 @@ export const onboardingMessages = {
     '초기화하기 전에 모든 지갑을 복원할 수 있는지 확인하세요.',
     '重設前，請確認您能還原每個錢包。'
   ],
-  resetFailed: [
-    'Unable to reset wallet. Please try again.',
-    '지갑을 초기화하지 못했습니다. 다시 시도하세요.',
-    '無法重設錢包，請再試一次。'
+  resetFailed: ['Unable to reset wallet.', '지갑을 초기화하지 못했습니다.', '無法重設錢包。'],
+  backUpNow: [
+    'Secure your assets — back up your Secret Recovery Phrase now.',
+    '자산을 보호하려면 비밀 복구 문구를 지금 백업하세요.',
+    '立即備份秘密助記詞，保護您的資產。'
+  ],
+  upgradeFailed: ['Wallet upgrade failed', '지갑 업그레이드 실패', '錢包升級失敗'],
+  upgradeLocked: [
+    'Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes.',
+    'Noir Wallet이 지갑 업그레이드를 완료하지 못했습니다. 업그레이드가 끝날 때까지 지갑은 잠긴 상태로 유지됩니다.',
+    'Noir Wallet 無法完成錢包升級。升級完成前，錢包會保持鎖定。'
+  ],
+  upgradeAssurance: [
+    'Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet.',
+    '기존 지갑 데이터는 이 기기에 그대로 보관되어 있습니다. Noir Wallet은 업그레이드가 완료되지 않은 지갑을 열지 않습니다.',
+    '現有錢包資料仍保存在這部裝置上。Noir Wallet 不會開啟尚未完成升級的錢包。'
+  ],
+  nearAccountKindLabel: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  nearSkip: ['Skip', '건너뛰기', '略過'],
+  nearAccountKindNamed: [
+    'A readable name like alice.near',
+    'alice.near처럼 읽기 쉬운 이름',
+    '像 alice.near 這樣可讀的名稱'
+  ],
+  nearAccountKindImplicit: ['A 64-character address', '64자 주소', '64 個字元的地址'],
+  nearDiscoveryAccounts: ['NEAR accounts', 'NEAR 계정 목록', 'NEAR 帳戶清單'],
+  nearImplicitAccount: ['Implicit', '암시적', '隱式'],
+  nearAdded: ['Added', '추가됨', '已新增'],
+  nearKeyEd25519: ['Ed25519', 'Ed25519', 'Ed25519'],
+  nearKeyMlDsa65: ['ML-DSA-65', 'ML-DSA-65', 'ML-DSA-65'],
+  nearDiscoveryTruncated: [
+    'More than 32 accounts were found. Showing the first 32.',
+    '계정을 32개보다 많이 찾았습니다. 앞의 32개만 표시합니다.',
+    '找到超過 32 個帳戶，只顯示前 32 個。'
+  ],
+  nearMnemonicPrivateKeyImportWarning: [
+    'This recovery phrase imports one NEAR account. To import more than one account, use private key import.',
+    '이 복구 구문은 NEAR 계정을 하나만 가져옵니다. 둘 이상을 가져오려면 개인 키 가져오기를 사용하세요.',
+    '此助記詞只能匯入一個 NEAR 帳戶。若要一次匯入多個帳戶，請使用私鑰匯入。'
+  ],
+  nearMnemonicAlreadyUsed: [
+    '{wallet} already uses this recovery phrase. To import another account from it, delete that wallet or import the account with its private key.',
+    '{wallet} 지갑이 이미 이 복구 구문을 사용합니다. 다른 계정을 가져오려면 해당 지갑을 삭제하거나 개인 키로 가져오세요.',
+    '{wallet} 已使用這組助記詞。若要匯入其中的其他帳戶，請刪除該錢包，或改用私鑰匯入。'
+  ],
+  nearOpenImportedAccount: ['Open {account}', '{account} 지갑 열기', '進入 {account} 錢包'],
+  nearDiscoveryEmptyMlDsa: [
+    'No NEAR account uses this key.',
+    '이 키를 쓰는 NEAR 계정이 없습니다.',
+    '沒有 NEAR 帳戶使用這把金鑰。'
+  ],
+  nearDiscoveryEmptyEd25519: [
+    'No named NEAR account was found.',
+    '이름 있는 NEAR 계정을 찾지 못했습니다.',
+    '找不到命名的 NEAR 帳戶。'
+  ],
+  nearDiscoveryEmptyPrivateKeyTitle: ['No Account Found', '계정을 찾을 수 없음', '找不到帳戶'],
+  nearDiscoveryEmptyPrivateKey: [
+    "Couldn't find any account linked to that private key.",
+    '해당 개인 키에 연결된 계정을 찾지 못했습니다.',
+    '找不到與該私鑰連結的帳戶。'
+  ],
+  nearCreateNamedAccount: ['Create Named account', '이름 있는 계정 만들기', '建立命名帳戶'],
+  nearUseImplicitAccount: ['Use implicit account', '암시적 계정 사용', '使用隱式帳戶'],
+  nearNameInvalid: [
+    'Use 2 to 32 lowercase letters or numbers. Hyphens and underscores must sit between characters.',
+    '소문자 또는 숫자 2자에서 32자를 사용하세요. 하이픈과 밑줄은 문자 사이에만 넣을 수 있습니다.',
+    '請使用 2 到 32 個小寫字母或數字。連字號和底線只能放在字元之間。'
+  ],
+  nearNameAvailable: [
+    '{account} is available.',
+    '{account} 이름을 사용할 수 있습니다.',
+    '{account} 可以使用。'
+  ],
+  nearNameTaken: ['Account name already exists', '계정 이름이 이미 존재합니다', '帳戶名稱已存在'],
+  nearSuggestName: ['Suggest another name', '다른 이름 제안', '換一個名稱'],
+  nearNameRejected: [
+    'NEAR rejected this name.',
+    'NEAR가 이 이름을 거부했습니다.',
+    'NEAR 拒絕了這個名稱。'
+  ],
+  nearNameUnavailable: [
+    'Account service is unavailable.',
+    '계정 서비스를 사용할 수 없습니다.',
+    '帳戶服務無法使用。'
+  ],
+  nearConfirmTimeout: [
+    'Confirmation on NEAR timed out.',
+    'NEAR 확인 시간이 초과되었습니다.',
+    'NEAR 確認已逾時。'
+  ],
+  nearCreateAccount: ['Create account', '계정 만들기', '建立帳戶'],
+  nearCreatingAccount: ['Creating account', '계정을 만드는 중', '正在建立帳戶'],
+  nearConfirmingAccount: ['Confirming on NEAR', 'NEAR에서 확인 중', '正在 NEAR 上確認'],
+  nearUseImplicitInstead: [
+    'Use an implicit account instead',
+    '대신 암시적 계정을 사용',
+    '改用隱式帳戶'
+  ],
+  nearCheckingAvailability: [
+    'Checking availability',
+    '사용 가능 여부를 확인하는 중',
+    '正在檢查名稱是否可用'
+  ],
+  nearBalanceUnavailable: ['Balance unavailable', '잔액을 사용할 수 없습니다', '餘額無法載入'],
+  nearNamedAccountsUnavailable: [
+    'Named accounts could not be loaded.',
+    '이름 있는 계정을 불러오지 못했습니다.',
+    '無法載入命名帳戶。'
+  ],
+  nearPhraseKeyRemoved: [
+    "This recovery phrase's key was removed from this account and cannot be imported.",
+    '이 복구 구문의 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此助記詞的金鑰已從該帳戶移除，無法匯入。'
+  ],
+  nearPrivateKeyRemoved: [
+    'This private key was removed from this account and cannot be imported.',
+    '이 개인 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此私鑰已從該帳戶移除，無法匯入。'
+  ],
+  nearKeyUnsupported: [
+    'Set an Ed25519 key as primary to use Shield',
+    'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',
+    '請將 Ed25519 金鑰設為主要金鑰，才能使用 Shield'
+  ],
+  nearKeyUnsupportedSwitch: [
+    'Set the Ed25519 key as primary to use Shield',
+    'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',
+    '請將 Ed25519 金鑰設為主要金鑰，才能使用 Shield'
   ]
 } as const satisfies MessageCatalog

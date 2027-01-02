@@ -3,9 +3,10 @@ import { Buffer } from 'buffer'
 import { parseAccountIndex, type AccountIndex, type ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
 import type { BitcoinAddressObservation } from '@/core/chains/bitcoin'
+import { outpointKey } from '@/core/chains/bitcoin/address-balances'
 import { parseChainId } from '@/core/chains/registry'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { createRefreshedBitcoinDiscoveryCheckpoint } from './bitcoin-discovery-refresh'
 import {
   parseBitcoinInputOutpoints,
@@ -67,10 +68,6 @@ function bitcoinNetwork(chainId: string) {
   throw new Error('Bitcoin balance updater requires a supported chain')
 }
 
-function outpointKey(value: BitcoinInputOutpoint): string {
-  return `${value.transactionId}:${value.outputIndex}`
-}
-
 function observationScriptHex(observation: BitcoinAddressObservation, chainId: string): string {
   return address
     .toOutputScript(observation.derived.address, bitcoinNetwork(chainId))
@@ -110,16 +107,14 @@ export function applyOptimisticBitcoinBroadcast(
     const transactionAlreadyPresent = observation.utxos.some(
       utxo => utxo.transactionId === transactionId
     )
-    const retained = observation.utxos.filter(
-      utxo => !spent.has(`${utxo.transactionId}:${utxo.outputIndex}`)
-    )
+    const retained = observation.utxos.filter(utxo => !spent.has(outpointKey(utxo)))
     const removedSpentOutput = retained.length !== observation.utxos.length
     const ownedOutputs = outputsByScript.get(
       observationScriptHex(observation, state.chainAccount.scope.chainId)
     )
-    const known = new Set(retained.map(utxo => `${utxo.transactionId}:${utxo.outputIndex}`))
+    const known = new Set(retained.map(outpointKey))
     const added = (ownedOutputs ?? []).flatMap(output => {
-      const key = `${transactionId}:${output.outputIndex}`
+      const key = outpointKey({ transactionId, outputIndex: output.outputIndex })
       if (known.has(key)) return []
       known.add(key)
       return [
@@ -236,9 +231,7 @@ export class BitcoinOwnedTransactionBalanceUpdater {
     const senderState = await this.options.discoveryRepository.get(senderContexts[0])
     if (!senderState) throw new Error('Bitcoin broadcast sender discovery state is missing')
     const senderOutpoints = new Set(
-      senderState.observations.flatMap(observation =>
-        observation.utxos.map(utxo => `${utxo.transactionId}:${utxo.outputIndex}`)
-      )
+      senderState.observations.flatMap(observation => observation.utxos.map(outpointKey))
     )
     if (input.spentOutpoints.some(outpoint => !senderOutpoints.has(outpointKey(outpoint)))) {
       throw new Error('Bitcoin broadcast input is not owned by the sender discovery state')

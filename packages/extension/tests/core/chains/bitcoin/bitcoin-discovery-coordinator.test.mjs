@@ -572,7 +572,7 @@ test.describe('Bitcoin active discovery coordinator', () => {
       [true, 0],
       [true, 1]
     ])
-    const change = await instance.ensureLedgerChangeAddress(
+    const change = await instance.ensureChangeAddress(
       { chainAccount: ledgerChainAccount, accountIndex: 0 },
       2
     )
@@ -629,7 +629,7 @@ test.describe('Bitcoin active discovery coordinator', () => {
         }))
       ]
     }
-    const matureChange = await instance.ensureLedgerChangeAddress(
+    const matureChange = await instance.ensureChangeAddress(
       { chainAccount: ledgerChainAccount, accountIndex: 0 },
       120
     )

@@ -5,7 +5,7 @@ import type {
   CredentialTransactionId,
   CredentialTransactionJournal,
   EncryptedCredentialEnvelopeRecord
-} from '@/ports/repositories'
+} from '@/core/keyring/ports/credential-repository-types'
 import {
   parseCredentialRetirementRecord,
   parseCredentialSetRecord,

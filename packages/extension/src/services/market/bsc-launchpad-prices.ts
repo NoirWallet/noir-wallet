@@ -6,7 +6,7 @@ import {
 } from '@noir-wallet/bsc-trade'
 import { decodeFunctionResult, encodeFunctionData, formatEther, parseAbi, zeroAddress } from 'viem'
 import type { TrustedDexScreenerPool } from '@/config/asset-market-sources'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   ASSET_PRICE_QUOTE_SOURCES,
@@ -16,11 +16,12 @@ import {
 import { createConfiguredEvmRpcClient, type EvmContractRpc } from '@/infrastructure/chains/evm'
 import { readEvmMulticall } from '@/infrastructure/chains/evm/evm-portfolio-batch'
 import Big from '@/lib/big'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { pancakeSwapKey, type LaunchpadToken } from '@/services/tokens/pancakeswap'
-import { MAXIMUM_TRUSTED_PAIR_COUNT, readDexScreenerPools } from './dex-screener'
-import { readFourMemePrices } from './four-meme'
-import { readPancakeSwapPrices } from './pancakeswap'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { pancakeSwapKey } from '@/core/prices/batch-price-identity'
+import type { LaunchpadToken } from '@/services/tokens/pancakeswap'
+import { MAXIMUM_TRUSTED_PAIR_COUNT, readDexScreenerPools } from '@/services/market/dex-screener'
+import { readFourMemePrices } from '@/services/market/four-meme'
+import { readPancakeSwapPrices } from '@/services/market/pancakeswap'
 
 const abi = parseAbi([FLAP_TOKEN_QUERY, FOUR_MEME_TOKEN_QUERY])
 const verifiedPools = new WeakMap<

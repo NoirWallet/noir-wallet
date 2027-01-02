@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import {
   chainAccountsEqual,
   parseAccountId,
@@ -14,9 +15,9 @@ import { parsePortfolioSourceState } from '@/core/portfolio'
 import type { PortfolioScope } from '@/core/portfolio'
 import type {
   PortfolioCacheRecord,
-  PortfolioCacheRepository,
-  StorageV2GenerationId
-} from '@/ports/repositories'
+  PortfolioCacheRepository
+} from '@/core/portfolio/portfolio-cache-repository'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import { parseStorageV2ChainAccount, parseStorageV2GenerationId } from '../schema'
 import type { Network } from '@/types/wallet'
 
@@ -66,12 +67,6 @@ interface StoredPortfolioCacheRecord extends PortfolioCacheRecord {
 
 export interface IndexedDbPortfolioCacheRepositoryOptions {
   readonly databaseName?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasExactKeys(

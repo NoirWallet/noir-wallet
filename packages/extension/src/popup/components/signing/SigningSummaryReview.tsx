@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import type { SigningSummary } from '@/core/keyring/domain'
-import { dappSiteLabel, type DAppSite } from '@/popup/services/dapp-site'
+import { dappSiteLabel, type DAppSite } from '@/services/dapp/dapp-site'
 import { cn } from '@/lib/utils'
 import {
   CopyFeedbackIcon,
@@ -25,11 +25,11 @@ import {
   type EvmReviewPresentationOptions,
   type SigningSummaryReviewRow,
   type SigningSummaryReviewSection
-} from '@/popup/services/signing-review'
+} from '@/services/hardware/signing-review'
 import {
   type EvmDappConfirmation,
   presentEvmDappConfirmation
-} from '@/popup/services/signing-review/evm-confirmation-template'
+} from '@/services/hardware/signing-review/evm-confirmation-template'
 import { EvmDappConfirmationReview } from './EvmDappConfirmationReview'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
@@ -63,6 +63,7 @@ export interface SigningSummaryReviewProps {
   readonly evmPresentation?: EvmReviewPresentationOptions
   readonly confirmLabel?: string
   readonly confirmLoading?: boolean
+  readonly footerNote?: string
   readonly typedDataJson?: string | null
   readonly siteAmountRaw?: string | null
   readonly onEditSpendingCap?: (amountRaw: string) => Promise<void>
@@ -159,17 +160,19 @@ function isAdvancedTransactionRow(
   return section.advanced === true || row.role === 'advanced'
 }
 
-function ReviewRows({
+export function ReviewRows({
   rows,
-  accountMode
+  accountMode,
+  compact = false
 }: {
   readonly rows: readonly SigningSummaryReviewRow[]
   readonly accountMode?: DAppExecutionMode
+  readonly compact?: boolean
 }) {
   return rows.map((row, index) => (
     <div
       key={`${row.label}-${index}`}
-      className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
+      className={cn('grid grid-cols-[104px_minmax(0,1fr)] gap-3', compact ? 'py-1.5' : 'py-2.5')}
     >
       <span className="min-w-0 break-words text-xs leading-5 text-muted">
         <ReviewLabel row={row} />
@@ -492,6 +495,7 @@ export function SigningSummaryReview({
   evmPresentation,
   confirmLabel: confirmLabelOverride,
   confirmLoading = false,
+  footerNote,
   typedDataJson,
   siteAmountRaw,
   onEditSpendingCap,
@@ -530,26 +534,31 @@ export function SigningSummaryReview({
   return (
     <ApprovalWindowLayout
       footer={
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            size="lg"
-            className="flex-1"
-            disabled={isSubmitting}
-            onClick={onReject}
-          >
-            {t('dapp.reject')}
-          </Button>
-          <Button
-            variant={isBlocked ? 'secondary' : 'default'}
-            size="lg"
-            className="flex-1"
-            disabled={isBlocked || confirmDisabled}
-            isLoading={isSubmitting || confirmLoading}
-            onClick={onConfirm}
-          >
-            {renderedConfirmLabel}
-          </Button>
+        <div className="space-y-3">
+          {footerNote ? (
+            <p className="text-center text-sm text-muted-foreground">{footerNote}</p>
+          ) : null}
+          <div className="flex gap-3">
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1"
+              disabled={isSubmitting}
+              onClick={onReject}
+            >
+              {t('dapp.reject')}
+            </Button>
+            <Button
+              variant={isBlocked ? 'secondary' : 'default'}
+              size="lg"
+              className="flex-1"
+              disabled={isBlocked || confirmDisabled}
+              isLoading={isSubmitting || confirmLoading}
+              onClick={onConfirm}
+            >
+              {renderedConfirmLabel}
+            </Button>
+          </div>
         </div>
       }
     >

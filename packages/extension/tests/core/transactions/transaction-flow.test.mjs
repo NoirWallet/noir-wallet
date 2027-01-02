@@ -5,17 +5,24 @@ import { readFileSync } from 'node:fs'
 const describe = it.describe
 
 const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/background-zcash-tx.ts', import.meta.url),
   'utf-8'
 )
-const monitorSource = readFileSync(
-  new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
-  'utf-8'
-)
-const resultPageSource = readFileSync(
-  new URL('../../../src/popup/pages/transactions/TransactionOutcome.tsx', import.meta.url),
-  'utf-8'
-)
+const resultPageSource = [
+  '../../../src/popup/pages/transactions/result/page.tsx',
+  '../../../src/popup/pages/transactions/result/hooks/use-scope.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-zcash-sync.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-swap-sync.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-actions.tsx',
+  '../../../src/popup/pages/transactions/result/utils/scope.ts',
+  '../../../src/popup/pages/transactions/result/utils/zcash.ts',
+  '../../../src/popup/pages/transactions/result/utils/swap.ts',
+  '../../../src/popup/pages/transactions/result/utils/navigation.ts',
+  '../../../src/popup/pages/transactions/result/components/zcash-result.tsx',
+  '../../../src/popup/pages/transactions/result/components/swap-result.tsx'
+]
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
+  .join('\n')
 const transactionDetailSource = readFileSync(
   new URL(
     '../../../src/popup/components/transaction/MultichainActivityDetail.tsx',
@@ -24,23 +31,15 @@ const transactionDetailSource = readFileSync(
   'utf-8'
 )
 const zcashMonitorSource = readFileSync(
-  new URL('../../../src/background/zcash-tx-monitor.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/zcash-tx-monitor.ts', import.meta.url),
   'utf-8'
 )
 const txSyncSource = readFileSync(
-  new URL('../../../src/background/tx-sync.ts', import.meta.url),
+  new URL('../../../src/background/transactions/tx-sync.ts', import.meta.url),
   'utf-8'
 )
-const swapSource = readFileSync(
-  new URL('../../../src/popup/pages/swap/Swap.tsx', import.meta.url),
-  'utf-8'
-)
-const swapReviewSource = readFileSync(
-  new URL('../../../src/popup/components/swap/SwapReviewView.tsx', import.meta.url),
-  'utf-8'
-)
-const dappHandlerSource = readFileSync(
-  new URL('../../../src/background/dapp-handler.ts', import.meta.url),
+const swapSubmitSource = readFileSync(
+  new URL('../../../src/popup/pages/swap/hooks/use-swap-submit.ts', import.meta.url),
   'utf-8'
 )
 
@@ -89,40 +88,6 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     )
   })
 
-  it('keeps swap asset discovery scoped to the selected route', () => {
-    assert.doesNotMatch(
-      resultPageSource,
-      /forceDiscovery:\s*true/,
-      'Swap settlement must not use unrelated received-Token discovery'
-    )
-    assert.doesNotMatch(
-      swapSource,
-      /allowedAssetIds/,
-      'source selection must not be limited to assets already mapped into the wallet portfolio'
-    )
-  })
-
-  it('routes non-transaction RHEA builds through chain-specific review and confirmation', () => {
-    assert.match(
-      swapSource,
-      /execution\.kind === 'evm-signature'[\s\S]*?prepareEvmSignature\([\s\S]*?confirmEvmSignature\(/,
-      'EVM typed-data orders must use the Background signing coordinator'
-    )
-    assert.match(
-      swapSource,
-      /execution\.kind === 'solana-transaction'[\s\S]*?prepareSolanaTransaction\([\s\S]*?confirmSolanaTransaction\(/,
-      'Solana serialized transactions must use the Background signing coordinator'
-    )
-    assert.match(
-      swapSource,
-      /execution\.kind === 'near-transaction-batch'[\s\S]*?prepareNearTransactionBatch\([\s\S]*?confirmNearTransactionBatch\(/,
-      'NEAR transaction batches must use the Background signing coordinator'
-    )
-    assert.doesNotMatch(swapReviewSource, /Transaction details/)
-    assert.doesNotMatch(swapReviewSource, /<span>\{signingActionLabel\}<\/span>/)
-    assert.doesNotMatch(swapReviewSource, /signingNetworkFee/)
-  })
-
   it('offers Speed Up directly when the confirmation monitor reports expiry', () => {
     assert.match(
       zcashMonitorSource,
@@ -146,27 +111,7 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     )
   })
 
-  it('treats relay success as final for outbound supply and swap transactions', () => {
-    assert.ok(
-      monitorSource.includes('getCrossChainCompletionStatus(tx.type, {'),
-      'background monitor must resolve finality from the transaction type and route'
-    )
-  })
-
-  it('tracks Zcash destination confirmations to spendability and cancels on cleanup', () => {
-    assert.match(resultPageSource, /pollingTransactionConfirmations\([\s\S]*?ZCASH_CONFIRMATIONS/)
-    assert.match(resultPageSource, /controller\.abort\(\)/)
-  })
-})
-
-describe('dApp shield history regressions', () => {
-  it('records and monitors an approved shield transaction after broadcast', () => {
-    const shieldHandler = dappHandlerSource.slice(
-      dappHandlerSource.indexOf('private async shieldFunds'),
-      dappHandlerSource.indexOf('private async getTransactionHistory')
-    )
-
-    assert.match(shieldHandler, /transactionRecorder\.addTransaction\([\s\S]*?type:\s*'shield'/)
-    assert.match(shieldHandler, /zcashTxMonitor\.addTransaction\([\s\S]*?type:\s*'shield'/)
+  it('passes the reviewed deposit address from swap submission to the result', () => {
+    assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
   })
 })

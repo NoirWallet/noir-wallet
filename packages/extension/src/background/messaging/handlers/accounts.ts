@@ -1,0 +1,316 @@
+import { respondToAction } from '../types'
+import { backgroundState } from '../../bootstrap/runtime-state'
+import { backgroundServices } from '../../bootstrap/services'
+import { cancelDeviceInteractions } from '../../bootstrap/device-interactions'
+import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../wallet/software-network-metadata'
+import { handleAccountSwitched as applyAccountSwitched } from '../../wallet/session-transitions'
+import {
+  captureAccountSwitchCompletion,
+  handleAddWalletAccount,
+  handleGetSoftwareAccountDraft as readSoftwareAccountDraft,
+  handleInspectNextZcashAccountHistory as inspectNextZcashAccountHistory,
+  handlePreviewSoftwareAccountAddresses as previewSoftwareAccountAddresses,
+  handleSwitchWalletAccount
+} from '../../account/account-operations'
+import { chainEndpointSettingsCoordinator } from '../../bootstrap/context'
+import {
+  parseSelectedChainIds,
+  parseSelectedNetworkFamilies,
+  resolveNetworkChanges
+} from '@/core/wallet/account-network-selection'
+import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
+import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { pendingRequestsManager } from '../../surface/pending-requests'
+import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
+import { waitForAccountDataHydration } from '@/store/account-data-store'
+import { syncScheduler } from '../../sync/sync-scheduler'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import { credentialLifecycle } from '../../wallet/credential-lifecycle'
+import { credentialSession } from '../../wallet/credential-session'
+import { switchActiveAccountPersistently } from '../../account/account-switch'
+import { parseKeyDomainId } from '@/core/keyring/domain'
+import { parseAccountId } from '@/core/accounts/domain'
+import {
+  createBuildFeatureGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '@/core/chains/registry'
+import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
+import { accountContextTransition } from '../../account/account-context-transition'
+
+import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
+
+const handleInspectNextZcashAccountHistory: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    inspectNextZcashAccountHistory(message.walletId, message.derivationIndex),
+    'Unable to inspect Zcash account history',
+    result => ({ success: true, ...result })
+  )
+
+const handleGetSoftwareAccountDraft: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    readSoftwareAccountDraft(message.walletId),
+    'Unable to prepare a new account',
+    result => ({ success: true, ...result })
+  )
+
+const handlePreviewSoftwareAccountAddresses: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    previewSoftwareAccountAddresses(message.walletId, message.family, message.indexes),
+    'Unable to preview account addresses',
+    addresses => ({ success: true, addresses })
+  )
+
+const handleAddAccount: RuntimeHandler = (message, _sender, sendResponse) => {
+  accountContextTransition
+    .runActiveOperation(() =>
+      handleAddWalletAccount(message.walletId, message.accountName, {
+        ...(message.birthdayHeight === undefined ? {} : { birthdayHeight: message.birthdayHeight }),
+        ...(message.expectedDerivationIndex === undefined
+          ? {}
+          : { expectedDerivationIndex: message.expectedDerivationIndex }),
+        ...(message.selectedNetworkFamilies === undefined
+          ? {}
+          : {
+              selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
+            })
+      })
+    )
+    .then(result => {
+      sendResponse({ success: true, ...result })
+      // Inventory reconciliation advances the generation and invalidates active portfolio caches.
+      void backgroundServices.balanceStore.refreshActive().catch(error => {
+        console.warn(
+          '[Portfolio] Account inventory refresh failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+      })
+    })
+    .catch(error =>
+      sendResponse({
+        error: error instanceof Error ? error.message : 'Account setup failed'
+      })
+    )
+  return true
+}
+
+const handleSetAccountNetworkSelection: RuntimeHandler = (message, _sender, sendResponse) => {
+  const walletId = message.walletId as string
+  const accountId = message.accountId as string
+  return respondToAction(
+    sendResponse,
+    accountContextTransition.runScopedMutation([{ walletId, accountId }], async () => {
+      const families = parseSelectedNetworkFamilies(message.families)
+      const selectedChainIds = parseSelectedChainIds(message.chainIds)
+      const customEvmNetworks = resolveEvmNetworkCatalog(
+        DEFAULT_NETWORK,
+        await chainEndpointSettingsCoordinator.read()
+      ).filter(network => network.source === 'custom')
+      const availableChains = createBuildFeatureGatedChainRegistry(
+        createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
+      ).list()
+      const selectedChains = selectedChainIds.map(chainId =>
+        availableChains.find(chain => chain.id === chainId)
+      )
+      if (
+        selectedChains.some(chain => !chain) ||
+        selectedChains.some(chain => chain && !families.includes(chain.family)) ||
+        families.some(family => !selectedChains.some(chain => chain?.family === family))
+      ) {
+        throw new Error('Selected chain is unavailable')
+      }
+      if (
+        !families.every(family => isNewWalletFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__))
+      ) {
+        throw new Error('Selected network is unavailable')
+      }
+      await rehydrateWalletStore()
+      const state = useWalletStore.getState()
+      if (state.currentWalletId !== walletId || state.currentAccountId !== accountId) {
+        throw new Error('Active account changed. Review this action again.')
+      }
+      const wallet = state.getWallet(walletId)
+      const account = wallet?.accounts.find(candidate => candidate.id === accountId)
+      if (!account || (wallet?.keySource !== undefined && wallet.keySource !== 'software')) {
+        throw new Error('Software wallet account is unavailable')
+      }
+      if (!(await credentialSession.hasUnlockSession())) {
+        throw new Error('Wallet is locked. Please unlock and try again.')
+      }
+
+      const { added, removed, needsSoftwareMetadataSync } = resolveNetworkChanges(
+        account,
+        DEFAULT_NETWORK,
+        families
+      )
+      const existingBirthday = account.networkBirthdayHeights?.[DEFAULT_NETWORK] ?? 0
+      const zcashHistoryConfigured =
+        existingBirthday > 0 || account.networkZcashHistoryConfigured?.[DEFAULT_NETWORK] === true
+      const needsZcashBirthday = added.has('zcash') && !zcashHistoryConfigured
+      if (message.birthdayHeight !== undefined && !needsZcashBirthday) {
+        throw new Error('Zcash birthday height is only used when first enabling Zcash')
+      }
+
+      pendingRequestsManager.cancelContext(walletId, accountId)
+      await cancelDeviceInteractions('Account network changed. Review this action again.')
+      const zcashChanged = added.has('zcash') || removed.has('zcash')
+      if (zcashChanged) syncScheduler.pauseForTx()
+      try {
+        if (zcashChanged) {
+          if (!(await syncScheduler.quiesceWalletForMutation(walletId))) {
+            throw new Error('Wallet sync did not stop before changing networks')
+          }
+        }
+        const birthdayHeight = needsZcashBirthday
+          ? message.birthdayHeight === undefined
+            ? await backgroundZcashWalletRuntime.resolveNewZcashBirthdayHeight()
+            : (message.birthdayHeight as number)
+          : undefined
+        if (selectedChainIds.some(chainId => chainId.startsWith('eip155:'))) {
+          await credentialLifecycle.synchronizeEvmNetworkMetadata(
+            await chainEndpointSettingsCoordinator.read()
+          )
+        }
+        await setAccountNetworkSelection(
+          walletId,
+          accountId,
+          DEFAULT_NETWORK,
+          families,
+          birthdayHeight,
+          selectedChainIds
+        )
+        await rehydrateWalletStore()
+        if (needsSoftwareMetadataSync) {
+          await synchronizeCurrentSoftwareWalletNetworkMetadata()
+        }
+        if (removed.has('zcash')) syncScheduler.onZcashAccountUnavailable()
+        if (added.has('zcash')) syncScheduler.onRequestSync()
+        void applyAccountSwitched({ refreshPortfolio: false }).catch(error => {
+          console.warn('[Background] Account network notification failed:', error)
+        })
+        void backgroundServices.balanceStore.refreshActive().catch(error => {
+          console.warn('[Portfolio] Account network refresh failed:', error)
+        })
+        return { families }
+      } finally {
+        if (zcashChanged) syncScheduler.resumeAfterTx()
+      }
+    }),
+    'Unable to update account networks',
+    result => ({ success: true, ...result })
+  )
+}
+
+const handleAccountSwitched: RuntimeHandler = (message, _sender, sendResponse) => {
+  if (message.walletId && message.accountId) {
+    pendingRequestsManager.cancelExceptContext(message.walletId, message.accountId)
+  } else {
+    pendingRequestsManager.cancelAll()
+  }
+  Promise.resolve()
+    .then(async () => {
+      if (!message.walletId || !message.accountId) return applyAccountSwitched()
+      await accountContextTransition.invalidateExcept({
+        walletId: message.walletId,
+        accountId: message.accountId
+      })
+      await waitForAccountDataHydration()
+      await switchActiveAccountPersistently(message.walletId, message.accountId)
+      const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
+      assertCurrent()
+      await applyAccountSwitched()
+      assertCurrent()
+      syncScheduler.onAccountSwitched(message.walletId)
+    })
+    .then(() => sendResponse({ success: true }))
+    .catch(error => sendResponse({ error: error.message }))
+  return true
+}
+
+export const accountsHandlers: RuntimeHandlerMap = {
+  GET_ADDITIONAL_RECEIVE_TARGETS: (message, _sender, sendResponse) => {
+    void backgroundState.additionalReceiveTargetsCoordinator
+      .readActive({
+        keyDomainId: parseKeyDomainId(message.walletId),
+        accountId: parseAccountId(message.accountId)
+      })
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        console.warn(
+          '[Background] Receive targets request failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+        sendResponse({ error: 'Receive targets unavailable' })
+      })
+    return true
+  },
+  GET_ACCOUNT_NETWORKS: (message, _sender, sendResponse) => {
+    void backgroundState.accountNetworksCoordinator
+      .readCatalog({ deriveMissingAddresses: message.deriveMissingAddresses })
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        console.warn(
+          '[Background] Account networks request failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+        sendResponse({ error: 'Account networks unavailable' })
+      })
+    return true
+  },
+  INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: handleInspectNextZcashAccountHistory,
+  GET_SOFTWARE_ACCOUNT_DRAFT: handleGetSoftwareAccountDraft,
+  PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES: handlePreviewSoftwareAccountAddresses,
+  ADD_ACCOUNT: handleAddAccount,
+  SET_ACCOUNT_NETWORK_SELECTION: handleSetAccountNetworkSelection,
+  SWITCH_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      handleSwitchWalletAccount(message.walletId, message.accountId),
+      'Account switch failed',
+      result => ({ success: true, ...result })
+    ),
+  REMOVE_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.removeAccount(
+        message.walletId,
+        message.accountId,
+        message.derivationIndex
+      ),
+      'Account cleanup failed'
+    ),
+  RENAME_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.renameAccount(
+        message.walletId,
+        message.accountId,
+        message.displayName
+      ),
+      'Account rename failed'
+    ),
+  SET_ACCOUNT_PINNED: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.setAccountPinned(
+        message.walletId,
+        message.accountId,
+        message.pinned
+      ),
+      'Account preference update failed'
+    ),
+  SET_ACCOUNT_HIDDEN: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.setAccountHidden(
+        message.walletId,
+        message.accountId,
+        message.hidden
+      ),
+      'Account preference update failed'
+    ),
+  ACCOUNT_SWITCHED: handleAccountSwitched
+}

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { installWebLocksStub } from '../../helpers/web-locks.mjs'
+import { INTENTS_PROGRESS_STALE_MS } from '../../../src/core/swap/intents-progress.ts'
 
 import {
   normalizeTxHash,
@@ -13,18 +14,17 @@ import {
   isZcashDestination,
   isIntentsSettledTransaction,
   needsRelayStatusRecovery
-} from '../../../src/lib/cross-chain-transaction.ts'
+} from '../../../src/core/transactions/cross-chain-transaction.ts'
 import {
   getZcashConfirmationHeight,
   mergeTransactionUpdate,
   resolveMinedTransactionStatus,
   synchronizeInternalTransferConfirmations
 } from '../../../src/lib/transaction-status.ts'
-import {
-  formatConfirmingStatus,
-  getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
+import { getActivityStatusPresentation } from '../../../src/services/activity/multichain-activity-presentation.ts'
 import { isWalletSettlementComplete } from '../../../src/lib/wallet-settlement.ts'
+import { EMPTY_ACCOUNT_ADDRESSES } from '../../../src/store/wallet-network-projection.ts'
 
 function tx(overrides) {
   return {
@@ -44,12 +44,18 @@ function tx(overrides) {
 }
 
 test.describe('Zcash confirmation lifecycle', () => {
-  test('confirming transactions use the neutral tone', () => {
-    expect(
-      getTransactionStatusCopy(
-        tx({ status: 'confirming', confirmations: 2, requiredConfirmations: 3 })
+  test('Activity shows neutral confirmation progress for incoming and outgoing Zcash', () => {
+    const scope = { keyDomainId: 'wallet:history', accountId: 'account:history' }
+    for (const type of ['receive', 'send']) {
+      const item = mapZcashV1TransactionToActivityItem(
+        tx({ type, status: 'confirming', confirmations: 2, requiredConfirmations: 3 }),
+        scope
       )
-    ).toMatchObject({ label: 'Confirming (2/3)', tone: 'neutral' })
+      expect(getActivityStatusPresentation(item)).toEqual({
+        label: 'Confirming · 2/3',
+        tone: 'neutral'
+      })
+    }
   })
 
   test('mined history settles at three confirmations', () => {
@@ -76,11 +82,6 @@ test.describe('Zcash confirmation lifecycle', () => {
     })
     expect(getZcashConfirmationHeight({ currentHeight: 110, latestHeight: 109 })).toBe(110)
     expect(getZcashConfirmationHeight({ currentHeight: 101, latestHeight: Number.NaN })).toBe(101)
-  })
-
-  test('confirmation progress uses the same label for incoming and outgoing transactions', () => {
-    expect(formatConfirmingStatus('receive', 2, 3)).toBe('Confirming (2/3)')
-    expect(formatConfirmingStatus('send', 2, 3)).toBe('Confirming (2/3)')
   })
 })
 
@@ -298,64 +299,168 @@ test.describe('Withdraw monitor continuation', () => {
   })
 })
 
-test.describe('Source invariants for confirmation lifecycle', () => {
-  const monitorSource = readFileSync(
-    new URL('../../../src/background/zcash-tx-monitor.ts', import.meta.url),
-    'utf-8'
+async function setupTransactionMonitors(context) {
+  const account = { id: 'account', addresses: EMPTY_ACCOUNT_ADDRESSES }
+  const wallet = { id: 'wallet', accounts: [account] }
+  const scope = { walletId: wallet.id, accountId: account.id, accountKey: 'mainnet_wallet_account' }
+  const storage = { wallet_state: { state: { currentNetwork: 'mainnet', wallets: [wallet] } } }
+  const originalChrome = globalThis.chrome
+  const originalDatabase = globalThis.indexedDB
+  if (!navigator.locks) context.after(installWebLocksStub())
+  globalThis.location = new URL('chrome-extension://test/index.html')
+  context.after(() => {
+    delete globalThis.location
+    globalThis.chrome = originalChrome
+    globalThis.indexedDB = originalDatabase
+  })
+  globalThis.chrome = {
+    storage: {
+      local: { get: async () => storage, set: async values => Object.assign(storage, values) },
+      onChanged: { addListener() {} }
+    },
+    alarms: { create() {}, clear() {} },
+    runtime: { sendMessage: async () => {} }
+  }
+  const records = new Map()
+  function request(result) {
+    const pending = { result }
+    queueMicrotask(() => pending.onsuccess())
+    return pending
+  }
+  const connection = {
+    close() {},
+    transaction: () => ({
+      objectStore: () => ({ get: () => request([...records.values()]) })
+    })
+  }
+  globalThis.indexedDB = { open: () => request(connection) }
+  context.after(() => connection.onclose?.())
+  const { transactionRecorder } =
+    await import('../../../src/background/transactions/transaction-recorder.ts')
+  context.mock.method(transactionRecorder, 'updateTransaction', async (key, id, changes) => {
+    assert.equal(key, scope.accountKey)
+    Object.assign(records.get(id), changes)
+  })
+  return { scope, records }
+}
+
+test('relay monitoring hands off native destinations, settles terminal orders, and retires stale orders', async context => {
+  const { scope, records } = await setupTransactionMonitors(context)
+  const { TransactionMonitor } =
+    await import('../../../src/background/transactions/transaction-monitor.ts')
+  const { zcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const { OneClickStatusClient } =
+    await import('../../../src/services/clients/near-intents/one-click/status-client.ts')
+  const destinations = []
+  context.mock.method(zcashTxMonitor, 'addTransaction', async entry =>
+    destinations.push(entry.txHash)
   )
-  const transactionMonitorSource = readFileSync(
-    new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
-    'utf-8'
-  )
-  const backgroundSource = readFileSync(
-    new URL('../../../src/background/index.ts', import.meta.url),
-    'utf-8'
-  )
-  const walletTypes = readFileSync(
-    new URL('../../../src/types/wallet.ts', import.meta.url),
-    'utf-8'
-  )
-  const zcashWalletRuntimeSource = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
-    'utf-8'
-  )
+  let response = { status: 'SUCCESS' }
+  context.mock.method(OneClickStatusClient.prototype, 'query', async () => response)
+  const monitor = new TransactionMonitor()
+  async function register(type, destinationChain) {
+    const id = `${type}-${destinationChain}`
+    const depositAddress = `deposit-${id}`
+    const record = tx({
+      id,
+      type,
+      quoteBinding: { oneClickOrder: { depositAddress, viewer: {} } }
+    })
+    records.set(id, record)
+    await monitor.addTransaction({
+      ...scope,
+      transactionId: id,
+      depositAddress,
+      tokenInSymbol: 'NEAR',
+      tokenOutSymbol: destinationChain.toUpperCase(),
+      amountIn: '1',
+      amountOut: '1',
+      destinationChain
+    })
+    return record
+  }
+  const record = await register('swap', 'zec')
+  await monitor.recheckNow()
+  expect(record.status).toBe('relay_confirmed')
+  expect(record.destinationTxHash).toBeUndefined()
+  expect(destinations).toEqual([])
+  expect(await monitor.getProgress(scope.accountKey)).toHaveLength(1)
 
-  test('TransactionStatus type includes confirming', () => {
-    assert.match(walletTypes, /'confirming'/)
-  })
+  response = { status: 'SUCCESS', swapDetails: { destinationChainTxHashes: [{ hash: 'payout' }] } }
+  await monitor.recheckNow()
+  expect(record).toMatchObject({ status: 'relay_confirmed', destinationTxHash: 'payout' })
+  expect(destinations).toEqual(['payout'])
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
 
-  test('ZcashTxMonitor updates confirming status for mined-but-immature tx', () => {
-    assert.match(monitorSource, /updateConfirmingStatus/)
-  })
+  const outbound = await register('swap', 'eth')
+  const supply = await register('supply', 'zec')
+  await monitor.recheckNow()
+  for (const settled of [outbound, supply]) {
+    expect(settled.status).toBe('success')
+    expect(settled.destinationTxHash).toBeUndefined()
+  }
+  expect(destinations).toEqual(['payout'])
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
 
-  test('ZcashTxMonitor keeps Intents-origin supply and swap pending', () => {
-    assert.match(
-      monitorSource,
-      /lookup\.confirmations > 0 &&[\s\S]*?!isIntentsSettledTransaction\(tx\.type\)[\s\S]*?updateConfirmingStatus/
-    )
-  })
+  response = { status: 'FAILED' }
+  const failed = await register('swap', 'near')
+  await monitor.recheckNow()
+  expect(failed.status).toBe('failed')
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
 
-  test('TransactionMonitor only persists destinationTxHash for a Zcash destination', () => {
-    assert.match(
-      transactionMonitorSource,
-      /completionStatus === 'relay_confirmed' && destinationHash[\s\S]*?destinationTxHash: destinationHash/
-    )
-  })
+  context.mock.timers.enable({ apis: ['Date'], now: 1_000 })
+  const stale = await register('swap', 'btc')
+  response = { status: 'PROCESSING' }
+  context.mock.timers.setTime(2_000)
+  await monitor.recheckNow()
+  context.mock.timers.setTime(2_000 + INTENTS_PROGRESS_STALE_MS - 1)
+  await monitor.recheckNow()
+  expect(await monitor.getProgress(scope.accountKey)).toMatchObject([
+    { transactionId: stale.id, status: 'PROCESSING' }
+  ])
+  context.mock.timers.setTime(2_000 + INTENTS_PROGRESS_STALE_MS)
+  await monitor.recheckNow()
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+  expect(stale.status).toBe('pending')
+})
 
-  test('TransactionMonitor continues polling when Zcash destination SUCCESS has no dest hash', () => {
-    assert.match(
-      transactionMonitorSource,
-      /if \(completionStatus === 'relay_confirmed' && !destinationHash\) \{[\s\S]*?await transactionRecorder\.updateTransaction\(accountKey, transactionId, updates\)[\s\S]*?return\s*\}/
-    )
+test('restored Zcash monitors advance withdrawals but leave Intents origins pending', async context => {
+  const { scope, records } = await setupTransactionMonitors(context)
+  const { getTrustedChainAdapter } = await import('../../../src/background/chains/index.ts')
+  const { ZcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
+  context.mock.method(syncScheduler, 'runTransactionSettlement', async () => 'completed')
+  const { monitor } = getTrustedChainAdapter({ family: 'zcash', capability: 'monitor' })
+  const observed = []
+  context.mock.method(monitor, 'getStatus', async (_rpc, hash) => {
+    observed.push(hash)
+    return { status: 'confirmed', confirmations: 1, tip: 100 }
   })
-
-  test('Background restores stuck withdraw monitors on startup', () => {
-    assert.match(backgroundSource, /restoreStuckWithdrawMonitors/)
-    assert.match(monitorSource, /restoreStuckWithdrawals/)
+  const withdrawal = tx({
+    id: 'withdrawal',
+    type: 'withdraw',
+    status: 'relay_confirmed',
+    destinationTxHash: 'payout'
   })
-
-  test('WASM history resolves confirmation status by transaction type', () => {
-    assert.match(zcashWalletRuntimeSource, /resolveMinedTransactionStatus/)
-    assert.match(zcashWalletRuntimeSource, /chainTip,[\s\S]*?type/)
+  records.set(withdrawal.id, withdrawal)
+  for (const type of ['supply', 'swap']) {
+    records.set(type, tx({ id: type, type, txHash: `${type}-origin`, timestamp: Date.now() }))
+  }
+  const { recovery } = getTrustedChainAdapter({
+    family: 'zcash',
+    capability: 'recovery',
+    scope: new ZcashTxMonitor()
   })
+  await recovery.restoreStuckWithdrawals([scope])
+  await new ZcashTxMonitor().recheckNow()
+  expect(observed.sort()).toEqual(['payout', 'supply-origin', 'swap-origin'])
+  expect(withdrawal).toMatchObject({
+    status: 'confirming',
+    confirmations: 1,
+    requiredConfirmations: 3
+  })
+  expect(records.get('supply').status).toBe('pending')
+  expect(records.get('swap').status).toBe('pending')
 })

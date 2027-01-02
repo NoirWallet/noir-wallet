@@ -14,10 +14,8 @@ import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rp
 import { readNearPortfolioSource } from '../../../../src/infrastructure/chains/near/near-portfolio-source.ts'
 import { SolanaRpcError } from '../../../../src/infrastructure/chains/solana/solana-rpc-types.ts'
 import { readSolanaPortfolioSource } from '../../../../src/infrastructure/chains/solana/solana-portfolio-source.ts'
-import {
-  SingleChainPortfolioCoordinator,
-  UnifiedPortfolioCoordinator
-} from '../../../../src/infrastructure/portfolio/index.ts'
+import { SingleChainPortfolioCoordinator } from '../../../../src/infrastructure/portfolio/single-chain-portfolio-coordinator.ts'
+import { UnifiedPortfolioCoordinator } from '../../../../src/services/portfolio/unified-portfolio-coordinator.ts'
 
 const generationId = 'storage-v2:generation:solana-near-portfolio'
 const keyDomainId = 'wallet:solana-near-portfolio'
@@ -416,9 +414,10 @@ test.describe('Solana and NEAR address-only Portfolio', () => {
       storageRepository,
       chains,
       assets,
-      solanaPortfolio,
-      nearPortfolio,
-      readZcashState: () => ({ balance: null, status: 'loading', updatedAt: 0 })
+      readers: [
+        { chainId: solanaChainId, reader: solanaPortfolio },
+        { chainId: nearChainId, reader: nearPortfolio }
+      ]
     }).refreshActive()
 
     expect(model).toMatchObject({

@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   KEYRING_ERROR_DEFINITIONS,
   createKeyringCommandFailure,
@@ -15,10 +16,6 @@ interface PendingCommand {
   readonly command: KeyringCommand
   readonly resolve: (value: KeyringCommandResult) => void
   readonly timer: ReturnType<typeof setTimeout>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isKeyringErrorCode(value: unknown): value is KeyringErrorCode {

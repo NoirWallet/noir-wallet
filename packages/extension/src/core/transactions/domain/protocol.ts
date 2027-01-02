@@ -1,10 +1,11 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import type { AssetDisplayMetadata, AssetId, ChainId } from '@/core/chains/domain'
 import {
   parseOneClickDepositMemo,
   parseOneClickViewer,
   type OneClickOrder
-} from '@/core/services/near-intents/one-click-order'
+} from '@/core/transactions/one-click-order'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
@@ -76,12 +77,6 @@ export function getTransactionProtocolIntentKind(
   binding: TransactionProtocolBinding
 ): 'swap' | 'supply' | 'transfer' {
   return binding.userAction === 'transfer' ? 'transfer' : binding.kind
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function assertExactKeys(
@@ -207,6 +202,15 @@ export function parseNearIntentsTransactionBinding(value: unknown): NearIntentsT
   })
 }
 
+export function isPrivateWithdrawWalletChainId(chainId: string): boolean {
+  if (chainId.startsWith('eip155:')) return true
+  try {
+    return parseChainId(chainId).namespace === 'near'
+  } catch {
+    return false
+  }
+}
+
 function parseRheaAssetBinding(value: unknown, label: string): RheaSwapAssetBinding {
   if (!isRecord(value)) throw new Error(`${label} must be an object`)
   assertExactKeys(value, ['chainId', 'assetId', 'protocolChainId', 'protocolAssetId'], label)
@@ -304,8 +308,8 @@ export function parseRheaSwapTransactionBinding(value: unknown): RheaSwapTransac
   const destination = parseRheaDestinationBinding(value.destination)
   if (
     value.balanceTransfer === 'withdraw' &&
-    (!origin.chainId.startsWith('eip155:') ||
-      !destination.chainId.startsWith('eip155:') ||
+    (!isPrivateWithdrawWalletChainId(origin.chainId) ||
+      !isPrivateWithdrawWalletChainId(destination.chainId) ||
       (origin.chainId === destination.chainId
         ? origin.assetId !== destination.assetId
         : !value.isCrossChain))

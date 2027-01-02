@@ -1,28 +1,52 @@
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import {
   createNearIntentsSwapBinding,
   createQuoteDepositTransferClient,
   createRheaSwapBinding,
+  getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
+  resolveSelectedWalletOwnedQuoteAsset,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
   resolveRheaSwapDestinationIdentity,
-  selectWalletOwnedQuoteAssetExecution
-} from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+  selectWalletOwnedQuoteAssetExecution,
+  submitZcashQuoteDeposit
+} from '../../../src/services/swap/quote-deposit-transfer-client.ts'
+import {
+  cancelLedgerWalletSession,
+  completeRemoteLedgerWalletWork,
+  listLedgerWalletWork,
+  markLedgerWalletHostMounted,
+  subscribeLedgerWalletSession,
+  unmarkLedgerWalletHostMounted
+} from '../../../src/services/hardware/ledger-wallet-session.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
-import { mergeTokenCatalogs } from '../../../src/popup/services/swap-catalog-loading.ts'
-import { resolvePublicPrivateSendQuotePair } from '../../../src/popup/services/public-private-send-preview.ts'
+import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
+import { mergeTokenCatalogs } from '../../../src/services/swap/swap-catalog-loading.ts'
+import {
+  buildPublicPrivateSendPreviewRequest,
+  createPublicPrivateSendPreviewKey,
+  resolvePublicPrivateSendQuotePair
+} from '../../../src/services/workflows/send-privately.ts'
 import {
   isPreparedSwapFeeUnaffordable,
+  isPreparedSwapPrincipalUnaffordable,
+  preparedSwapNativePrincipalRaw,
   isPrivateSwapDestinationSupported,
+  filterConfidentialFundingSourceTokens,
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
+  canRestoreSwapApprovalSource,
+  resolveSwapApprovalDestination,
   resolveSwapReviewAction
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 
 const EVM_CHAIN_ID = 'eip155:1'
+const chains = createInitialProductChainRegistry('mainnet')
+const ethereum = chains.resolve(EVM_CHAIN_ID)
 const BITCOIN_CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93'
 const EVM_ASSET_ID = `${EVM_CHAIN_ID}/slip44:60`
 const USER_TOKEN_CONTRACT = '0x3333333333333333333333333333333333333333'
@@ -38,6 +62,238 @@ const MONAD_ASSET_ID = `${MONAD_CHAIN_ID}/slip44:268435779`
 const BSC_CHAIN_ID = 'eip155:56'
 const NEAR_CHAIN_ID = 'near:mainnet'
 const NEAR_ASSET_ID = `${NEAR_CHAIN_ID}/slip44:397`
+const WNEAR_ASSET_ID = `${NEAR_CHAIN_ID}/nep141:wrap.near`
+
+function depositAccount(walletSource) {
+  return {
+    active: true,
+    walletId: 'wallet',
+    accountId: 'account',
+    walletSource,
+    networks: [BITCOIN_CHAIN_ID, ZCASH_CHAIN_ID].map(id => ({
+      chain: chains.resolve(id),
+      addresses: []
+    }))
+  }
+}
+
+test('quote funding requires the active network, signing capability and Bitcoin address type', () => {
+  const account = depositAccount({
+    kind: 'hardware',
+    hardware: { vendor: 'ledger', capabilities: ['bitcoin'] }
+  })
+  expect(getQuoteDepositCapabilities(account, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: true,
+    zcash: { supported: false }
+  })
+  expect(getQuoteDepositCapabilities(account, 'mainnet', 'p2tr').bitcoin).toBe(false)
+  expect(getQuoteDepositCapabilities(account, 'testnet', 'p2wpkh').bitcoin).toBe(false)
+  const imported = depositAccount({
+    kind: 'private-key',
+    chainFamily: 'bip122',
+    bitcoinNetwork: 'testnet'
+  })
+  expect(getQuoteDepositCapabilities(imported, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: false, messageSigning: false }
+  })
+  const software = depositAccount({ kind: 'software' })
+  expect(getQuoteDepositCapabilities(software, 'mainnet', 'p2tr').bitcoin).toBe(true)
+  expect(
+    getQuoteDepositCapabilities({ ...software, active: false }, 'mainnet', 'p2tr')
+  ).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: false }
+  })
+})
+
+test('ZEC deposits bind the reviewed account and never fall back from PCZT to local sending', async () => {
+  const scope = { network: 'mainnet', walletId: 'wallet', accountId: 'account' }
+  const payment = {
+    to: 'deposit',
+    amount: '1',
+    from: 'source',
+    fromType: 'shielded',
+    fee: '0.0001',
+    quoteBinding: { provider: 'rhea-cross-chain-dex', depositAddress: 'deposit' }
+  }
+  const sent = []
+  const submit = (account, overrides = {}, interact = () => assert.fail('Unexpected signer')) =>
+    submitZcashQuoteDeposit(
+      { ...scope, account },
+      { ...payment, ...overrides },
+      async input => {
+        sent.push(input)
+        return { step: 'success' }
+      },
+      interact
+    )
+  const hardware = depositAccount({
+    kind: 'hardware',
+    hardware: { vendor: 'keystone', capabilities: ['zcash'] }
+  })
+  expect(getQuoteDepositCapabilities(hardware, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: true, messageSigning: false, restrictedDestinations: false }
+  })
+  await expect(submit(hardware)).resolves.toEqual({ step: 'refresh-fee' })
+  await expect(
+    submit(hardware, { feeQuoteId: 'fee-quote', marginalFeeZats: 10000 }, async request => {
+      expect(request).toMatchObject({
+        kind: 'swap',
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        to: payment.to,
+        quoteBinding: payment.quoteBinding,
+        feeQuoteId: 'fee-quote'
+      })
+      return { status: 'success', txHash: 'tx-hash', accountKey: 'mainnet_wallet_other' }
+    })
+  ).rejects.toThrow(/account changed/)
+  await expect(submit(hardware, { fromType: 'transparent' })).rejects.toThrow(/Transparent/)
+  await expect(
+    submit(hardware, {
+      quoteBinding: {
+        provider: 'near-intents',
+        depositAddress: payment.to,
+        recipientType: 'CONFIDENTIAL_INTENTS',
+        fundingSource: 'shielded'
+      }
+    })
+  ).rejects.toThrow(/unavailable/)
+  const software = depositAccount({ kind: 'software' })
+  await expect(submit({ ...software, accountId: 'other' })).rejects.toThrow(/account changed/)
+  await expect(submit(software, { to: 'other' })).rejects.toThrow(/quote changed/)
+  await expect(submit(software)).resolves.toEqual({ step: 'success' })
+  expect(sent).toEqual([
+    { ...payment, txType: 'swap', expectedAccountKey: 'mainnet_wallet_account' }
+  ])
+})
+
+test('Ledger ZEC swap submission returns the local transaction id created for the broadcast', async () => {
+  const accountKey = 'mainnet_wallet_account'
+  const transactionId = 'tx-ledger-swap'
+  const txHash = 'ledger-swap-hash'
+  const sessionStore = new Map()
+  const originalChrome = globalThis.chrome
+  const originalIndexedDb = globalThis.indexedDB
+  globalThis.chrome = {
+    storage: {
+      session: {
+        async set(values) {
+          for (const [key, value] of Object.entries(values)) sessionStore.set(key, value)
+        },
+        async get(key) {
+          if (typeof key === 'string') {
+            return sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {}
+          }
+          return {}
+        }
+      }
+    }
+  }
+  globalThis.indexedDB = {
+    open() {
+      const request = {}
+      queueMicrotask(() => {
+        request.result = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            return {
+              objectStore() {
+                return {
+                  get() {
+                    const read = {}
+                    queueMicrotask(() => {
+                      read.result = [
+                        {
+                          id: transactionId,
+                          txHash,
+                          status: 'pending',
+                          type: 'swap',
+                          amount: '1',
+                          to: 'deposit',
+                          from: 'source',
+                          fromType: 'shielded',
+                          fee: '0.0001',
+                          timestamp: 1,
+                          network: 'mainnet',
+                          quoteBinding: {
+                            provider: 'rhea-cross-chain-dex',
+                            depositAddress: 'deposit',
+                            quoteHandle: 'rhea-quote:ledger'
+                          }
+                        }
+                      ]
+                      read.onsuccess()
+                    })
+                    return read
+                  }
+                }
+              }
+            }
+          },
+          close() {}
+        }
+        request.onsuccess()
+      })
+      return request
+    }
+  }
+
+  markLedgerWalletHostMounted()
+  const completed = new Set()
+  const stop = subscribeLedgerWalletSession(() => {
+    queueMicrotask(() => {
+      for (const work of listLedgerWalletWork()) {
+        if (completed.has(work.id)) continue
+        completed.add(work.id)
+        completeRemoteLedgerWalletWork(work.id, txHash)
+      }
+    })
+  })
+
+  try {
+    const ledger = depositAccount({
+      kind: 'hardware',
+      hardware: { vendor: 'ledger', capabilities: ['zcash'] }
+    })
+    await expect(
+      submitZcashQuoteDeposit(
+        { network: 'mainnet', walletId: 'wallet', accountId: 'account', account: ledger },
+        {
+          to: 'deposit',
+          amount: '1',
+          from: 'source',
+          fromType: 'shielded',
+          fee: '0.0001',
+          marginalFeeZats: 5000,
+          feeQuoteId: 'fee-1',
+          quoteBinding: {
+            provider: 'rhea-cross-chain-dex',
+            depositAddress: 'deposit',
+            quoteHandle: 'rhea-quote:ledger'
+          }
+        },
+        async () => {
+          throw new Error('software send must not run')
+        }
+      )
+    ).resolves.toEqual({
+      step: 'success',
+      txHash,
+      transactionId,
+      accountKey,
+      monitored: true
+    })
+  } finally {
+    stop()
+    cancelLedgerWalletSession()
+    unmarkLedgerWalletHostMounted()
+    globalThis.chrome = originalChrome
+    globalThis.indexedDB = originalIndexedDb
+  }
+})
 
 function portfolio() {
   const evmChain = {
@@ -97,7 +353,7 @@ const receiveTargets = {
   accountId: 'account:test',
   targets: [
     {
-      chain: { id: EVM_CHAIN_ID },
+      chain: ethereum,
       kind: 'evm',
       address: '0x1111111111111111111111111111111111111111'
     },
@@ -141,6 +397,83 @@ function review(transactionId, fingerprint = 'a'.repeat(64)) {
     graph: { root: { id: transactionId } },
     review: { payloadFingerprint: { digestHex: fingerprint } }
   }
+}
+
+function bindApproval(context, prepared, calls, mode) {
+  const previous = { chrome: globalThis.chrome, flags: globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ }
+  context.after(() => {
+    globalThis.chrome = previous.chrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previous.flags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm', 'chain.bitcoin']
+  const { family, source, review } = prepared
+  const chainId = source.chain.chain.id
+  const { keyDomainId: walletId, accountId } = portfolio().scope
+  const address =
+    family === 'evm'
+      ? { scheme: 'evm', value: '0x1111111111111111111111111111111111111111' }
+      : { scheme: 'bitcoin-p2wpkh', value: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu' }
+  const privateExecutionAddress = '0x3333333333333333333333333333333333333333'
+  const network = {
+    chainId,
+    addresses: [{ ...address, privacy: 'transparent', preferredForReceive: true }],
+    ...(mode === 'private' ? { privateExecutionAddress } : {})
+  }
+  const account = {
+    walletId,
+    accountId,
+    walletDisplayName: 'Wallet',
+    accountDisplayName: 'Account',
+    walletSource: { kind: 'software' },
+    accountIndex: 0,
+    active: true,
+    networks: [network]
+  }
+  const { id } = review.graph.root
+  const segment = {
+    id: 'segment:quote',
+    transactionId: id,
+    role: 'origin',
+    target: { kind: 'onchain', chainId },
+    status: 'broadcast',
+    requiredForFinality: true,
+    dependsOn: [],
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 0
+  }
+  const root = {
+    id,
+    scope: portfolio().scope,
+    kind: 'transfer',
+    status: 'broadcast',
+    segmentIds: [segment.id],
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 0
+  }
+  const sender = { address: mode === 'private' ? privateExecutionAddress : address.value, chainId }
+  review.graph = { root: { ...root, intent: { sender } }, segments: [segment] }
+  review.review.chainId = chainId
+  globalThis.chrome = {
+    runtime: {
+      onMessage: { addListener() {} },
+      async sendMessage(message) {
+        if (message.type === 'GET_ACCOUNT_NETWORKS')
+          return {
+            result: {
+              generationId: 'storage-v2:generation:quote',
+              mainKeyDomainId: walletId,
+              accounts: [account]
+            }
+          }
+        expect(message.type).toBe(`APPROVE_${family.toUpperCase()}_TRANSFER`)
+        calls.push(['approve', message.transactionId, message.payloadFingerprint])
+        return { result: { status: 'broadcast', graph: { root, segments: [segment] } } }
+      }
+    }
+  }
+  return { network: 'mainnet', walletId, accountId }
 }
 
 function nearIntentsBinding(source, depositAddress, amountRaw) {
@@ -231,7 +564,7 @@ test.describe('quote deposit transfer client', () => {
   test('requires the native balance to cover the prepared EVM value and maximum network fee', () => {
     const prepared = {
       family: 'evm',
-      source: { networkFeeAsset: { balance: { availableRaw: '100' } } },
+      source: { family: 'evm', networkFeeAsset: { balance: { availableRaw: '100' } } },
       review: {
         review: {
           summary: {
@@ -247,6 +580,14 @@ test.describe('quote deposit transfer client', () => {
     prepared.review.review.summary.fields.valueWei = '0'
     prepared.review.review.summary.fields.maximumFeeWei = '101'
     expect(isPreparedSwapFeeUnaffordable(prepared)).toBe(true)
+    // Missing gas alone must not block a Gas Station payment.
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(false)
+    prepared.review.review.summary.fields.valueWei = '100'
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(false)
+    prepared.review.review.summary.fields.valueWei = '101'
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(true)
+    expect(preparedSwapNativePrincipalRaw(prepared)).toBe('101')
+    expect(preparedSwapNativePrincipalRaw(null)).toBe(null)
   })
 
   test('preserves protocol identifiers with underscores in canonical destination asset IDs', () => {
@@ -306,6 +647,182 @@ test.describe('quote deposit transfer client', () => {
     )
   })
 
+  test('matches a NEAR Incognito deposit without treating it as an EVM funding asset', () => {
+    const model = portfolio()
+    const fungibleAssetId = `${NEAR_CHAIN_ID}/nep141:token.near`
+    model.assets.push({
+      asset: {
+        id: fungibleAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'token.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'TOK', decimals: 18 }
+    })
+    const near = {
+      ...token('nep141:wrap.near', 'near', 24),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'wrap.near',
+      contractAddress: null,
+      isNative: true,
+      symbol: 'NEAR'
+    }
+    const fungible = {
+      ...token('nep141:token.near', 'near', 18),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'token.near',
+      contractAddress: 'token.near',
+      isNative: false,
+      symbol: 'TOK'
+    }
+    const eth = {
+      ...token('nep141:eth.omft.near', 'eth', 18),
+      tokenListChainId: 1,
+      rheaChainId: '1',
+      isNative: true
+    }
+    const input = {
+      tokens: [eth, near, fungible],
+      destinationChain: 'near',
+      destinationAsset: NEAR_ASSET_ID,
+      portfolio: model,
+      receiveTargets
+    }
+    expect(resolveConfidentialFundingDestinationToken(input)).toBe(near)
+    expect(
+      resolveConfidentialFundingDestinationToken({ ...input, destinationAsset: fungibleAssetId })
+    ).toBe(fungible)
+    expect(resolveConfidentialFundingDestinationToken({ ...input, destinationAsset: null })).toBe(
+      near
+    )
+    expect(
+      resolveConfidentialFundingDestinationToken({ ...input, destinationChain: '1' })
+    ).toBeNull()
+    expect(
+      filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, 'near')
+    ).toEqual([near])
+    expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, '1')).toEqual([
+      eth
+    ])
+    expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets)).toEqual([eth])
+    expect(
+      filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, '56', NEAR_ASSET_ID)
+    ).toEqual([near])
+    expect(
+      filterConfidentialFundingSourceTokens(
+        [eth, near],
+        model,
+        receiveTargets,
+        'near',
+        EVM_ASSET_ID
+      )
+    ).toEqual([eth])
+  })
+
+  function nearWrapCatalogRow(isNative) {
+    return {
+      ...token('nep141:wrap.near', 'near', 24),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'wrap.near',
+      contractAddress: isNative ? null : 'wrap.near',
+      isNative,
+      symbol: isNative ? 'NEAR' : 'wNEAR'
+    }
+  }
+
+  function portfolioWithWrappedNear(model = portfolio()) {
+    model.assets.push({
+      asset: {
+        id: WNEAR_ASSET_ID,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'wrap.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'wNEAR', decimals: 24 }
+    })
+    return model
+  }
+
+  test('selects the native NEAR confidential destination when a wNEAR row shares its asset id', () => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const select = tokens =>
+      resolveConfidentialFundingDestinationToken({
+        tokens,
+        destinationChain: 'near',
+        destinationAsset: NEAR_ASSET_ID,
+        portfolio: model,
+        receiveTargets
+      })
+    expect(select([native, wrapped])).toBe(native)
+    expect(select([wrapped, native])).toBe(native)
+  })
+
+  test('selects the wNEAR confidential destination when it shares the native NEAR asset id', () => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const select = tokens =>
+      resolveConfidentialFundingDestinationToken({
+        tokens,
+        destinationChain: 'near',
+        destinationAsset: WNEAR_ASSET_ID,
+        portfolio: model,
+        receiveTargets
+      })
+    expect(select([native, wrapped])).toBe(wrapped)
+    expect(select([wrapped, native])).toBe(wrapped)
+  })
+
+  test('keeps native NEAR and wNEAR as NEAR-family confidential funding sources', () => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    expect(
+      filterConfidentialFundingSourceTokens([native, wrapped], model, receiveTargets, 'near')
+    ).toEqual([native, wrapped])
+  })
+
+  test('locks the requested NEAR row when native NEAR and wNEAR share a route address', () => {
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedAssetId: NEAR_ASSET_ID,
+        sourceTokens: [wrapped, native],
+        walletSourceTokens: [wrapped, native]
+      })
+    ).toBe(native)
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedAssetId: WNEAR_ASSET_ID,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [native, wrapped]
+      })
+    ).toBe(wrapped)
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedAssetId: NEAR_ASSET_ID,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [wrapped]
+      })
+    ).toBeNull()
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedAssetId: WNEAR_ASSET_ID,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [native]
+      })
+    ).toBeNull()
+  })
+
   test('never falls back from a locked BNB transfer to a different wallet asset', () => {
     const bnb = {
       ...token('nep245:v2_1.omni.hot.tg:56_11111111111111111111', 'bsc', 18),
@@ -324,14 +841,14 @@ test.describe('quote deposit transfer client', () => {
 
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: bnb,
+        requestedAssetId: bnb.assetId,
         sourceTokens: [usdc, bnb],
         walletSourceTokens: [usdc, bnb]
       })
     ).toBe(bnb)
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: bnb,
+        requestedAssetId: bnb.assetId,
         sourceTokens: [usdc],
         walletSourceTokens: [usdc]
       })
@@ -445,9 +962,6 @@ test.describe('quote deposit transfer client', () => {
       prepareTransfer: async () => {
         throw new Error('unexpected prepare')
       },
-      approveTransfer: async () => {
-        throw new Error('unexpected approve')
-      },
       rejectTransfer: async () => {
         throw new Error('unexpected reject')
       }
@@ -456,9 +970,6 @@ test.describe('quote deposit transfer client', () => {
       prepareTransfer: async (intent, options) => {
         calls.push([family, intent, options])
         return review(`transaction:${family}:quote`)
-      },
-      approveTransfer: async () => {
-        throw new Error('unexpected approve')
       },
       rejectTransfer: async () => {
         throw new Error('unexpected reject')
@@ -519,9 +1030,6 @@ test.describe('quote deposit transfer client', () => {
           calls.push(['estimate', intent, options])
           return { maximumFeeWei: '21000', amountIndependent: true }
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
-        },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
           return { root: { id: transactionId } }
@@ -530,9 +1038,6 @@ test.describe('quote deposit transfer client', () => {
       bitcoin: {
         prepareTransfer: async () => {
           throw new Error('unexpected Bitcoin prepare')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected Bitcoin approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected Bitcoin reject')
@@ -574,8 +1079,16 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async intent => {
           if (BigInt(intent.amountRaw) + 720n > 1000n) throw new Error('Insufficient funds')
           return {
-            graph: { root: { id: 'near-max', intent: { feeLimit: { amountRaw: '700' } } } },
-            debit: { maximumFeeRaw: '700', storageReserveRaw: '20' },
+            graph: {
+              root: {
+                id: 'near-max',
+                intent: {
+                  feeLimit: { amountRaw: '700' },
+                  networkFee: { amountRaw: '5' }
+                }
+              }
+            },
+            debit: { maximumFeeRaw: '700', storageReserveRaw: '20', attachedDepositsRaw: '0' },
             review: {
               summary: {
                 schema: 'near.transaction.v1',
@@ -596,7 +1109,7 @@ test.describe('quote deposit transfer client', () => {
     }
     await expect(
       client.estimateMaximum({ source, depositAddress: 'alice.near' })
-    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '700' })
+    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5', maximumFeeRaw: '700' })
     expect(rejected).toEqual(['near-max'])
   })
 
@@ -772,6 +1285,7 @@ test.describe('quote deposit transfer client', () => {
     const calls = []
     const source = {
       family: 'bitcoin',
+      bitcoinAddressType: 'p2tr',
       asset: {
         asset: { id: BITCOIN_ASSET_ID, kind: 'native' },
         balance: { availableRaw: '100000' }
@@ -782,9 +1296,6 @@ test.describe('quote deposit transfer client', () => {
       evm: {
         prepareTransfer: async () => {
           throw new Error('unexpected EVM prepare')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected EVM approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected EVM reject')
@@ -805,9 +1316,6 @@ test.describe('quote deposit transfer client', () => {
             }
           }
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
-        },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
           return { root: { id: transactionId } }
@@ -827,7 +1335,7 @@ test.describe('quote deposit transfer client', () => {
       [
         'prepare',
         { recipient: 'bc1qdestination', amount: { mode: 'max' } },
-        { bitcoinAddressType: undefined, feeTier: 'low' }
+        { bitcoinAddressType: 'p2tr', feeTier: 'low' }
       ],
       ['reject', 'transaction:bitcoin:max']
     ])
@@ -865,9 +1373,43 @@ test.describe('quote deposit transfer client', () => {
     ).toBeNull()
   })
 
+  test('keeps a mapped receive-only asset available as a destination without offering deposits', () => {
+    const readOnlyChain = {
+      id: 'tron:mainnet',
+      family: 'tron',
+      capabilities: { transaction: { status: 'unavailable' } }
+    }
+    const readOnlyAsset = {
+      asset: { id: 'tron:mainnet/slip44:195', chainId: readOnlyChain.id, kind: 'native' },
+      metadata: { symbol: 'TRX', decimals: 6 }
+    }
+    const readOnlyToken = token('nep141:trx.omft.near', 'tron', 6)
+    const readOnlyTarget = { chain: readOnlyChain, kind: 'tron', address: 'TTestAddress' }
+    const snapshot = portfolio()
+    const extendedPortfolio = {
+      ...snapshot,
+      chains: [...snapshot.chains, { chain: readOnlyChain }],
+      assets: [...snapshot.assets, readOnlyAsset]
+    }
+    const targets = { ...receiveTargets, targets: [...receiveTargets.targets, readOnlyTarget] }
+    const assetMappings = [
+      ...mappings,
+      { assetId: readOnlyAsset.asset.id, protocolAssetId: readOnlyToken.assetId }
+    ]
+
+    const resolve = candidate =>
+      resolveWalletOwnedQuoteAsset(candidate, extendedPortfolio, targets, assetMappings)
+    expect(resolve(readOnlyToken)).toBeNull()
+    expect(resolve(token('nep141:eth.omft.near', 'eth', 18))).toMatchObject({ family: 'evm' })
+    expect(
+      resolveWalletQuoteReceiveTarget(readOnlyToken, extendedPortfolio, targets, assetMappings)
+    ).toEqual(readOnlyTarget)
+  })
+
   test('selects an exact Main or Private EVM balance and binds the Private Execution Address', () => {
     const source = {
       family: 'evm',
+      chain: { chain: ethereum },
       refundAddress: '0x1111111111111111111111111111111111111111',
       asset: {
         asset: { id: USER_TOKEN_ASSET_ID, kind: 'token' },
@@ -902,7 +1444,7 @@ test.describe('quote deposit transfer client', () => {
       selectWalletOwnedQuoteAssetExecution(
         source,
         'private',
-        '0x9999999999999999999999999999999999999999'
+        new Map([[EVM_CHAIN_ID, '0x9999999999999999999999999999999999999999']])
       )
     ).toMatchObject({
       refundAddress: '0x9999999999999999999999999999999999999999',
@@ -910,6 +1452,13 @@ test.describe('quote deposit transfer client', () => {
       networkFeeAsset: { balance: { availableRaw: '20' } }
     })
     expect(selectWalletOwnedQuoteAssetExecution(source, 'private')).toBeNull()
+    expect(
+      selectWalletOwnedQuoteAssetExecution(
+        source,
+        'private',
+        new Map([[BSC_CHAIN_ID, `0x${'9'.repeat(40)}`]])
+      )
+    ).toBeNull()
   })
 
   test('lists every wallet-owned Intents source without admitting unsupported chains or assets', () => {
@@ -943,6 +1492,61 @@ test.describe('quote deposit transfer client', () => {
         mappings
       }).map(candidate => candidate.blockchain)
     ).toEqual(['eth', 'btc', 'eth'])
+  })
+
+  test('resolves a selected NEAR catalog token at zero when the portfolio omitted it', () => {
+    const eth = {
+      ...token('nep141:eth.bridge.near', 'near', 18),
+      rheaChainId: 'near',
+      contractAddress: 'eth.bridge.near',
+      symbol: 'ETH'
+    }
+    const model = portfolio()
+    expect(resolveWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)).toBeNull()
+    expect(
+      listWalletSwapSourceTokens([eth], model, receiveTargets, {
+        includeZcash: false,
+        mappings
+      })
+    ).toEqual([])
+    expect(
+      resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)
+    ).toMatchObject({
+      family: 'near',
+      sourceAssetId: 'nep141:eth.bridge.near',
+      refundAddress: 'alice.near',
+      asset: {
+        asset: { id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near` },
+        metadata: { decimals: 18 },
+        balance: {
+          availableRaw: '0',
+          mainRaw: '0',
+          privateOnchainRaw: '0'
+        }
+      },
+      networkFeeAsset: { asset: { id: NEAR_ASSET_ID } }
+    })
+
+    const held = {
+      asset: {
+        id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near`,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'eth.bridge.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'ETH', decimals: 18 },
+      balance: {
+        availableRaw: '2963',
+        mainRaw: '2963',
+        privateOnchainRaw: '0'
+      }
+    }
+    model.assets.push(held)
+    expect(
+      resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)?.asset.balance
+        .availableRaw
+    ).toBe('2963')
   })
 
   test('resolves a managed destination address even when the destination Token is not enabled', () => {
@@ -1068,6 +1672,56 @@ test.describe('quote deposit transfer client', () => {
     ).toBe(false)
   })
 
+  test('restores an approval only for its original EVM owner and an approval-capable chain', () => {
+    const asset = { ...token(USER_TOKEN_PROTOCOL_ASSET, 'eth', 6), rheaChainId: '1' }
+    const account = {
+      ...depositAccount({ kind: 'software' }),
+      networks: [{ chain: ethereum, addresses: [] }]
+    }
+    const record = {
+      owner: receiveTargets.targets[0].address,
+      chainId: EVM_CHAIN_ID,
+      network: 'mainnet',
+      sourceMode: 'main'
+    }
+    const restore = (changes, current = account) =>
+      canRestoreSwapApprovalSource(
+        { ...record, ...changes },
+        asset,
+        current,
+        portfolio(),
+        receiveTargets,
+        new Map()
+      )
+    expect(restore({})).toBe(true)
+    expect(restore({ owner: `0x${'ab'.repeat(20)}` })).toBe(false)
+    expect(restore({ chainId: BSC_CHAIN_ID })).toBe(false)
+    expect(restore({}, { ...account, networks: [] })).toBe(false)
+  })
+
+  test('restores only the reviewed managed recipient for a private swap approval', () => {
+    const evm = { ...token('nep141:eth.omft.near', 'eth', 18), rheaChainId: '1' }
+    const zec = { ...token('nep141:zec.omft.near', 'zec', 8), rheaChainId: 'zcash' }
+    const privateAddress = `0x${'ab'.repeat(20)}`
+    const restore = (asset, recipientAddress, customRecipient = false) =>
+      resolveSwapApprovalDestination(
+        { destinationMode: 'private', recipientAddress, customRecipient },
+        asset,
+        portfolio(),
+        receiveTargets,
+        new Map([[EVM_CHAIN_ID, privateAddress]]),
+        [
+          { type: 'shielded', address: 'u1own' },
+          { type: 'transparent', address: 't1own' }
+        ]
+      )
+    expect(restore(evm, `0x${'AB'.repeat(20)}`)).not.toBeNull()
+    expect(restore(evm, privateAddress, true)).toBeNull()
+    expect(restore(evm, `0x${'11'.repeat(20)}`)).toBeNull()
+    expect(restore(zec, 'u1own')).toEqual({ zcashType: 'shielded' })
+    expect(restore(zec, 't1own')).toBeNull()
+  })
+
   test('builds a same-asset quote pair for a wallet ERC-20 absent from the RHEA catalog', () => {
     const model = portfolio()
     model.assets[0].balance = { mainRaw: '1000000000000000000' }
@@ -1104,6 +1758,180 @@ test.describe('quote deposit transfer client', () => {
     })
     expect(withMismatchedCatalog?.sourceToken.rheaAddress).toBe(USER_TOKEN_CONTRACT)
     expect(withMismatchedCatalog?.sourceToken.contractAddress).toBe(USER_TOKEN_CONTRACT)
+  })
+
+  test('pairs a NEAR mainnet asset with its direct catalog token', () => {
+    const model = portfolioWithWrappedNear()
+    const usdtAssetId = `${NEAR_CHAIN_ID}/nep141:usdt.tether-token.near`
+    model.assets.push({
+      asset: {
+        id: usdtAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'usdt.tether-token.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'USDT', decimals: 6 }
+    })
+    for (const asset of model.assets) {
+      if (asset.asset.chainId === NEAR_CHAIN_ID) asset.balance = { mainRaw: '1000' }
+    }
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const usdt = {
+      ...token('nep141:usdt.tether-token.near', 'near', 6),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'usdt.tether-token.near',
+      contractAddress: 'usdt.tether-token.near',
+      isNative: false,
+      symbol: 'USDT',
+      sources: []
+    }
+    const nearPair = (
+      assetId,
+      sourceTokens = [native, wrapped, usdt],
+      destinationTokens = sourceTokens
+    ) =>
+      resolvePublicPrivateSendQuotePair({
+        assetId,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens,
+        destinationTokens
+      })
+    const nativePair = nearPair(NEAR_ASSET_ID)
+    expect(nativePair?.sourceToken).toBe(native)
+    expect(nativePair?.destinationToken).toBe(native)
+    expect(nearPair(WNEAR_ASSET_ID)?.sourceToken).toBe(wrapped)
+    expect(nearPair(usdtAssetId)?.sourceToken).toBe(usdt)
+    expect(nearPair(NEAR_ASSET_ID, [native], [])?.destinationToken).toBe(native)
+    expect(
+      resolvePublicPrivateSendQuotePair({
+        assetId: NEAR_ASSET_ID,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'Alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens: [native],
+        destinationTokens: [native]
+      })
+    ).toBeNull()
+    const bridgeAssetId = `${NEAR_CHAIN_ID}/nep141:usdc.omft.near`
+    model.assets.push({
+      asset: {
+        id: bridgeAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'usdc.omft.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'USDC', decimals: 6 },
+      balance: { mainRaw: '1' }
+    })
+    expect(
+      resolvePublicPrivateSendQuotePair({
+        assetId: bridgeAssetId,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens: [
+          {
+            ...token('nep141:usdc.omft.near', 'near', 6),
+            rheaChainId: 'near',
+            rheaAddress: 'usdc.omft.near',
+            contractAddress: 'usdc.omft.near',
+            isNative: false,
+            symbol: 'USDC',
+            sources: []
+          }
+        ],
+        destinationTokens: []
+      })
+    ).toBeNull()
+
+    const amountRaw = `1${'0'.repeat(24)}`
+    const previewInput = {
+      network: 'mainnet',
+      walletId: 'wallet:test',
+      accountId: 'account:test',
+      endpointKey: 'rpc',
+      portfolioWalletId: 'wallet:test',
+      portfolioAccountId: 'account:test',
+      assetId: NEAR_ASSET_ID,
+      assetReference: '397',
+      assetDecimals: 24,
+      chainId: NEAR_CHAIN_ID,
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      amount: '1',
+      amountRaw,
+      slippage: 1,
+      quoteMode: 'best-price',
+      feeSelectionKey: 'standard',
+      sourceToken: nativePair.sourceToken,
+      destinationToken: nativePair.destinationToken
+    }
+    const preview = buildPublicPrivateSendPreviewRequest(previewInput)
+    expect(preview?.request).toMatchObject({
+      fromChain: 'near',
+      toChain: 'near',
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      confidentiality: 'basic',
+      amountIn: amountRaw,
+      swapType: 'EXACT_INPUT'
+    })
+    const coverPreview = buildPublicPrivateSendPreviewRequest({
+      ...previewInput,
+      swapType: 'EXACT_OUTPUT'
+    })
+    expect(coverPreview?.request).toMatchObject({
+      fromChain: 'near',
+      toChain: 'near',
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      confidentiality: 'basic',
+      amountIn: amountRaw,
+      swapType: 'EXACT_OUTPUT'
+    })
+    expect(coverPreview?.key).not.toBe(preview.key)
+    expect(JSON.parse(preview.key).slice(8, 10)).toEqual(['alice.near', 'bob.near'])
+    const switched = { ...previewInput, accountId: 'account:other' }
+    expect(createPublicPrivateSendPreviewKey(switched)).toBeNull()
+    const nextKey = createPublicPrivateSendPreviewKey({
+      ...switched,
+      portfolioAccountId: switched.accountId
+    })
+    expect(nextKey).not.toBeNull()
+    expect(nextKey).not.toBe(preview.key)
+    expect(createPublicPrivateSendPreviewKey({ ...previewInput, sender: 'Alice.near' })).toBeNull()
+    const evmSender = `0x${'A'.repeat(40)}`
+    const evmRecipient = `0x${'B'.repeat(40)}`
+    const evmKey = createPublicPrivateSendPreviewKey({
+      network: 'mainnet',
+      walletId: 'wallet:test',
+      accountId: 'account:test',
+      endpointKey: 'rpc',
+      portfolioWalletId: 'wallet:test',
+      portfolioAccountId: 'account:test',
+      assetId: EVM_ASSET_ID,
+      assetReference: '60',
+      assetDecimals: 18,
+      chainId: EVM_CHAIN_ID,
+      sender: evmSender,
+      recipient: evmRecipient,
+      amountRaw: '1',
+      slippage: 1,
+      quoteMode: 'fast',
+      feeSelectionKey: 'standard'
+    })
+    expect(evmKey).toContain(evmSender.toLowerCase())
+    expect(evmKey).not.toContain(evmSender)
+    expect(evmKey).toContain(evmRecipient)
   })
 
   test('maps an Asset details wallet ID back to its Intents Swap source', () => {
@@ -1243,7 +2071,7 @@ test.describe('quote deposit transfer client', () => {
     })
   })
 
-  test('routes EVM quote deposits through prepare, fingerprint-bound approve, and reject', async () => {
+  test('routes EVM quote deposits through prepare, fingerprint-bound approve, and reject', async context => {
     const calls = []
     const evmReview = review('transaction:evm:quote')
     const client = createQuoteDepositTransferClient({
@@ -1251,10 +2079,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async (intent, protocol) => {
           calls.push(['prepare', intent, protocol])
           return evmReview
-        },
-        approveTransfer: async (transactionId, fingerprint) => {
-          calls.push(['approve', transactionId, fingerprint])
-          return { status: 'broadcast', graph: { root: { id: transactionId } } }
         },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
@@ -1264,9 +2088,6 @@ test.describe('quote deposit transfer client', () => {
       bitcoin: {
         prepareTransfer: async () => {
           throw new Error('unexpected Bitcoin prepare')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected Bitcoin approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected Bitcoin reject')
@@ -1293,7 +2114,14 @@ test.describe('quote deposit transfer client', () => {
       nearIntentsBinding: binding,
       executionMode: 'private'
     })
-    await client.approve(prepared)
+    const scope = bindApproval(context, prepared, calls, 'private')
+    await expect(
+      client.approve(prepared, { ...scope, accountId: 'account:other' }, 'private')
+    ).rejects.toThrow(/Unknown or ambiguous/)
+    await expect(client.approve(prepared, scope, 'main')).rejects.toThrow(
+      /Transfer review does not match/
+    )
+    await client.approve(prepared, scope, 'private')
     await client.reject(prepared)
 
     expect(calls).toEqual([
@@ -1449,16 +2277,13 @@ test.describe('quote deposit transfer client', () => {
     expect(() => create({ deadline: '2026-08-10T23:59:59.000Z' })).toThrow(/expired/)
   })
 
-  test('routes Bitcoin quote deposits as exact-value PSBT transfers', async () => {
+  test('routes Bitcoin quote deposits as exact-value PSBT transfers', async context => {
     const calls = []
     const bitcoinReview = review('transaction:bitcoin:quote', 'b'.repeat(64))
     const client = createQuoteDepositTransferClient({
       evm: {
         prepareTransfer: async () => {
           throw new Error('unexpected EVM prepare')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected EVM approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected EVM reject')
@@ -1468,10 +2293,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async (intent, protocol) => {
           calls.push(['prepare', intent, protocol])
           return bitcoinReview
-        },
-        approveTransfer: async (transactionId, fingerprint) => {
-          calls.push(['approve', transactionId, fingerprint])
-          return { status: 'broadcast', graph: { root: { id: transactionId } } }
         },
         rejectTransfer: async transactionId => ({ root: { id: transactionId } })
       }
@@ -1493,13 +2314,18 @@ test.describe('quote deposit transfer client', () => {
     expect(source).not.toBeNull()
 
     const binding = nearIntentsBinding(source, 'bc1qdestination', '1200')
-    const prepared = await client.prepare({
+    const deposit = {
       source,
       depositAddress: 'bc1qdestination',
       amountRaw: '1200',
       nearIntentsBinding: binding
-    })
-    await client.approve(prepared)
+    }
+    const privateDeposit = { ...deposit, executionMode: 'private' }
+    await expect(client.estimateMaximum(privateDeposit)).rejects.toThrow(/public account/)
+    await expect(client.prepare(privateDeposit)).rejects.toThrow(/public account/)
+    const prepared = await client.prepare(deposit)
+    const scope = bindApproval(context, prepared, calls, 'main')
+    await client.approve(prepared, scope, 'main')
 
     expect(calls).toEqual([
       [
@@ -1514,6 +2340,54 @@ test.describe('quote deposit transfer client', () => {
     ])
   })
 
+  test('rejects unsupported and mismatched quote routes before invoking a wallet', async context => {
+    const calls = []
+    const previousChrome = globalThis.chrome
+    context.after(() => {
+      globalThis.chrome = previousChrome
+    })
+    globalThis.chrome = { runtime: { sendMessage: async message => calls.push(message.type) } }
+    const { keyDomainId: walletId, accountId } = portfolio().scope
+    const scope = { network: 'mainnet', walletId, accountId }
+    const wallet = {
+      prepareTransfer: async () => calls.push('prepare'),
+      rejectTransfer: async () => calls.push('reject')
+    }
+    const client = createQuoteDepositTransferClient({ bitcoin: wallet, evm: wallet })
+    const source = resolveWalletOwnedQuoteAsset(
+      token('nep141:eth.omft.near', 'eth', 18),
+      portfolio(),
+      receiveTargets,
+      mappings
+    )
+    const depositAddress = '0x2222222222222222222222222222222222222222'
+    const input = { source, depositAddress, amountRaw: '1' }
+    const binding = nearIntentsBinding(source, depositAddress, '1')
+    for (const family of ['zcash', 'unknown', 'constructor', 'bitcoin']) {
+      const invalid = { ...input, source: { ...source, family } }
+      await expect(client.estimateMaximum(invalid)).rejects.toThrow(/unavailable/)
+      await expect(client.prepare({ ...invalid, nearIntentsBinding: binding })).rejects.toThrow(
+        /unavailable/
+      )
+      const prepared = { family, source, review: review('transaction:evm:quote') }
+      await expect(client.approve(prepared, scope, 'main')).rejects.toThrow(/unavailable/)
+      await expect(client.reject(prepared)).rejects.toThrow(/unavailable/)
+    }
+    const mismatched = { family: 'evm', source, review: review('transaction:evm:quote') }
+    mismatched.review.review.chainId = 'eip155:10'
+    await expect(client.approve(mismatched, scope, 'main')).rejects.toThrow(/unavailable/)
+    await expect(client.reject(mismatched)).rejects.toThrow(/unavailable/)
+    const bitcoinOnly = createQuoteDepositTransferClient({ bitcoin: wallet })
+    await expect(bitcoinOnly.prepare({ ...input, nearIntentsBinding: binding })).rejects.toThrow(
+      /unavailable/
+    )
+    await expect(client.prepare({ ...input, rheaSwapBinding: {} })).rejects.toThrow(/unavailable/)
+    await expect(
+      client.prepare({ ...input, nearIntentsBinding: binding, rheaSwapBinding: {} })
+    ).rejects.toThrow(/exactly one/)
+    expect(calls).toEqual([])
+  })
+
   test('rejects zero, signed, fractional, and oversized base-unit amounts before routing', async () => {
     let called = false
     const client = createQuoteDepositTransferClient({
@@ -1521,9 +2395,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           called = true
           return review('transaction:evm:quote')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected reject')
@@ -1533,9 +2404,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           called = true
           return review('transaction:bitcoin:quote')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected reject')

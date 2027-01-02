@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
+import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
@@ -11,31 +11,16 @@ import {
 } from '../../../../src/config/multichain-feature-flags.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
   createInitialProductChainRegistry,
   selectAdditionalEvmNetworks,
   filterAssetDefinitionsForChains,
-  getBundledBitcoinAssetDefinitions,
-  getBundledInitialProductAssetDefinitions,
-  getBundledEvmAssetDefinitions
+  getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 
 test.describe('initial multichain product definitions', () => {
-  test('registers the approved mainnet EVM networks and Bitcoin mainnet', () => {
-    const registry = createEvmBitcoinChainRegistry('mainnet')
+  test('advertises EVM and Bitcoin capabilities through the product registry', () => {
+    const registry = createInitialProductChainRegistry('mainnet')
 
-    expect(registry.list().map(chain => chain.id)).toEqual([
-      'eip155:1',
-      'eip155:42161',
-      'eip155:56',
-      'eip155:8453',
-      'eip155:137',
-      'bip122:000000000019d6689c085ae165831e93'
-    ])
-    expect(registry.list().map(chain => chain.featureFlag)).toEqual([
-      ...Array(5).fill(EVM_CHAIN_FEATURE_FLAG),
-      BITCOIN_CHAIN_FEATURE_FLAG
-    ])
     expect(registry.resolve('eip155:1').capabilities).toMatchObject({
       address: { status: 'available', derivationSchemes: ['bip44', 'imported'] },
       signing: { status: 'available' },
@@ -60,28 +45,14 @@ test.describe('initial multichain product definitions', () => {
     expect(() => registry.resolve('eip155:11155111')).toThrow(/Unsupported chain/)
   })
 
-  test('registers the approved EVM testnets and Bitcoin testnet', () => {
-    const registry = createEvmBitcoinChainRegistry('testnet')
-
-    expect(registry.list().map(chain => chain.id)).toEqual([
-      'eip155:11155111',
-      'eip155:421614',
-      'eip155:97',
-      'eip155:84532',
-      'eip155:80002',
-      'bip122:000000000933ea01ad0ee984209779ba'
-    ])
-    expect(getEvmNetworkConfig('testnet')).toMatchObject({
-      numericChainId: 11_155_111,
-      networkName: 'sepolia'
-    })
-  })
-
   test('registers trusted native assets and Circle-issued USDC on built-in networks', () => {
     for (const network of ['mainnet', 'testnet']) {
-      const chains = createEvmBitcoinChainRegistry(network)
-      const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions(network))
-      expect(assets.list().filter(entry => entry.asset.kind === 'native')).toHaveLength(
+      const chains = createInitialProductChainRegistry(network)
+      const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
+      const evmAssets = assets
+        .list()
+        .filter(entry => chains.resolve(entry.asset.chainId).family === 'evm')
+      expect(evmAssets.filter(entry => entry.asset.kind === 'native')).toHaveLength(
         getEvmNetworkConfigs(network).length
       )
       for (const evm of getEvmNetworkConfigs(network)) {
@@ -105,17 +76,17 @@ test.describe('initial multichain product definitions', () => {
           verification: 'trusted'
         })
       }
-      expect(assets.list().every(entry => entry.verification === 'trusted')).toBe(true)
+      expect(evmAssets.every(entry => entry.verification === 'trusted')).toBe(true)
     }
   })
 
   test('registers trusted native BTC against the build-network genesis', () => {
     for (const network of ['mainnet', 'testnet']) {
-      const chains = createEvmBitcoinChainRegistry(network)
-      const assets = createAssetRegistry(chains, getBundledBitcoinAssetDefinitions(network))
+      const chains = createInitialProductChainRegistry(network)
+      const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
       const bitcoin = chains.list().find(chain => chain.family === 'bitcoin')
 
-      expect(assets.list()).toEqual([
+      expect(assets.list().filter(entry => entry.asset.chainId === bitcoin.id)).toEqual([
         expect.objectContaining({
           asset: expect.objectContaining({
             id: `${bitcoin.id}/slip44:0`,
@@ -172,7 +143,7 @@ test.describe('initial multichain product definitions', () => {
     expect(registry.resolve('eip155:999999').displayName).toBe('Custom')
   })
 
-  test('binds Zcash and its native asset to the build network genesis', () => {
+  test('registers the ordered product chains and bundled assets for each network', () => {
     const mainnet = createInitialProductChainRegistry('mainnet')
     const testnet = createInitialProductChainRegistry('testnet')
 
@@ -198,6 +169,7 @@ test.describe('initial multichain product definitions', () => {
       'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
       'near:testnet'
     ])
+    expect(testnet.resolve('eip155:11155111').network.name).toBe('sepolia')
     expect(mainnet.list().map(chain => chain.featureFlag)).toEqual([
       ZCASH_CHAIN_FEATURE_FLAG,
       ...Array(5).fill(EVM_CHAIN_FEATURE_FLAG),
@@ -207,6 +179,7 @@ test.describe('initial multichain product definitions', () => {
     ])
     expect(mainnet.resolve('bip122:00040fe8ec8471911baa1db1266ea15d').capabilities).toMatchObject({
       address: { status: 'available', derivationSchemes: ['zip32-unified'] },
+      signing: { status: 'available', messageFormats: ['zcash-message'] },
       transaction: { status: 'available', model: 'hybrid-utxo' }
     })
     expect(mainnet.resolve('solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp').capabilities).toEqual({
@@ -217,7 +190,11 @@ test.describe('initial multichain product definitions', () => {
         supportsRotation: false,
         supportsChange: false
       },
-      signing: { status: 'available', transactionFormats: ['legacy'], messageFormats: [] },
+      signing: {
+        status: 'available',
+        transactionFormats: ['legacy'],
+        messageFormats: ['solana-message']
+      },
       transaction: {
         status: 'available',
         model: 'account',
@@ -232,7 +209,11 @@ test.describe('initial multichain product definitions', () => {
         supportsRotation: false,
         supportsChange: false
       },
-      signing: { status: 'available', transactionFormats: ['legacy'], messageFormats: [] },
+      signing: {
+        status: 'available',
+        transactionFormats: ['legacy'],
+        messageFormats: ['solana-message']
+      },
       transaction: {
         status: 'available',
         model: 'account',
@@ -242,12 +223,17 @@ test.describe('initial multichain product definitions', () => {
     expect(mainnet.resolve('near:mainnet').capabilities).toEqual({
       address: {
         status: 'available',
+        privateIdentity: 'near',
         addressSchemes: ['near'],
         derivationSchemes: ['slip10', 'imported'],
         supportsRotation: false,
         supportsChange: false
       },
-      signing: { status: 'available', transactionFormats: ['borsh-v0'], messageFormats: [] },
+      signing: {
+        status: 'available',
+        transactionFormats: ['borsh-v0'],
+        messageFormats: ['nep413']
+      },
       transaction: {
         status: 'available',
         model: 'account',
@@ -257,12 +243,17 @@ test.describe('initial multichain product definitions', () => {
     expect(testnet.resolve('near:testnet').capabilities).toEqual({
       address: {
         status: 'available',
+        privateIdentity: 'near',
         addressSchemes: ['near'],
         derivationSchemes: ['slip10', 'imported'],
         supportsRotation: false,
         supportsChange: false
       },
-      signing: { status: 'available', transactionFormats: ['borsh-v0'], messageFormats: [] },
+      signing: {
+        status: 'available',
+        transactionFormats: ['borsh-v0'],
+        messageFormats: ['nep413']
+      },
       transaction: {
         status: 'available',
         model: 'account',
@@ -288,7 +279,8 @@ test.describe('initial multichain product definitions', () => {
       'eip155:137/erc20:0x7ceb23fd6bc0add59e62ac25578270cff1b9f619',
       'bip122:000000000019d6689c085ae165831e93/slip44:0',
       'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-      'near:mainnet/slip44:397'
+      'near:mainnet/slip44:397',
+      'near:mainnet/nep141:wrap.near'
     ])
   })
 })

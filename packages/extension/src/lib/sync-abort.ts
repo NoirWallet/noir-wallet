@@ -1,8 +1,5 @@
-import {
-  hasExactRuntimeKeys,
-  isRuntimeRecord,
-  isTrustedExtensionSender
-} from './runtime-message-security'
+import { hasExactRuntimeKeys, isRuntimeRecord } from './runtime-message-security'
+import { isTrustedExtensionSender } from '@/lib/runtime-sender'
 
 const offscreenAbortWallets = new Set<string>()
 

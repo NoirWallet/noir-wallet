@@ -11,7 +11,7 @@ import {
 import {
   getNu8SendQuoteFailure,
   resolveZcashSendRecipientInput
-} from '../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../src/services/send/zcash-send-validation.ts'
 
 const mainnet = 'tex1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5a8q78l'
 const testnet = 'textest1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5yflgzy'

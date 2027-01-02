@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition.ts'
 
 const account0 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:0' })
 const account1 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:1' })
@@ -40,10 +40,12 @@ test('serializes active operations with Account invalidation and pointer commit'
     }
   })
   const afterSwitch = coordinator.runActiveOperation(async () => {
+    expect(coordinator.isPending).toBe(true)
     events.push(['after-switch', current])
   })
 
   await operationStarted
+  expect(coordinator.isPending).toBe(true)
   expect(events).toEqual([['operation-start', account0]])
   releaseOperation()
   await expect(Promise.all([active, switched, afterSwitch])).resolves.toEqual([
@@ -51,6 +53,7 @@ test('serializes active operations with Account invalidation and pointer commit'
     'switched',
     undefined
   ])
+  expect(coordinator.isPending).toBe(false)
   expect(events).toEqual([
     ['operation-start', account0],
     ['operation-end', account0],

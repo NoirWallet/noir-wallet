@@ -1,8 +1,9 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import {
   parseSwapTokenCatalogResponse,
   type SwapToken,
   type SwapIconRefreshState
-} from '@/core/services/intents-api'
+} from '@/core/chains/swap-token-catalog'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from './swap-token-catalog-storage'
 
 const CACHE_VERSION = 1
@@ -14,12 +15,6 @@ export interface SwapTokenCatalogSnapshot {
   readonly fetchedAt: number
   readonly tokens: readonly SwapToken[]
   readonly iconRefreshState?: SwapIconRefreshState
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export function parseSwapTokenCatalogSnapshot(

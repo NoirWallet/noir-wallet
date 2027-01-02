@@ -1,0 +1,78 @@
+import { Navigate } from 'react-router-dom'
+import { usePublicPrivacySend } from '@/popup/pages/send/hooks/use-public-privacy-send'
+import { useTranslation } from '@/i18n'
+import { LockedQuoteShell } from '@/popup/pages/transactions/locked-page/components/shell'
+import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
+import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
+import { gasStationSubmissionCopy } from '@/popup/pages/gas-station/gas-panel'
+import { PublicSendReviewFeeControl } from './components/public-send-review-fee-control'
+import { useLockedQuoteApproval } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-approval'
+
+export function PublicPrivacySendPage() {
+  const { t } = useTranslation()
+  const send = usePublicPrivacySend()
+  const approval = useLockedQuoteApproval(send.flow, { purpose: 'public-private-send' })
+
+  if (send.waitingForResumeRewrite) return null
+  if (send.invalidRoute) return <Navigate to="/send" replace />
+
+  const { insufficient, viewStep, tokenIn, quote } = send.flow.state
+  const stationSubmission = gasStationSubmissionCopy(
+    send.flow.gas.fundingPhase,
+    send.flow.gas.fundingStatus,
+    t
+  )
+  return (
+    <LockedQuoteShell
+      flow={send.flow}
+      title="Send"
+      onBack={send.returnToSend}
+      onApprovalClose={() => send.flow.returnToInput()}
+      inputHeaderRight={
+        viewStep === 'input' ? (
+          <SwapSettingsButton disabled={send.flow.swap.isQuoting} onChange={send.flow.retryQuote} />
+        ) : undefined
+      }
+      onContinueApproval={approval.continueAfterApproval}
+      amountIn={send.reviewedAmountIn}
+      amountOut={send.reviewedAmountOut}
+      slippage={send.flow.swap.slippage}
+      sendMethod="NEAR Confidential"
+      appFee={send.appFee}
+      sourceNetworkFee={send.sourceNetworkFee}
+      sourceFeeControl={<PublicSendReviewFeeControl send={send} />}
+      feeNotice={send.gasBalanceNotice}
+      catalogError={Boolean(send.flow.swap.catalogError && !send.flow.swap.tokenIn)}
+      onRetryCatalog={() => send.flow.swap.retryTokenCatalog()}
+      onRetryQuote={
+        send.flow.quoteRetryable && send.flow.liveQuoteRequest ? send.flow.retryQuote : undefined
+      }
+      maxDisabled={send.maxDisabled}
+      maxDisabledReason={send.maxDisabledReason}
+      insufficient={insufficient || send.flow.preparedFeeUnaffordable}
+      insufficientSymbol={send.flow.reviewBalanceSymbol}
+      confirmDisabled={Boolean(send.gasBalanceNotice)}
+      submissionTitle={stationSubmission?.submissionTitle}
+      submissionDescription={stationSubmission?.submissionDescription}
+      sourceBadge="Public"
+      sourceAccountName={send.sourceAccountName}
+      sourceTransferDetails={send.sourceTransferDetails}
+      destinationDetails={send.destinationDetails}
+      approvalDetails={send.approvalDetails}
+      quoteError={send.inputQuoteError}
+      canGetQuote={send.canGetQuote}
+      provider={quote ?? undefined}
+      inputSourceBadge={send.inputSourceBadge}
+      quoteFee={
+        tokenIn && send.formAppFee ? (
+          <QuoteFeeAmount
+            sourceAmountRaw={send.formAppFee.sourceAmountRaw}
+            decimals={tokenIn.decimals}
+            symbol={tokenIn.symbol}
+            bps={send.formAppFee.bps}
+          />
+        ) : undefined
+      }
+    />
+  )
+}

@@ -1,0 +1,410 @@
+import { createEvmWalletRuntimeError } from '@/core/chains/evm'
+import type { PortfolioReadModel } from '@/core/portfolio'
+import {
+  deleteIndexedDbPortfolioCache,
+  IndexedDbPortfolioCacheRepository
+} from '@/infrastructure/persistence/repositories'
+import { subscribeTransactionPortfolioInvalidations } from '@/infrastructure/persistence/repositories/transaction-portfolio-invalidation'
+import { PortfolioCoordinatorError } from '@/services/portfolio/unified-portfolio-coordinator'
+import type {
+  BackgroundPortfolioService,
+  BackgroundPortfolioServiceOptions
+} from '@/services/portfolio/background-portfolio-service'
+import {
+  readPortfolioRequest,
+  type PortfolioRequestDependencies
+} from '@/services/portfolio/portfolio-request'
+import { logger } from '@/lib/logger'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { useWalletStore } from '@/store/wallet-store'
+import { RetryScheduler } from '@/lib/retry-scheduler'
+import {
+  balanceRetryDelay,
+  PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
+} from '@/core/portfolio/refresh-policy'
+import type { EvmWalletRuntimeError } from '@/core/chains/evm'
+
+const BALANCE_PORT = 'noir:balances'
+const BALANCE_ALARM = 'noir:balances:refresh'
+const CONFIDENTIAL_RECOVERY_DELAY_MS = 30_000
+
+type ConfidentialDemand = Readonly<{ walletId: string; accountId: string; authorize: boolean }>
+type Focus = Readonly<{ walletId: string; accountId: string; chainId: string }>
+type BalanceDemand = Readonly<{
+  visible: boolean
+  confidential: ConfidentialDemand | null
+  focused?: Focus[]
+}>
+
+function parseBalanceDemand(value: unknown): BalanceDemand | null {
+  if (typeof value === 'boolean') return { visible: value, confidential: null }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('visible' in value) ||
+    typeof value.visible !== 'boolean'
+  )
+    return null
+  const confidential = 'confidential' in value ? value.confidential : null
+  const focused =
+    'focused' in value && Array.isArray(value.focused)
+      ? value.focused.filter(
+          (item): item is Focus =>
+            item &&
+            typeof item.walletId === 'string' &&
+            typeof item.accountId === 'string' &&
+            typeof item.chainId === 'string'
+        )
+      : []
+  if (
+    confidential &&
+    typeof confidential === 'object' &&
+    'walletId' in confidential &&
+    typeof confidential.walletId === 'string' &&
+    'accountId' in confidential &&
+    typeof confidential.accountId === 'string' &&
+    'authorize' in confidential &&
+    typeof confidential.authorize === 'boolean'
+  ) {
+    return {
+      visible: value.visible,
+      focused,
+      confidential: {
+        walletId: confidential.walletId,
+        accountId: confidential.accountId,
+        authorize: confidential.authorize
+      }
+    }
+  }
+  return { visible: value.visible, confidential: null, focused }
+}
+
+type BalanceScope = PortfolioReadModel['scope']
+
+interface BalanceStoreOptions extends PortfolioRequestDependencies {
+  readonly runWithSigningHost: <Result>(
+    sender: chrome.runtime.MessageSender,
+    read: () => Promise<Result>
+  ) => Promise<Result>
+  readonly mapRequestError: (error: unknown) => EvmWalletRuntimeError
+  readonly ready: () => Promise<unknown>
+}
+
+export class BalanceStore {
+  private coordinator: BackgroundPortfolioService | null = null
+  private readonly ports = new Map<chrome.runtime.Port, BalanceDemand>()
+  private wakeTimer?: ReturnType<typeof setTimeout>
+  private wakeTime = Infinity
+  private readonly portfolioRecovery = new RetryScheduler(
+    () => this.refreshVisiblePortfolio(),
+    balanceRetryDelay
+  )
+  private readonly confidentialRecovery = new RetryScheduler(
+    () => this.refreshVisibleConfidential(),
+    () => CONFIDENTIAL_RECOVERY_DELAY_MS
+  )
+  private alarmQueue: Promise<unknown> = Promise.resolve()
+
+  static clearCache(): Promise<void> {
+    return deleteIndexedDbPortfolioCache()
+  }
+
+  static async clearAccountCache(scope: BalanceScope): Promise<void> {
+    await new IndexedDbPortfolioCacheRepository().deleteByAccountScope(scope)
+  }
+
+  constructor(private readonly options: BalanceStoreOptions) {
+    subscribeTransactionPortfolioInvalidations(async ({ scope, chainIds, confirmed }) => {
+      const coordinator = this.coordinator
+      if (!coordinator) return
+      try {
+        await coordinator.invalidate(scope, chainIds, { refresh: false })
+        if (scope.network !== DEFAULT_NETWORK || !(await coordinator.isActiveAccount(scope))) return
+        void coordinator.refreshActive(chainIds, { confirmed }).catch(error => {
+          logger.warn('Portfolio transaction refresh failed', undefined, undefined, error)
+        })
+      } catch (error) {
+        logger.warn('Portfolio transaction invalidation failed', undefined, undefined, error)
+      }
+    })
+  }
+
+  configure(
+    createCoordinator: (
+      enrich: BackgroundPortfolioServiceOptions['enrich'],
+      schedule: NonNullable<BackgroundPortfolioServiceOptions['schedule']>
+    ) => BackgroundPortfolioService
+  ): void {
+    this.portfolioRecovery.reset()
+    this.clearWake()
+    this.confidentialRecovery.reset()
+    this.coordinator?.dispose()
+    this.coordinator = createCoordinator(
+      async (model, refresh) => {
+        try {
+          return (
+            (await this.options.readConfidentialSource()?.enrichPortfolio(model, refresh)) ?? model
+          )
+        } catch (error) {
+          logger.warn('Confidential balance projection failed', undefined, undefined, error)
+          return model
+        }
+      },
+      {
+        isFocused: (scope, chainId) =>
+          [...this.ports.values()].some(
+            demand =>
+              demand.visible &&
+              demand.focused?.some(
+                item =>
+                  item.walletId === scope.keyDomainId &&
+                  item.accountId === scope.accountId &&
+                  item.chainId === chainId
+              )
+          ),
+        wakeAt: time => this.wakeAt(time)
+      }
+    )
+    if (this.hasVisibleConsumer()) {
+      this.refreshVisible()
+      this.updateConfidentialRecovery()
+    }
+  }
+
+  readCachedActive(): Promise<PortfolioReadModel | null> {
+    return this.coordinator?.readCachedActive() ?? Promise.resolve(null)
+  }
+
+  refreshActive(...args: Parameters<BackgroundPortfolioService['refreshActive']>) {
+    return this.coordinator?.refreshActive(...args) ?? Promise.resolve(null)
+  }
+
+  invalidate(...args: Parameters<BackgroundPortfolioService['invalidate']>) {
+    return this.coordinator?.invalidate(...args) ?? Promise.resolve()
+  }
+
+  isActiveAccount(
+    scope: Parameters<BackgroundPortfolioService['isActiveAccount']>[0]
+  ): Promise<boolean> {
+    return this.coordinator?.isActiveAccount(scope) ?? Promise.resolve(false)
+  }
+
+  attach(port: chrome.runtime.Port, onVisibilityChange: () => void): boolean {
+    if (port.name !== BALANCE_PORT) return false
+    if (
+      !port.sender ||
+      getOwnExtensionSenderContext(port.sender, chrome.runtime.id) !== 'extension-page'
+    ) {
+      port.disconnect()
+      return true
+    }
+    this.ports.set(port, { visible: false, confidential: null })
+    port.onDisconnect.addListener(() => {
+      const wasVisible = this.ports.get(port)?.visible
+      this.ports.delete(port)
+      if (wasVisible) this.onVisibilityChanged(wasVisible, onVisibilityChange)
+    })
+    port.onMessage.addListener((message: unknown) => {
+      const demand = parseBalanceDemand(message)
+      if (!demand || !this.ports.has(port)) return
+      const previous = this.ports.get(port)
+      const wasVisible = this.hasVisibleConsumer()
+      this.ports.set(port, demand)
+      if (demand.visible && !wasVisible) this.refreshVisible()
+      else if (
+        demand.visible &&
+        demand.focused?.some(
+          focus =>
+            !previous?.visible ||
+            !previous.focused?.some(
+              item =>
+                item.walletId === focus.walletId &&
+                item.accountId === focus.accountId &&
+                item.chainId === focus.chainId
+            )
+        )
+      )
+        this.refreshVisible(false)
+      this.onVisibilityChanged(wasVisible, onVisibilityChange)
+    })
+    return true
+  }
+
+  onAlarm(name: string): boolean {
+    if (name !== BALANCE_ALARM) return false
+    if (this.hasVisibleConsumer()) {
+      this.refreshVisible()
+      this.updateConfidentialRecovery()
+    }
+    this.updateAlarm()
+    return true
+  }
+
+  route(
+    message: Readonly<Record<string, unknown>>,
+    sendResponse: (response: unknown) => void,
+    sender?: chrome.runtime.MessageSender
+  ): boolean {
+    if (message.type !== 'GET_PORTFOLIO') return false
+    const coordinator = this.coordinator
+    if (!coordinator) {
+      sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
+      return true
+    }
+    const read = () =>
+      readPortfolioRequest(coordinator, message, this.options, () => this.coordinator)
+    void (sender ? this.options.runWithSigningHost(sender, read) : read())
+      .then(sendResponse)
+      .catch(error => sendResponse(this.mapRequestError(error)))
+    return true
+  }
+
+  hasVisibleConsumer(): boolean {
+    return [...this.ports.values()].some(demand => demand.visible)
+  }
+
+  private onVisibilityChanged(wasVisible: boolean, onVisibilityChange: () => void): void {
+    const visible = this.hasVisibleConsumer()
+    if (visible !== wasVisible) onVisibilityChange()
+    if (!visible) {
+      this.clearWake()
+      this.portfolioRecovery.reset()
+    }
+    this.updateConfidentialRecovery()
+    this.updateAlarm()
+  }
+
+  private getConfidentialDemand() {
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    const demands = [...this.ports.values()].flatMap(({ visible, confidential }) =>
+      visible &&
+      confidential &&
+      confidential.walletId === currentWalletId &&
+      confidential.accountId === currentAccountId
+        ? [confidential]
+        : []
+    )
+    return demands.find(demand => demand.authorize) ?? demands[0]
+  }
+
+  private updateConfidentialRecovery(): void {
+    if (this.getConfidentialDemand()) this.confidentialRecovery.schedule()
+    else this.confidentialRecovery.reset()
+  }
+
+  private clearWake(): void {
+    clearTimeout(this.wakeTimer)
+    this.wakeTime = Infinity
+  }
+
+  private wakeAt(time: number): void {
+    if (!this.hasVisibleConsumer() || time >= this.wakeTime) return
+    this.clearWake()
+    this.wakeTime = time
+    this.wakeTimer = setTimeout(
+      () => {
+        this.clearWake()
+        this.refreshVisible(false)
+      },
+      Math.max(0, time - Date.now()) + 100
+    )
+  }
+
+  private updateAlarm(): void {
+    this.alarmQueue = this.alarmQueue
+      .then(async () => {
+        if (!this.hasVisibleConsumer()) await chrome.alarms.clear(BALANCE_ALARM)
+        else if (!(await chrome.alarms.get(BALANCE_ALARM)))
+          await chrome.alarms.create(BALANCE_ALARM, {
+            when: Date.now() + PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
+          })
+      })
+      .catch(() => {})
+  }
+
+  private refreshVisible(refreshConfidential = true): void {
+    void this.refreshVisiblePortfolio(refreshConfidential)
+      .then(needsRecovery => {
+        if (needsRecovery && this.hasVisibleConsumer()) this.portfolioRecovery.schedule()
+      })
+      .catch(() => {})
+  }
+
+  private async refreshVisiblePortfolio(refreshConfidential = true): Promise<boolean> {
+    try {
+      await this.options.ready()
+      const coordinator = this.coordinator
+      if (
+        !coordinator ||
+        !this.hasVisibleConsumer() ||
+        !(await this.options.hasUnlockSession()) ||
+        coordinator !== this.coordinator
+      )
+        return false
+      await coordinator.refreshActive(undefined, { automatic: true, refreshConfidential })
+      return false
+    } catch (error) {
+      console.error('[Portfolio] Automatic refresh failed:', error)
+      return this.hasVisibleConsumer()
+    }
+  }
+
+  private async refreshVisibleConfidential(): Promise<boolean> {
+    const demand = this.getConfidentialDemand()
+    if (!demand || !this.coordinator) return false
+    const coordinator = this.coordinator
+    const scope = {
+      network: DEFAULT_NETWORK,
+      keyDomainId: demand.walletId,
+      accountId: demand.accountId
+    }
+    const isCurrent = async () => {
+      const current = this.getConfidentialDemand()
+      return (
+        coordinator === this.coordinator &&
+        current?.walletId === demand.walletId &&
+        current.accountId === demand.accountId &&
+        current.authorize === demand.authorize &&
+        (await coordinator.isActiveAccount(scope)) &&
+        (await this.options.hasUnlockSession())
+      )
+    }
+    if (!(await isCurrent())) return false
+    const model = await coordinator.readCachedActive().catch(() => null)
+    if (model?.confidential?.status === 'ready' && model.confidential.freshness === 'fresh')
+      return false
+    const source = this.options.readConfidentialSource()
+    if (!source || !(await isCurrent())) return false
+    try {
+      await this.options.refreshConfidentialBalance(
+        { coordinator: source, isCurrentBalanceScope: isCurrent },
+        {
+          scope,
+          authorize: demand.authorize,
+          automatic: true
+        }
+      )
+      return false
+    } catch (error) {
+      return (
+        (await isCurrent()) &&
+        error instanceof Error &&
+        'balanceErrorCode' in error &&
+        error.balanceErrorCode === 'balance_unavailable'
+      )
+    }
+  }
+
+  private mapRequestError(error: unknown) {
+    if (error instanceof Error && 'balanceErrorCode' in error) {
+      return { error: error.message, balanceErrorCode: error.balanceErrorCode }
+    }
+    if (error instanceof PortfolioCoordinatorError) {
+      console.error('[Portfolio] Request failed at stage:', error.stage, error.cause)
+    } else {
+      console.error('[Portfolio] Request failed:', error)
+    }
+    return { error: this.options.mapRequestError(error) }
+  }
+}

@@ -1,21 +1,21 @@
 import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { TransactionResult, TransactionResultDetailRow } from './TransactionResult'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { formatSortAddress } from '@/lib/format'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getZcashChainId } from '@/core/chains/registry'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 import {
   getStandardTransactionResultCopy,
   type TransactionResultCopy
-} from '@/lib/transaction-status-copy'
+} from '@/core/transactions/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
-import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
+import type { ActivityTransactionView } from '@/services/activity/activity-transaction-model'
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null
@@ -192,7 +192,7 @@ export function StandardTransactionResult({
               <TransactionResultDetailRow label={t('send.txHash')}>
                 <TransactionReferenceValue
                   hash={txHash}
-                  url={formatChainTransactionExplorerUrl(zcashChainId, txHash, DEFAULT_NETWORK)}
+                  url={formatExplorerUrl(zcashChainId, txHash)}
                 />
               </TransactionResultDetailRow>
             )}

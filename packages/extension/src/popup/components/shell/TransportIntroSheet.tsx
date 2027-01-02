@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { defaultProvider } from '@/config/private-transport'
+import { readTransportRoutingFromBackground } from '@/infrastructure/transport/preferences'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '../../provider/Router'
-import { isExtensionPromptOpen } from '../../services/extension-prompt-surface'
+import { isExtensionPromptOpen } from '@/popup/surface/extension-prompt-surface'
 import { Button } from '../ui/button'
 import {
   Dialog,
@@ -15,18 +16,19 @@ import {
 
 const INTRO_SHOWN = 'transport_intro_notice_shown'
 
-export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
+export function TransportIntroSheet() {
   const { t } = useTranslation()
   const { navigate } = useNavigate()
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
-    if (!eligible) return
     let active = true
     void navigator.locks
       .request(INTRO_SHOWN, async () => {
         const stored = await chrome.storage.local.get(INTRO_SHOWN)
         if (!active || stored[INTRO_SHOWN] === true || isExtensionPromptOpen()) return
+        const routing = await readTransportRoutingFromBackground()
+        if (!active || routing.enabled || isExtensionPromptOpen()) return
         setPending(true)
         await chrome.storage.local.set({ [INTRO_SHOWN]: true })
       })
@@ -34,7 +36,7 @@ export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
     return () => {
       active = false
     }
-  }, [eligible])
+  }, [])
 
   if (!defaultProvider) return null
   const provider = defaultProvider.name
@@ -47,7 +49,7 @@ export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
 
   return (
     <Dialog
-      open={eligible && pending && !isExtensionPromptOpen()}
+      open={pending && !isExtensionPromptOpen()}
       onOpenChange={nextOpen => {
         if (!nextOpen) dismiss()
       }}

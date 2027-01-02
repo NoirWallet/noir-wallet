@@ -4,6 +4,7 @@ import {
   type ActivityItem,
   type ActivityScope
 } from '@/core/activity'
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { EvmRpcError } from './evm-rpc-client'
 import {
   hasObservedEvmReceipt,
@@ -21,7 +22,12 @@ import type {
   FindEvmConfirmedReplacementInput,
   ReadEvmAddressActivityInput
 } from './evm-indexed-activity'
-import type { EvmHistoryClient, EvmHistoryResult, EvmHistoryTarget } from './evm-history-client'
+import {
+  EVM_HISTORY_BATCH_LIMIT,
+  type EvmHistoryClient,
+  type EvmHistoryResult,
+  type EvmHistoryTarget
+} from './evm-history-client'
 
 const DEFAULT_SUCCESS_TTL_MS = 5 * 60_000
 const LOCKED_SUCCESS_TTL_MS = 30 * 60_000
@@ -86,6 +92,19 @@ function isLegacyInferredEvmActivity(item: ActivityItem): boolean {
   )
 }
 
+function isStaleEvmApproveActivity(item: ActivityItem): boolean {
+  return (
+    item.source === 'rpc' &&
+    item.id.startsWith('rpc:evm:') &&
+    item.kind === 'approve' &&
+    item.snapshot?.evmApproval === undefined
+  )
+}
+
+function isStaleEvmHistoryItem(item: ActivityItem): boolean {
+  return isLegacyInferredEvmActivity(item) || isStaleEvmApproveActivity(item)
+}
+
 function normalizeLegacyInferredEvmActivity(item: ActivityItem): ActivityItem {
   if (!isLegacyInferredEvmActivity(item)) return item
   const snapshot = item.snapshot
@@ -140,7 +159,7 @@ function incrementalStartBlock(
 ): number | undefined {
   if (!record || record.successfulSyncAt === null) return undefined
   if (trackedAssetsChanged(record, trackedAssetKey)) return undefined
-  if (record.items.some(isLegacyInferredEvmActivity)) return undefined
+  if (record.items.some(isStaleEvmHistoryItem)) return undefined
   if (record.items.some(item => item.completeness === 'partial')) return undefined
   const heights = record.items.flatMap(item => {
     if (isIndexedBaseAcrossReceipt(item)) return []
@@ -416,7 +435,7 @@ export function createCachedEvmActivityHistorySource(
         if (
           receiptHash !== undefined ||
           currentTime >= retryAfter ||
-          cached.items.some(isLegacyInferredEvmActivity) ||
+          cached.items.some(isStaleEvmHistoryItem) ||
           (input.historyPageCount ?? 1) > 1
         ) {
           try {
@@ -545,7 +564,7 @@ export function createCachedEvmHistoryBatchSource(options: {
           const record = cached[index]
           if (
             record &&
-            !record.items.some(isLegacyInferredEvmActivity) &&
+            !record.items.some(isStaleEvmHistoryItem) &&
             attemptedAt <
               cacheRetryAfter(record, DEFAULT_PENDING_TTL_MS, options.trackedAssetKey, locked)
           ) {
@@ -563,16 +582,26 @@ export function createCachedEvmHistoryBatchSource(options: {
         })
         if (due.length === 0) return output
 
-        let fresh: ReadonlyMap<string, EvmHistoryResult>
-        try {
-          fresh = await options.source.readAddressActivities(due, signal)
-        } catch (error) {
-          fresh = new Map(due.map(target => [target.chainId, { error }]))
+        const batches: (typeof due)[] = []
+        for (let index = 0; index < due.length; index += EVM_HISTORY_BATCH_LIMIT) {
+          batches.push(due.slice(index, index + EVM_HISTORY_BATCH_LIMIT))
         }
-        const resolved = new Map(fresh)
-        const retrySingleChain =
-          due.length > 1
-            ? due.filter(target => {
+        const resolved = new Map<string, EvmHistoryResult>()
+        await mapWithConcurrency(batches, 2, async batch => {
+          if (signal?.aborted) return
+          try {
+            const fresh = await options.source.readAddressActivities(batch, signal)
+            for (const target of batch) {
+              const result = fresh.get(target.chainId)
+              if (result) resolved.set(target.chainId, result)
+            }
+          } catch (error) {
+            for (const target of batch) resolved.set(target.chainId, { error })
+          }
+        })
+        const retrySingleChain = batches.flatMap(batch =>
+          batch.length > 1
+            ? batch.filter(target => {
                 const result = resolved.get(target.chainId)
                 if (!result) return false
                 if (!('error' in result)) return result.retrySingleChain
@@ -582,6 +611,7 @@ export function createCachedEvmHistoryBatchSource(options: {
                 )
               })
             : []
+        )
         for (let index = 0; index < retrySingleChain.length; index += 2) {
           if (signal?.aborted) break
           await Promise.all(

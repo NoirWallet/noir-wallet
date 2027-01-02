@@ -11,12 +11,12 @@ import {
 import {
   ChromeSessionSolanaPendingTransferStore,
   computeSolanaTransactionFingerprint,
-  parseSignedSolanaTransaction,
-  SolanaTransferOrchestrator
+  parseSignedSolanaTransaction
 } from '../../../../src/infrastructure/chains/solana/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { isSelectedTransferScope } from '../../../../src/background/transfer-account-network-selection.ts'
-import { DEFAULT_NETWORK } from '../../../../src/lib/runtime-network.ts'
+import { SolanaTransferOrchestrator } from '../../../../src/services/chains/solana/solana-transfer-orchestrator.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
+import { isSelectedTransferScope } from '../../../../src/background/account/transfer-account-network-selection.ts'
+import { DEFAULT_NETWORK } from '../../../../src/infrastructure/chains/runtime-network.ts'
 
 const chainId = parseChainId('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1').id
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
@@ -132,8 +132,8 @@ function signer(calls, options = {}) {
         expiresAt: 5_000
       }
     },
-    confirm: async (keyDomainId, commandId) => {
-      calls.push(['confirm', keyDomainId, commandId])
+    confirm: async (keyDomainId, commandId, _signal, _origin, execution, resume) => {
+      calls.push(['confirm', keyDomainId, commandId, execution, resume])
       const signed = makeSignedTransaction(preparedPayload.transaction, options.signatureFill ?? 7)
       if (options.tamperMessage) {
         const different = Buffer.from(signed.transactionBase64, 'base64')
@@ -181,6 +181,7 @@ function harness(options = {}) {
   const repository = new InMemoryTransactionRepository()
   let id = 0
   const orchestrator = new SolanaTransferOrchestrator({
+    chainId,
     repository,
     pendingStore,
     signer: options.signer ?? signer(calls, options.signerOptions),
@@ -270,6 +271,35 @@ test('persists a signed transaction before broadcast and resumes without signing
   expect(pendingBroadcastCalls).toBe(1)
 })
 
+test('recovers a mismatched broadcast signature only when the signed hash is known', async () => {
+  const observedHashes = []
+  const { orchestrator, pendingStore } = harness({
+    rpc: rpc({
+      broadcastSignedTransaction: async () => base58(Buffer.alloc(64, 1)),
+      getSignatureStatus: async hash => {
+        observedHashes.push(hash)
+        return observedHashes.length === 1
+          ? { status: 'unknown', contextSlot: 10 }
+          : { status: 'confirmed', contextSlot: 11, slot: 10 }
+      }
+    })
+  })
+  const approval = await prepare(orchestrator)
+  const transactionId = approval.graph.root.id
+  const first = await orchestrator.approve({
+    scope,
+    transactionId,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(first.status).toBe('signed-pending-broadcast')
+  const { transactionHash } = await pendingStore.get(transactionId)
+  const resumed = await orchestrator.resumeBroadcast({ scope, transactionId })
+  expect(observedHashes).toEqual([transactionHash, transactionHash])
+  expect(resumed.status).toBe('broadcast')
+  expect(resumed.graph.segments[0].evidence.transactionHash).toBe(transactionHash)
+  await expect(pendingStore.get(transactionId)).resolves.toBeNull()
+})
+
 test('keeps signed Solana recovery pending while its account network is disabled', async () => {
   let networkEnabled = true
   let broadcastCalls = 0
@@ -307,6 +337,21 @@ test('keeps signed Solana recovery pending while its account network is disabled
   expect((await repository.get(scope, approval.graph.root.id)).root.status).toBe('signed')
 
   networkEnabled = true
+  const otherNetwork = new SolanaTransferOrchestrator({
+    chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+    repository,
+    pendingStore,
+    assets,
+    signer: signer([]),
+    rpc: rpc({
+      broadcastSignedTransaction: async () => {
+        broadcastCalls += 1
+      }
+    })
+  })
+  await expect(prepare(otherNetwork)).rejects.toThrow(/network does not match/)
+  expect((await otherNetwork.resumePendingBroadcasts()).errors).toBe(1)
+  expect(broadcastCalls).toBe(1)
   expect(await orchestrator.resumePendingBroadcasts()).toEqual({
     attempted: 1,
     broadcast: 1,
@@ -376,6 +421,40 @@ test('checks the signed transaction account selection when another account is ac
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
     else Reflect.deleteProperty(globalThis, 'navigator')
   }
+})
+
+test('resumes a Solana review with the full wire transaction, never just the message', async () => {
+  const { orchestrator, pendingStore, calls } = harness()
+  const approval = await prepare(orchestrator)
+  const transactionId = approval.graph.root.id
+  const pending = await pendingStore.get(transactionId)
+  const signingExecution = {
+    kind: 'external',
+    request: { encoding: 'base64', value: pending.prepared.transactionBase64 }
+  }
+  await expect(
+    pendingStore.put({
+      ...pending,
+      signingExecution: {
+        kind: 'external',
+        request: { encoding: 'base64', value: pending.prepared.messageBase64 }
+      }
+    })
+  ).rejects.toThrow(/signing request/)
+  await pendingStore.put({ ...pending, signingExecution })
+  await orchestrator.approve({
+    scope,
+    transactionId,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(calls[1].slice(3)).toEqual([
+    signingExecution,
+    {
+      accountId: scope.accountId,
+      payload: calls[0][2],
+      prepared: { ...approval.signing, execution: signingExecution }
+    }
+  ])
 })
 
 test('fails an expired blockhash before consuming the signing command', async () => {

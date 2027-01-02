@@ -1,223 +1,33 @@
-import type { ReactNode } from 'react'
-import { estimateSpreadFundingMs } from '@/core/services/task-funding'
+import {
+  readTaskFundingView,
+  type TaskFundingView,
+  taskAddressChain
+} from '@/services/task/task-approval'
+import { estimateSpreadFundingMs } from '@/services/task'
 import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
-import { formatReviewAmount } from '@/lib/number-format'
-import { formatTimeOfDay, taskRequestLine } from '@/popup/services/task-authorizations'
-import { Button } from '../ui/button'
+import { formatBaseUnitDecimalAmount, formatReviewAmount } from '@/lib/number-format'
+import {
+  formatAuthorizationDuration,
+  formatAuthorizationEnd,
+  formatTimeOfDay,
+  taskRequestLine
+} from '@/services/task/task-authorizations'
 import { WarningBox } from '../ui/WarningBox'
-import { ApprovalWindowLayout } from './ApprovalWindowLayout'
-import { ApprovalDetailCard, DAppRequestHeader } from './ApprovalRequestPresentation'
-import { formatAuthorizationDuration, formatAuthorizationEnd } from './TaskAuthorizationApproval'
-
-interface TaskFundingApprovalProps {
-  readonly data: unknown
-  readonly domain: string
-  readonly pageUrl: string
-  readonly isLoading: boolean
-  readonly onDecision: (approved: boolean) => void
-}
-
-interface ZcashFunding {
-  // The Zcash network fee, in zatoshi.
-  readonly feeRaw: string
-  readonly expectedOutputRaw: string
-  readonly minimumOutputRaw: string
-  readonly outputSymbol: string
-  readonly outputDecimals: number
-  // More funding for an address that already trades.
-  readonly topUp: boolean
-}
-
-interface TaskFundingView {
-  // Withdraw sends a task's trading coin to Shield and leaves its addresses trading.
-  readonly phase: 'fund' | 'return' | 'withdraw'
-  // Funding a paused task again: only what is still to leave Shield.
-  readonly resume: boolean
-  readonly taskSequence: number
-  readonly scene: string
-  readonly chainName: string
-  readonly symbol: string
-  readonly decimals: number
-  // Funding a BSC task that trades in bnbZEC.
-  readonly zec: boolean
-  // A BSC task Shield funds from its ZEC: amounts are ZEC, and the return comes back as ZEC.
-  readonly fromZec: boolean
-  readonly totalRaw: string | null
-  readonly spreadMs: number
-  // How late a step may run before the task pauses, so that continuing it asks again.
-  readonly pauseAfterMs: number | null
-  // The user can approve until then.
-  readonly approveBy: number | null
-  readonly legs: readonly { legIndex: number; address: string; amountRaw: string | null }[]
-  // Returning: tokens the site named that the addresses hold, sold back first.
-  readonly sellTokens: readonly string[]
-  // Returning a task found on chain, whose other tokens stay on its addresses.
-  readonly recovered: boolean
-  // Funding paid from the user's Zcash account instead of Shield; amounts are then ZEC.
-  readonly zcash: ZcashFunding | null
-  // Funding that also lets the site trade on the task: tokens, the cap in wei, and how long.
-  readonly authorization: {
-    readonly tokens: readonly string[]
-    readonly weiCap: string
-    readonly durationMs: number
-  } | null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isDecimal(value: unknown): value is string {
-  return typeof value === 'string' && /^(?:0|[1-9][0-9]*)$/.test(value)
-}
-
-function isAddress(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value) || /^0x[0-9a-fA-F]{40}$/.test(value))
-  )
-}
-
-// Task addresses of one task all live on one chain; EVM ones are BSC here.
-function taskAddressChain(view: TaskFundingView): 'BSC' | 'Solana' {
-  return view.legs.some(leg => leg.address.startsWith('0x')) ? 'BSC' : 'Solana'
-}
-
-function isAuthorization(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    Array.isArray(value.tokens) &&
-    value.tokens.length > 0 &&
-    value.tokens.every(token => typeof token === 'string' && /^0x[0-9a-f]{40}$/.test(token)) &&
-    isDecimal(value.weiCap) &&
-    Number.isSafeInteger(value.durationMs) &&
-    (value.durationMs as number) > 0
-  )
-}
-
-function readZcash(value: unknown): ZcashFunding | null {
-  if (
-    !isRecord(value) ||
-    !isDecimal(value.feeRaw) ||
-    !isDecimal(value.expectedOutputRaw) ||
-    !isDecimal(value.minimumOutputRaw) ||
-    BigInt(value.minimumOutputRaw) > BigInt(value.expectedOutputRaw) ||
-    typeof value.outputSymbol !== 'string' ||
-    !Number.isSafeInteger(value.outputDecimals) ||
-    (value.outputDecimals as number) < 0 ||
-    (value.outputDecimals as number) > 18 ||
-    (value.topUp !== undefined && value.topUp !== true)
-  ) {
-    return null
-  }
-  return {
-    feeRaw: value.feeRaw,
-    expectedOutputRaw: value.expectedOutputRaw,
-    minimumOutputRaw: value.minimumOutputRaw,
-    outputSymbol: value.outputSymbol,
-    outputDecimals: value.outputDecimals as number,
-    topUp: value.topUp === true
-  }
-}
-
-// The background builds this from a reviewed loop; anything malformed blocks approval.
-function readView(data: unknown): TaskFundingView | null {
-  if (!isRecord(data)) return null
-  const { legs } = data
-  const phase = data.phase
-  const zcash = data.zcash === undefined ? null : readZcash(data.zcash)
-  if (
-    (phase !== 'fund' && phase !== 'return' && phase !== 'withdraw') ||
-    (data.zcash !== undefined &&
-      (zcash === null || phase !== 'fund' || data.symbol !== 'ZEC' || data.source !== undefined)) ||
-    (phase === 'withdraw' && (data.resume !== undefined || data.recovered !== undefined)) ||
-    !Number.isSafeInteger(data.taskSequence) ||
-    typeof data.scene !== 'string' ||
-    typeof data.chainName !== 'string' ||
-    typeof data.symbol !== 'string' ||
-    !Number.isSafeInteger(data.decimals) ||
-    (data.decimals as number) < 0 ||
-    (data.decimals as number) > 18 ||
-    (phase === 'fund' && !isDecimal(data.totalRaw)) ||
-    (data.pay !== undefined && (phase === 'return' || data.pay !== 'zec')) ||
-    (data.source !== undefined && (data.source !== 'zec' || data.symbol !== 'ZEC')) ||
-    (data.spreadMs !== undefined && !Number.isSafeInteger(data.spreadMs)) ||
-    (data.pauseAfterMs !== undefined && !Number.isSafeInteger(data.pauseAfterMs)) ||
-    (data.approveBy !== undefined && !Number.isSafeInteger(data.approveBy)) ||
-    (data.sellTokens !== undefined &&
-      (phase !== 'return' ||
-        !Array.isArray(data.sellTokens) ||
-        !data.sellTokens.every(
-          token => typeof token === 'string' && /^0x[0-9a-f]{40}$/.test(token)
-        ))) ||
-    (data.authorization !== undefined &&
-      (phase !== 'fund' || data.resume === true || !isAuthorization(data.authorization))) ||
-    !Array.isArray(legs) ||
-    legs.length === 0 ||
-    !legs.every(
-      leg =>
-        isRecord(leg) &&
-        Number.isSafeInteger(leg.legIndex) &&
-        isAddress(leg.address) &&
-        (phase !== 'fund' || isDecimal(leg.amountRaw))
-    )
-  ) {
-    return null
-  }
-  return {
-    phase,
-    resume: phase === 'fund' && data.resume === true,
-    taskSequence: data.taskSequence as number,
-    scene: data.scene,
-    chainName: data.chainName,
-    symbol: data.symbol,
-    decimals: data.decimals as number,
-    zec: data.pay === 'zec',
-    fromZec: data.source === 'zec',
-    totalRaw: phase === 'fund' ? (data.totalRaw as string) : null,
-    spreadMs: (data.spreadMs as number | undefined) ?? 0,
-    pauseAfterMs: (data.pauseAfterMs as number | undefined) ?? null,
-    approveBy: (data.approveBy as number | undefined) ?? null,
-    legs: (legs as Record<string, unknown>[]).map(leg => ({
-      legIndex: leg.legIndex as number,
-      address: leg.address as string,
-      amountRaw: isDecimal(leg.amountRaw) ? leg.amountRaw : null
-    })),
-    sellTokens: (data.sellTokens as readonly string[] | undefined) ?? [],
-    recovered: phase === 'return' && data.recovered === true,
-    zcash,
-    authorization:
-      data.authorization === undefined
-        ? null
-        : (data.authorization as NonNullable<TaskFundingView['authorization']>)
-  }
-}
-
-function exactUnits(raw: string, decimals: number): string {
-  const value = BigInt(raw)
-  const unit = 10n ** BigInt(decimals)
-  const fraction = (value % unit).toString().padStart(decimals, '0').replace(/0+$/, '')
-  return `${(value / unit).toString()}${fraction ? `.${fraction}` : ''}`
-}
-
+import { DecisionWindow, type SiteApprovalProps } from './ApprovalWindowLayout'
+import {
+  ApprovalDetailRow as Row,
+  ApprovalDetailCard,
+  DAppRequestHeader
+} from './ApprovalRequestPresentation'
 // Rounded for the narrow panel, marked with ≈ when it is; the exact amount is in the tooltip.
 function Units({ raw, decimals, symbol }: { raw: string; decimals: number; symbol: string }) {
-  const amount = formatReviewAmount(exactUnits(raw, decimals))
+  const amount = formatReviewAmount(formatBaseUnitDecimalAmount(raw, decimals))
   return (
     <span className="font-sans tabular-nums" title={`${amount.full} ${symbol}`}>
       {amount.isRounded ? '≈ ' : ''}
       {amount.display} {symbol}
     </span>
-  )
-}
-
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="text-muted">{label}</span>
-      <span className="min-w-0 text-right">{children}</span>
-    </div>
   )
 }
 
@@ -301,7 +111,7 @@ function FromZcash({
   zcash
 }: {
   readonly view: TaskFundingView
-  readonly zcash: ZcashFunding
+  readonly zcash: NonNullable<TaskFundingView['zcash']>
 }) {
   const { t } = useTranslation()
   return (
@@ -360,40 +170,23 @@ function buttonName(view: TaskFundingView | null, t: Translator): string {
   return t('tasks.fundShield')
 }
 
-export function TaskFundingApproval(props: TaskFundingApprovalProps) {
+export function TaskFundingApproval(props: SiteApprovalProps) {
   const { t } = useTranslation()
-  const view = readView(props.data)
+  const view = readTaskFundingView(props.data)
   const funding = view?.phase === 'fund' || view === null
   const pay = view?.zec ? 'bnbZEC' : 'BNB'
   return (
-    <ApprovalWindowLayout
-      footer={
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={() => props.onDecision(false)}
-            disabled={props.isLoading}
-            size="lg"
-          >
-            {t('dapp.reject')}
-          </Button>
-          <Button
-            className="flex-1 bg-primary hover:bg-primary/90"
-            onClick={() => props.onDecision(true)}
-            isLoading={props.isLoading}
-            disabled={props.isLoading || view === null}
-            size="lg"
-          >
-            {buttonName(view, t)}
-          </Button>
-        </div>
-      }
+    <DecisionWindow
+      isLoading={props.isLoading}
+      onDecision={props.onDecision}
+      ready={view !== null}
+      confirmLabel={buttonName(view, t)}
     >
       <div className="space-y-4">
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={actionName(view, t)}
           description={
             view
@@ -495,6 +288,6 @@ export function TaskFundingApproval(props: TaskFundingApprovalProps) {
           <WarningBox>{t('tasks.invalidFunding')}</WarningBox>
         )}
       </div>
-    </ApprovalWindowLayout>
+    </DecisionWindow>
   )
 }

@@ -1,19 +1,23 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import {
+  usesWalletSigning,
+  resumeHardwareExternalSignature
+} from '@/services/hardware/wallet-signing'
+import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { cn } from '@/lib/utils'
-import { classifyError } from '@/lib/errors'
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
-import {
-  EvmWalletClientError,
-  evmWalletClient,
-  type EvmTransferReview
-} from '@/popup/services/evm-wallet-client'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import { estimateNetworkFeeTierPreviews } from '@/popup/services/network-fee-presentation'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { toast } from '@/store/toast-store'
 import { Button } from '../ui/button'
 import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
@@ -27,8 +31,10 @@ import {
   canCancelEvmActivity,
   canSpeedUpEvmActivity,
   getPendingEvmActivityOrigin
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 import { EvmGasReviewDetails } from './EvmGasReviewDetails'
+
+const evmAdapter = getChainAdapter('evm')
 
 type PendingAction = 'cancel' | 'speed-up'
 
@@ -88,7 +94,7 @@ function ReplacementReviewContent({
       estimateNetworkFeeTierPreviews(
         async tier =>
           (
-            await evmWalletClient.estimateReplacementFee(
+            await evmAdapter.transaction.estimateReplacementFee(
               action,
               chainId,
               parseTransactionId(item.id),
@@ -203,6 +209,8 @@ export function EvmPendingTransactionActions({
   readonly className?: string
 }) {
   const { t } = useTranslation()
+  const { activeAccount } = useActiveAccountNetworks()
+  const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [busy, setBusy] = useState<PendingAction | null>(null)
   const [submittedFor, setSubmittedFor] = useState<{
     id: string
@@ -240,7 +248,9 @@ export function EvmPendingTransactionActions({
       if (busy || !accountMatches) return
       setBusy(replacement.action)
       try {
-        const submission = await evmWalletClient.resumeTransfer(parseTransactionId(replacement.id))
+        const submission = await evmAdapter.transaction.resumeBroadcast(
+          parseTransactionId(replacement.id)
+        )
         if (mounted.current && latest.current.item.id === item.id) {
           setSubmittedFor({
             id: item.id,
@@ -319,9 +329,7 @@ export function EvmPendingTransactionActions({
       void chrome.runtime
         .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
         .catch(() => {})
-      void evmWalletClient
-        .getActivity('refresh', executionMode, { chainIds: [chainId] })
-        .catch(() => {})
+      void getWalletActivity('refresh', executionMode, { chainIds: [chainId] }).catch(() => {})
     }
     const stillCurrent = () => {
       const current = latest.current
@@ -343,19 +351,20 @@ export function EvmPendingTransactionActions({
       )
     }
     setBusy(action)
-    let review: Awaited<ReturnType<typeof evmWalletClient.prepareCancel>> | null = null
+    let review: EvmTransferReview | null = null
     try {
       const transactionId = parseTransactionId(item.id)
+      const transaction = requireAccountTransfer('evm', chainId, activeAccount, executionMode)
       const prepare = (feeSelection?: EvmFeeSelection) =>
         action === 'cancel'
-          ? evmWalletClient.prepareCancel(chainId, transactionId, executionMode, feeSelection)
-          : evmWalletClient.prepareSpeedUp(chainId, transactionId, executionMode, feeSelection)
+          ? transaction.prepareCancel(transactionId, feeSelection)
+          : transaction.prepareSpeedUp(transactionId, feeSelection)
       review = await prepare()
       const summary = review.review.summary
       if (summary.schema !== 'evm.transaction.v1')
         throw new Error('The wallet returned an invalid EVM transaction review')
       if (!stillCurrent()) {
-        await evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
+        await evmAdapter.transaction.reject(review.graph.root.id).catch(() => {})
         review = null
         return
       }
@@ -382,7 +391,7 @@ export function EvmPendingTransactionActions({
                 if (review) {
                   const previous = review
                   review = null
-                  await evmWalletClient.rejectTransfer(previous.graph.root.id)
+                  await evmAdapter.transaction.reject(previous.graph.root.id)
                 }
                 if (!stillCurrent()) throw new Error('Transaction status changed. Try again.')
                 let next: EvmTransferReview
@@ -398,11 +407,11 @@ export function EvmPendingTransactionActions({
                   throw error
                 }
                 if (next.review.summary.schema !== 'evm.transaction.v1') {
-                  await evmWalletClient.rejectTransfer(next.graph.root.id).catch(() => {})
+                  await evmAdapter.transaction.reject(next.graph.root.id).catch(() => {})
                   throw new Error('The wallet returned an invalid EVM transaction review')
                 }
                 if (!stillCurrent()) {
-                  await evmWalletClient.rejectTransfer(next.graph.root.id).catch(() => {})
+                  await evmAdapter.transaction.reject(next.graph.root.id).catch(() => {})
                   throw new Error('Transaction status changed. Try again.')
                 }
                 review = next
@@ -417,19 +426,46 @@ export function EvmPendingTransactionActions({
       if (feeUpdate.current) await feeUpdate.current.catch(() => {})
       if (!review) return
       if (!confirmed || review.review.expiresAt <= Date.now() || !stillCurrent()) {
-        await evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
+        await evmAdapter.transaction.reject(review.graph.root.id).catch(() => {})
         review = null
         if (confirmed && stillCurrent()) throw new Error('Transaction review expired. Try again.')
         return
       }
-      const submission = await evmWalletClient.approveTransfer(
-        review.graph.root.id,
-        review.review.payloadFingerprint.digestHex
-      )
+      if (await handoffWalletConfirm(hostedSigning)) {
+        await evmAdapter.transaction.reject(review.graph.root.id).catch(() => {})
+        review = null
+        return
+      }
+      const submission = await requireAccountTransfer(
+        'evm',
+        chainId,
+        activeAccount,
+        executionMode
+      ).sendTransaction(review)
       review = null
       if (submission.status === 'external-signature-required') {
         if (!stillCurrent()) return
-        await openMultichainHardwareSignTab(submission.transactionId, 'evm')
+        const outcome = await completeHardwareExternalSignature({
+          family: 'evm',
+          transactionId: submission.transactionId,
+          title: action === 'cancel' ? 'Cancel' : 'Speed up',
+          network: chainId
+        })
+        if (outcome === 'signed') {
+          const resumed = await resumeHardwareExternalSignature('evm', submission.transactionId)
+          if (stillCurrent()) {
+            setSubmittedFor({
+              id: item.id,
+              updatedAt: item.updatedAt,
+              replacement: {
+                id: resumed.graph.root.id,
+                action,
+                status: resumed.status === 'broadcast' ? 'broadcast' : 'signed'
+              }
+            })
+          }
+          return
+        }
         window.close()
         return
       }
@@ -445,13 +481,13 @@ export function EvmPendingTransactionActions({
         })
       }
     } catch (error) {
-      if (review) await evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
+      if (review) await evmAdapter.transaction.reject(review.graph.root.id).catch(() => {})
       if (stillCurrent()) {
         if (error instanceof EvmWalletClientError && error.code === 'replacement-unavailable') {
           markUnavailable()
         } else {
           console.error('[Activity] Update transaction failed', error)
-          toast.error(classifyError(error).userMessage)
+          toast.error(presentError(error, t))
         }
       }
     } finally {

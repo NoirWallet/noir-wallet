@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 import type { FundingSource } from '@/types'
 import { cn } from '@/lib/utils'
 import { detectZcashAddressType } from '@/lib/zcash-memo'
-import { zcashFundingLabels } from '@/popup/services/account-network-presentation'
+import { zcashFundingLabels } from '@/services/account/account-network-presentation'
 
 export const ZcashFundingLabelsContext = createContext(zcashFundingLabels)
 

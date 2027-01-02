@@ -1,23 +1,25 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-status-presentation.ts'
+import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import {
   getActivityProgressSteps,
   getActivityStatusPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { getOnchainTransactionStatusPresentation } from '../../../src/popup/services/onchain-transaction-result.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { getOnchainTransactionStatusPresentation } from '../../../src/services/activity/onchain-transaction-result.ts'
 import {
   getIntentsStatusCopy,
-  getSubmittedTransactionResultCopy,
-  getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+  getSubmittedTransactionResultCopy
+} from '../../../src/core/transactions/transaction-status-copy.ts'
+import { getSwapResultProgressSteps } from '../../../src/services/swap/swap-status-model.ts'
 
 const chains = [
   'bip122:000000000019d6689c085ae165831e93',
   'eip155:1',
   'solana:mainnet',
   'near:mainnet',
-  'bip122:000000000000000000651ef99cb9fcbe'
+  ZCASH_CHAIN_IDS.mainnet
 ]
 
 test('every chain uses the same Activity and result labels for normal finality', () => {
@@ -64,7 +66,7 @@ test('keeps BNB Chain swaps on one transaction after Activity loads and confirms
     id: 'origin',
     role: 'origin',
     target: onchain,
-    evidence: { transactionHash: hash }
+    evidence: { transactionHash: hash, confirmations: 0, requiredConfirmations: 1 }
   }
   const relay = {
     id: 'relay',
@@ -110,11 +112,11 @@ test('keeps BNB Chain swaps on one transaction after Activity loads and confirms
     ]
   }
   expect(getActivityStatusPresentation(independentlySettled)).toMatchObject({
-    label: 'Intents processing'
+    label: 'Confirming'
   })
   expect(
     getActivityProgressSteps(independentlySettled, () => 'BNB Chain').map(step => step.id)
-  ).toEqual(['origin', 'relay', 'destination'])
+  ).toEqual(['origin'])
 
   const settledOnSource = {
     ...independentlySettled,
@@ -223,18 +225,20 @@ test('only exceptional states use warning or error, while cancellation stays neu
   expect(
     getLifecycleStatusPresentation({
       status: 'confirming',
-      evidence: { confirmations: 2, requiredConfirmations: 6 }
+      target: { kind: 'onchain', chainId: ZCASH_CHAIN_IDS.mainnet },
+      evidence: { confirmations: 2, requiredConfirmations: 3 }
     })
-  ).toEqual({ label: 'Confirming · 2/6', tone: 'neutral' })
+  ).toEqual({ label: 'Confirming · 2/3', tone: 'neutral' })
   expect(getLifecycleStatusPresentation({ status: 'broadcast', reconfirming: true })).toEqual({
     label: 'Reconfirming',
     tone: 'warning'
   })
   expect(
     getOnchainTransactionStatusPresentation('broadcast', true, {
+      target: { kind: 'onchain', chainId: chains[0] },
       evidence: { confirmations: 0, requiredConfirmations: 6 }
     })
-  ).toMatchObject({ label: 'Reconfirming · 0/6', tone: 'warning' })
+  ).toMatchObject({ label: 'Reconfirming', tone: 'warning' })
   expect(
     getLifecycleStatusPresentation({ status: 'failed', failureCode: 'user-rejected' })
   ).toEqual({ label: 'Cancelled', tone: 'neutral' })
@@ -286,10 +290,16 @@ test('legacy Zcash and Intents progress follow the same submitted and confirming
     id: 'zcash-transaction',
     type: 'send',
     status: 'pending',
+    amount: '1',
     txHash: 'tx-hash',
-    timestamp: 1_000
+    timestamp: 1_000,
+    network: 'mainnet'
   }
-  expect(getTransactionStatusCopy(transaction, 1_000)).toMatchObject({
+  const item = mapZcashV1TransactionToActivityItem(transaction, {
+    keyDomainId: 'wallet:history',
+    accountId: 'account:history'
+  })
+  expect(getActivityStatusPresentation(item)).toEqual({
     label: 'Submitted',
     tone: 'neutral'
   })
@@ -313,4 +323,37 @@ test('legacy Zcash and Intents progress follow the same submitted and confirming
     title: 'Transaction Submitted',
     resultStatus: 'submitted'
   })
+})
+
+test('same-chain swap results show one origin before activity loads', () => {
+  const steps = [
+    { id: 'origin', label: 'Source transaction', state: 'active', statusLabel: 'Submitted' },
+    { id: 'intents', label: 'Cross-chain', state: 'pending', statusLabel: 'Pending' },
+    { id: 'destination', label: 'Destination transfer', state: 'pending', statusLabel: 'Pending' }
+  ]
+  const sameChain = {
+    steps,
+    sourceNetwork: 'NEAR',
+    destinationNetwork: 'NEAR',
+    router: 'near-intents',
+    internalDestination: false,
+    hasSeparateSettlement: false,
+    submittingOrigin: false
+  }
+  expect(getSwapResultProgressSteps(sameChain).map(step => step.id)).toEqual(['origin'])
+  expect(getSwapResultProgressSteps(sameChain).map(step => step.label)).toEqual([
+    'Origin transaction'
+  ])
+  expect(
+    getSwapResultProgressSteps({
+      ...sameChain,
+      destinationNetwork: 'Ethereum'
+    }).map(step => step.id)
+  ).toEqual(['origin', 'intents', 'destination'])
+  expect(
+    getSwapResultProgressSteps({
+      ...sameChain,
+      hasSeparateSettlement: true
+    }).map(step => step.id)
+  ).toEqual(['origin', 'intents', 'destination'])
 })

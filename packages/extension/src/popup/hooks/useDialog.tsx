@@ -111,7 +111,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
         <DialogContent showCloseButton={false} position="bottom">
           <DialogHeader>
             {state.title && <DialogTitle>{state.title}</DialogTitle>}
-            <DialogDescription className="text-foreground/80 text-sm">
+            <DialogDescription hidden={!state.message} className="text-foreground/80 text-sm">
               {state.message}
             </DialogDescription>
           </DialogHeader>

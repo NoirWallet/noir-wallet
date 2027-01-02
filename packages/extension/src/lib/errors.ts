@@ -5,12 +5,15 @@
  * converted to actionable messages the user can understand.
  */
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
+import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
-import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
-import { formatInsufficientBalance } from './format'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
+import { formatInsufficientBalance, formatSymbol } from './format'
+import { english, type MessageKey, type Translator } from '@/i18n/translator'
 
-export const WALLET_SNAPSHOT_RECOVERY_MESSAGE =
-  'Wallet data needs to be resynced before sending again.'
+export const NO_SWAP_ROUTE_NOTICE = english('swap.noRoute')
+
+export const WALLET_SNAPSHOT_RECOVERY_MESSAGE = english('errors.resync')
 
 export function getErrorCause(error: unknown): unknown {
   return error instanceof Error ? (error.cause ?? error) : error
@@ -38,7 +41,7 @@ export function isWalletSnapshotRecoveryError(error: unknown): boolean {
 
 interface ErrorMapping {
   pattern: RegExp
-  message: string
+  key: MessageKey
   retryable: boolean
   balanceAsset?: 'source' | 'fee'
 }
@@ -49,7 +52,7 @@ export interface ErrorBalanceSymbols {
 }
 
 export class InsufficientBalanceError extends Error {
-  constructor(symbol?: string) {
+  constructor(readonly symbol?: string) {
     super(formatInsufficientBalance(symbol))
     this.name = 'InsufficientBalanceError'
   }
@@ -75,142 +78,154 @@ export function isRpcEndpointError(error: unknown): boolean {
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
   {
+    pattern:
+      /^(?:Ledger request expired\. Review this action again\.|Ledger confirmation timed out\. Finish or reject the request on your Ledger, then review this action again\.)$/,
+    key: 'signing.ledgerConfirmationTimedOut',
+    retryable: false
+  },
+  {
+    pattern:
+      /^(?:Signing request expired|NEAR signing request expired|The NEAR signing request expired|The Solana signing request expired|RHEA Swap review is unavailable or expired|RHEA Swap review is expired|The review expired\. Review this action again\.)$/,
+    key: 'signing.reviewExpired',
+    retryable: false
+  },
+  {
     pattern: /Unable to confirm NU8 activation/i,
-    message: 'Zcash RPC providers could not verify NU8 activation. Try again later.',
+    key: 'errors.activation',
     retryable: true
   },
   {
     pattern: /IncompatibleTxVersion\(/i,
-    message: 'The transaction version is incompatible with the current Zcash network upgrade.',
+    key: 'errors.version',
     retryable: false
   },
   {
     pattern: /^Swap review is unavailable\. Review the Swap again\.$/i,
-    message: 'Get a new quote and review it again.',
+    key: 'errors.newQuote',
     retryable: true
   },
   {
     pattern: /EVM transaction failed simulation/i,
-    message: 'Check the amount and transaction details before continuing.',
+    key: 'errors.simulation',
     retryable: false
   },
 
   // --- Swap routing ---
   {
     pattern: /RHEA Swap quote expired/i,
-    message: 'Quote expired. Get a new quote.',
+    key: 'errors.quoteExpired',
     retryable: false
   },
   {
     pattern: /minimum (?:swap )?amount|amount.*(?:below|less than).*minimum/i,
-    message: 'Try a larger amount.',
+    key: 'errors.minimum',
     retryable: false
   },
   {
     pattern:
       /no liquidity|no (?:swap )?route|route not found|failed to find.*route|token .*not found on chain|token .*not supported by 1click|unsupported (?:destination )?token|quoting for this pair is not available/i,
-    message: NO_SWAP_ROUTE_NOTICE,
+    key: 'swap.noRoute',
     retryable: false
   },
   {
     pattern: /1click upstream|swap provider.*unavailable|quote endpoint.*unavailable/i,
-    message: NO_SWAP_ROUTE_NOTICE,
+    key: 'errors.provider',
     retryable: true
   },
 
   // --- WASM / Worker ---
   {
     pattern: /Worker crashed|Worker not initialized|Offscreen RPC failed after|WASM.*panic/i,
-    message: 'Close and reopen your wallet to continue.',
+    key: 'errors.restart',
     retryable: false
   },
   {
     pattern: /Web Worker is not supported/i,
-    message: 'Your browser does not support this feature.',
+    key: 'errors.browser',
     retryable: false
   },
   {
     pattern:
       /^Wallet sync (?:did not stop before (?:account )?removal|is still running\. Please try again\.)$/i,
-    message: 'Wallet sync is still running. Please try again.',
+    key: 'errors.syncRunning',
     retryable: true
   },
   {
     pattern: /SYNC_BUSY|wallet sync in progress|wallet reload in progress/i,
-    message: 'Wallet is syncing. Please try again after sync completes.',
+    key: 'errors.syncing',
     retryable: true
   },
   {
     pattern: /STALE_WALLET_RPC|^Wallet changed or (?:was removed|locked)\. Please try again\./i,
-    message: 'Check your selected wallet and try again.',
+    key: 'errors.walletChanged',
     retryable: true
   },
 
   // --- Authentication / Account ---
   {
     pattern: /^Backup words do not match this wallet\./i,
-    message: 'Backup words do not match this wallet. View your secret phrase and try again.',
+    key: 'errors.backupMismatch',
     retryable: false
   },
   {
     pattern: /^Unable to verify this wallet backup\./i,
-    message: "Unlock and view this wallet's secret phrase before verifying its backup.",
+    key: 'errors.backupLocked',
     retryable: false
   },
   {
     pattern: /Incorrect password|Current password is incorrect|Invalid password/i,
-    message: 'Incorrect password. Please try again.',
+    key: 'errors.incorrectPassword',
     retryable: false
   },
   {
     pattern: /Invalid (?:seed|recovery) phrase/i,
-    message: 'Invalid recovery phrase. Please check and try again.',
+    key: 'errors.phrase',
     retryable: false
   },
   {
     pattern: /Account key mismatch/i,
-    message: 'Check that you selected the right wallet for this account.',
+    key: 'errors.keyMismatch',
     retryable: false
   },
   {
     pattern: WALLET_LOCKED_ERROR_PATTERN,
-    message: 'Wallet is locked. Please unlock and try again.',
+    key: 'errors.locked',
     retryable: false
   },
   {
     pattern:
       /Zcash wallet runtime not initialized|Wallet not initialized|Account not initialized|Account not ready|Account initialization timeout/i,
-    message: 'Your wallet is still loading. Try again in a moment.',
+    key: 'errors.loading',
     retryable: true
   },
   {
     pattern: /Password not set/i,
-    message: 'No password set. Please set up your wallet first.',
+    key: 'errors.passwordMissing',
     retryable: false
   },
   {
     pattern: /Wallet not found|No wallet data found/i,
-    message: 'Wallet not found. Please create or import a wallet.',
+    key: 'errors.walletMissing',
     retryable: false
   },
   {
     pattern: /Account not found|No account selected|No account available|No active account/i,
-    message: 'No account available. Please select or create an account.',
+    key: 'errors.accountMissing',
     retryable: false
   },
   {
     pattern: /Could not load seed phrase|Failed to load wallet credential/i,
-    message: 'Failed to load wallet data. Please try unlocking again.',
+    key: 'errors.credential',
     retryable: false
   },
   {
     pattern: /Cannot remove the last account/i,
-    message: 'Cannot remove the last account. Each wallet needs at least one account.',
+    key: 'errors.lastAccount',
     retryable: false
   },
   {
     pattern: /Too many failed attempts/i,
-    message: 'Too many failed attempts. Account temporarily locked.',
+    key: 'errors.lockedAttempts',
     retryable: false
   },
 
@@ -218,118 +233,118 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   {
     pattern:
       /The EVM balance (?:is insufficient|does not cover the transfer and network fee)|(?:EVM account|Private Execution Address) needs \d+ more wei for transaction value and maximum Gas/i,
-    message: 'Not enough balance to cover the amount and network fee.',
+    key: 'errors.feeBalance',
     balanceAsset: 'fee',
     retryable: false
   },
   {
     pattern:
       /InsufficientFunds|insufficient.*(?:balance|fund)|not enough.*fund|balance is insufficient/i,
-    message: 'Insufficient balance for this transaction.',
+    key: 'errors.balance',
     balanceAsset: 'source',
     retryable: false
   },
   {
     pattern: /dust.*threshold/i,
-    message: 'Amount is too small to send.',
+    key: 'errors.dust',
     retryable: false
   },
   {
     pattern: /invalid.*address/i,
-    message: 'Invalid recipient address. Please check and try again.',
+    key: 'errors.recipient',
     retryable: false
   },
   {
     pattern: /No transparent funds available to shield/i,
-    message: 'No transparent funds available to shield.',
+    key: 'errors.shield',
     retryable: false
   },
   {
     pattern: /Transaction timed out/i,
-    message: 'Check Activity before sending again.',
+    key: 'errors.checkActivity',
     retryable: false
   },
   {
     pattern: /Failed to create transaction/i,
-    message: 'Check the transaction details and try again.',
+    key: 'errors.createTransaction',
     retryable: true
   },
 
   // --- dApp / SDK ---
   {
     pattern: /Invalid params/i,
-    message: 'Start a new request from the site.',
+    key: 'errors.restartRequest',
     retryable: false
   },
   {
     pattern: /Not authorized.*requestAccounts|No connection found/i,
-    message: 'Reconnect to the site to continue.',
+    key: 'errors.reconnect',
     retryable: false
   },
   {
     pattern: /zcash_switchNetwork is deprecated/i,
-    message: 'Switch networks in your wallet settings.',
+    key: 'errors.switchNetwork',
     retryable: false
   },
   {
     pattern: /Unknown method/i,
-    message: 'Unsupported operation requested.',
+    key: 'errors.unsupported',
     retryable: false
   },
 
   // --- Hardware Wallet ---
   {
     pattern: /Watch-only wallet.*hardware signing/i,
-    message: 'This operation requires hardware wallet signing.',
+    key: 'errors.hardwareRequired',
     retryable: false
   },
   {
     pattern: /signing is not supported by hardware/i,
-    message: 'This operation is not supported by hardware wallets.',
+    key: 'errors.hardwareUnsupported',
     retryable: false
   },
   {
     pattern: /Wallet must be unlocked to add a hardware wallet/i,
-    message: 'Please unlock your wallet before adding a hardware wallet.',
+    key: 'errors.hardwareLocked',
     retryable: false
   },
   {
     pattern: /QR code contains no Zcash accounts/i,
-    message: 'No Zcash accounts found in the QR code.',
+    key: 'errors.qrEmpty',
     retryable: false
   },
   {
     pattern: /Unrecognized QR code|Unexpected QR content/i,
-    message: 'Unrecognized QR code format. Please scan a valid Zcash QR code.',
+    key: 'errors.qrInvalid',
     retryable: false
   },
 
   // --- User Action ---
   {
     pattern: /User rejected|User denied|cancelled/i,
-    message: 'Request cancelled.',
+    key: 'errors.cancelled',
     retryable: false
   },
 
   // --- ZNS ---
   {
     pattern: /Name not found/i,
-    message: 'ZNS name not found.',
+    key: 'errors.znsMissing',
     retryable: false
   },
   {
     pattern: /Resolution failed/i,
-    message: 'Check the name or enter the address instead.',
+    key: 'errors.znsResolution',
     retryable: true
   },
   {
     pattern: RPC_ENDPOINT_ERROR_PATTERN,
-    message: 'Try again in a moment.',
+    key: 'errors.network',
     retryable: true
   },
   {
     pattern: /timeout|timed out/i,
-    message: 'This is taking longer than usual. Try again in a moment.',
+    key: 'errors.timeout',
     retryable: true
   }
 ]
@@ -346,50 +361,83 @@ function rawErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : typeof error === 'string' ? error : String(error)
 }
 
+function matchError(raw: string) {
+  return ERROR_MAPPINGS.find(mapping => mapping.pattern.test(raw))
+}
+
+export function isNoSwapRouteError(error: unknown): boolean {
+  return (
+    !classifyRequestFailure(error) && matchError(rawErrorMessage(error))?.key === 'swap.noRoute'
+  )
+}
+
 export function isUnmappedError(error: unknown): boolean {
   if (isWalletSnapshotRecoveryError(error)) return false
   const raw = rawErrorMessage(error)
-  return (
-    !classifyRequestFailure(error) && !ERROR_MAPPINGS.some(mapping => mapping.pattern.test(raw))
-  )
+  if (readNearBalanceShortage(raw)) return false
+  return !classifyRequestFailure(error) && !matchError(raw)
+}
+
+export function presentError(error: unknown, t: Translator, fallback?: string): string {
+  return classifyError(error, undefined, t, fallback).userMessage
 }
 
 export function classifyError(
   error: unknown,
-  balanceSymbols?: ErrorBalanceSymbols
+  balanceSymbols?: ErrorBalanceSymbols,
+  t: Translator = english,
+  fallback?: string
 ): ClassifiedError {
   const raw = rawErrorMessage(error)
 
   if (error instanceof InsufficientBalanceError) {
-    return { userMessage: raw, technicalMessage: raw, retryable: false, balanceAsset: 'source' }
+    const symbol = formatSymbol(error.symbol)
+    return {
+      userMessage: symbol ? t('errors.asset', { symbol }) : t('errors.balance'),
+      technicalMessage: raw,
+      retryable: false,
+      balanceAsset: 'source'
+    }
   }
 
   if (isWalletSnapshotRecoveryError(error)) {
     return {
-      userMessage: WALLET_SNAPSHOT_RECOVERY_MESSAGE,
+      userMessage: t('errors.resync'),
       technicalMessage: raw,
       retryable: false
     }
   }
 
-  const failure = classifyRequestFailure(error)
+  // Keep the available and required amounts. The generic balance rule would drop them.
+  const shortage = readNearBalanceShortage(raw)
+  if (shortage) {
+    return {
+      userMessage: t('swap.notEnoughNear', shortage),
+      technicalMessage: raw,
+      retryable: false,
+      balanceAsset: 'source'
+    }
+  }
+
+  const failure = classifyRequestFailure(error, t)
   if (failure) return { ...failure, requestFailure: true, technicalMessage: raw }
 
-  for (const mapping of ERROR_MAPPINGS) {
-    if (mapping.pattern.test(raw)) {
-      const symbol = mapping.balanceAsset && balanceSymbols?.[mapping.balanceAsset]
-      return {
-        userMessage: symbol ? formatInsufficientBalance(symbol) : mapping.message,
-        technicalMessage: raw,
-        ...(mapping.balanceAsset ? { balanceAsset: mapping.balanceAsset } : {}),
-        retryable: mapping.retryable
-      }
+  const mapping = matchError(raw)
+  if (mapping) {
+    const symbol = mapping.balanceAsset && formatSymbol(balanceSymbols?.[mapping.balanceAsset])
+    return {
+      userMessage: symbol
+        ? t(mapping.balanceAsset === 'fee' ? 'errors.feeAsset' : 'errors.asset', { symbol })
+        : t(mapping.key),
+      technicalMessage: raw,
+      ...(mapping.balanceAsset ? { balanceAsset: mapping.balanceAsset } : {}),
+      retryable: mapping.retryable
     }
   }
 
   return {
-    userMessage: 'This request could not be completed.',
-    technicalMessage: raw,
+    userMessage: fallback ?? t('errors.unknown'),
+    technicalMessage: sanitizeDiagnosticMessage(raw),
     retryable: true
   }
 }
@@ -416,7 +464,7 @@ export async function withRetry<T>(
       }
       const delay = baseDelayMs * Math.pow(2, attempt - 1)
       console.warn(
-        `[Retry] ${label} attempt ${attempt}/${maxAttempts} failed: ${classified.technicalMessage}. Retrying in ${delay}ms...`
+        `[Retry] ${label} attempt ${attempt}/${maxAttempts} failed. Retrying in ${delay}ms...`
       )
       await new Promise(r => setTimeout(r, delay))
     }

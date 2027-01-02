@@ -1,3 +1,6 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
+import { registeredCredentials } from './hardware-capabilities'
+
 export const HARDWARE_CHAIN_CAPABILITIES = Object.freeze([
   'zcash',
   'bitcoin',
@@ -22,21 +25,20 @@ export interface HardwareCredentialMetadata {
   readonly capabilities: readonly HardwareChainCapability[]
 }
 
-const capabilitySet = new Set<HardwareChainCapability>(HARDWARE_CHAIN_CAPABILITIES)
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
+export function readHardwarePrincipal(
+  device: Pick<HardwareCredentialMetadata, 'vendor'> | undefined,
+  principal: unknown
+): 'evm' | 'near' | undefined {
+  if (
+    device &&
+    device.vendor !== 'ledger' &&
+    !registeredCredentials(device.vendor)?.preservesPrincipal
   )
+    return undefined
+  return principal === 'evm' || principal === 'near' ? principal : undefined
 }
+
+const capabilitySet = new Set<HardwareChainCapability>(HARDWARE_CHAIN_CAPABILITIES)
 
 function parseMetadataString(value: unknown, label: string, maxLength = 64): string {
   if (
@@ -113,4 +115,38 @@ export function hardwareCredentialMetadataEquals(
     left.capabilities.length === right.capabilities.length &&
     left.capabilities.every((capability, index) => capability === right.capabilities[index])
   )
+}
+
+type LedgerConfidentialPrincipal = 'near' | 'evm'
+function principalFromCapabilities(
+  capabilities: readonly string[],
+  preferNear: boolean
+): LedgerConfidentialPrincipal | null {
+  if (preferNear) {
+    if (capabilities.includes('near')) return 'near'
+    if (capabilities.includes('evm')) return 'evm'
+    return null
+  }
+  if (capabilities.includes('evm')) return 'evm'
+  if (capabilities.includes('near')) return 'near'
+  return null
+}
+
+/**
+ * Keep a Ledger Confidential principal across create and chain append.
+ * `priorCapabilities === null` means create, not append. An already stored
+ * principal wins. An append to a wallet that has no stored field freezes
+ * today's capability rule before the new chains are written.
+ */
+export function retainLedgerConfidentialPrincipal(
+  existing: LedgerConfidentialPrincipal | null | undefined,
+  priorCapabilities: readonly string[] | null,
+  incomingCapabilities: readonly string[]
+): LedgerConfidentialPrincipal | null {
+  if (existing === 'evm' || existing === 'near') return existing
+  if (priorCapabilities !== null) {
+    const legacy = principalFromCapabilities(priorCapabilities, true)
+    if (legacy !== null) return legacy
+  }
+  return principalFromCapabilities(incomingCapabilities, false)
 }

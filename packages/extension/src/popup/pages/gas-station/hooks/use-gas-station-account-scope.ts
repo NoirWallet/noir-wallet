@@ -1,7 +1,10 @@
 import { useEffect } from 'react'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useWalletStore } from '@/store/wallet-store'
-import { rememberGasStationNativeAccount, resolveGasStationAccountIdentity } from '../account-scope'
+import {
+  rememberGasStationNativeAccount,
+  resolveGasStationAccountIdentity
+} from '@/services/gas-station/account-scope'
 
 export function useGasStationAccountScope() {
   const network = useWalletStore(state => state.currentNetwork)
@@ -12,7 +15,8 @@ export function useGasStationAccountScope() {
     currentAccountId,
     nativeAccount: null
   })
-  const { activeAccount, loading, contextChanging, error, refresh } = useActiveAccountNetworks()
+  const { activeAccount, catalog, loading, contextChanging, error, refresh } =
+    useActiveAccountNetworks()
   const nativeWalletId = activeAccount?.walletId ?? null
   const nativeAccountId = activeAccount?.accountId ?? null
 
@@ -37,7 +41,9 @@ export function useGasStationAccountScope() {
     walletId: identity?.walletId ?? null,
     accountId: identity?.accountId ?? null,
     activeAccount,
+    catalog,
     contextChanging,
+    catalogLoading: loading,
     error,
     refresh,
     loading: !storeIdentity && (loading || contextChanging) && !identity

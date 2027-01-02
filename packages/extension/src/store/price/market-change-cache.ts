@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import Big from 'big.js'
 import {
   MAXIMUM_ASSET_PRICE_ITEMS,
@@ -46,12 +47,6 @@ export interface MarketChangeReadModel {
   readonly fetchedAt: number
   readonly quotes: readonly MarketChangeQuote[]
   readonly missingAssetIds: readonly string[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function readTimestamp(value: unknown, label: string): number {

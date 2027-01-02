@@ -1,16 +1,23 @@
-import { useState, type ReactNode } from 'react'
-import { QuoteFeeAmount } from './QuoteFeeAmount'
-import type { RheaSwapProviderView, RheaSwapToken } from '@/core/services/rhea-swap'
+import { useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { QuoteFeeAmount } from './QuoteFeeAmount'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { formatChainName, formatSymbol } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteNotice,
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/services/swap/swap-quote-error-message'
+import type { SwapQuoteReason } from '@/services/swap/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
-import type { TransactionNoticeContent } from './TransactionNotice'
+import { useNearAccessKeyUnavailableNotice } from './NearAccessKeyUnavailableNotice'
 import {
   ConfidentialFeeCoverage,
   type ConfidentialFeeCoverageMode
@@ -37,6 +44,7 @@ interface CrossChainSendFormViewProps {
   readonly sourceNetworkNameFallback?: string
   readonly isQuoting: boolean
   readonly quoteError?: string | null
+  readonly quoteReason?: SwapQuoteReason
   readonly recipientError?: string | null
   readonly catalogError: boolean
   readonly sourceAssetsLoading: boolean
@@ -55,8 +63,6 @@ interface CrossChainSendFormViewProps {
   readonly onRetryCatalog: () => void
   readonly onRetryQuote?: () => void
   readonly onReview: () => void
-  readonly networkFee?: ReactNode
-  readonly networkFeeNotice?: TransactionNoticeContent | null
   readonly feeCoverage?: {
     readonly value: ConfidentialFeeCoverageMode
     readonly onValueChange: (value: ConfidentialFeeCoverageMode) => void
@@ -88,6 +94,7 @@ export function CrossChainSendFormView({
   sourceNetworkNameFallback,
   isQuoting,
   quoteError,
+  quoteReason,
   recipientError,
   catalogError,
   sourceAssetsLoading,
@@ -106,14 +113,15 @@ export function CrossChainSendFormView({
   onRetryCatalog,
   onRetryQuote,
   onReview,
-  networkFee,
-  networkFeeNotice,
   feeCoverage
 }: CrossChainSendFormViewProps) {
-  const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const { t } = useTranslation()
+  const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || t('portfolio.token')
-  const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const quoteNotice = getSwapQuoteNotice(quoteError, t, quoteReason)
+  const keyNotice = useNearAccessKeyUnavailableNotice(quoteError)
+  const nearBalanceShortage =
+    quoteReason === 'near-shortage' || (quoteError && readNearBalanceShortage(quoteError))
   const destinationId = selectedDestinationChainId ?? tokenOut?.rheaChainId ?? null
   const destination = destinationOptions.find(option => option.id === destinationId)
   const destinationName =
@@ -174,13 +182,24 @@ export function CrossChainSendFormView({
         globalNotice={
           catalogError
             ? { message: t('swap.assetsFailed'), onRetry: onRetryCatalog }
-            : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
-              ? {
-                  message: quoteNotice ?? quoteError,
-                  tone: quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error',
-                  onRetry: quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
-                }
-              : null
+            : !recipientError && !hasInsufficientFunds && !isQuoting && keyNotice
+              ? keyNotice
+              : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
+                ? {
+                    message: nearBalanceShortage
+                      ? presentNearBalanceShortage(quoteError, t)
+                      : (quoteNotice ?? quoteError),
+                    tone: nearBalanceShortage
+                      ? 'warning'
+                      : quoteNotice
+                        ? 'muted'
+                        : onRetryQuote
+                          ? 'warning'
+                          : 'error',
+                    onRetry:
+                      nearBalanceShortage || quoteReason === 'no-route' ? undefined : onRetryQuote
+                  }
+                : null
         }
         footer={
           <SendFormActions
@@ -222,11 +241,9 @@ export function CrossChainSendFormView({
             !isQuoting && feeCoverage?.value === 'cover' && payAtMost
               ? { ...payAtMost, payAtMost: true }
               : !isQuoting && tokenOut && estimatedOut
-                ? { value: estimatedOut, symbol: formatSymbol(tokenOut.symbol) || sourceSymbol }
+                ? { value: estimatedOut, symbol: formatSwapReceiveSymbol(tokenOut) || sourceSymbol }
                 : undefined
           }
-          networkFee={networkFee}
-          networkFeeNotice={networkFeeNotice}
         />
       </SendFormSlot>
       <ChainSelector

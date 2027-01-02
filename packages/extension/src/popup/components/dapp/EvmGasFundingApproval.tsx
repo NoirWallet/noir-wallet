@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
+import { presentError } from '@/lib/errors'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
 import { DAppRequestHeader } from './ApprovalRequestPresentation'
 import { formatSortAddress } from '@/lib/format'
@@ -13,8 +14,8 @@ import {
   loadEvmGasFundingPreview,
   parseEvmGasFundingDetails,
   type EvmGasFundingPreview
-} from '@/popup/services/evm-gas-funding'
-import { buildPrivateGasFundingPath } from '@/popup/services/evm-send-validation'
+} from '@/services/send/evm-gas-funding'
+import { buildPrivateGasFundingPath } from '@/services/send/evm-send-routing'
 
 interface EvmGasFundingApprovalProps {
   readonly data: unknown
@@ -73,6 +74,8 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
       : !props.fundingComplete && !hasAccount && !props.accountLoading
         ? t('dapp.gasAccountFailed')
         : preview?.error
+          ? presentError(preview.error, t, t('dapp.gasCheckFailed'))
+          : null
   const format = (raw: string | null) =>
     details ? formatEvmGasFundingAmount(raw, details.decimals) : null
   const hasEstimate = details !== null && BigInt(details.maximumGasCostRaw) > 0n

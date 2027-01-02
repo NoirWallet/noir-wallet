@@ -47,9 +47,9 @@ export const portfolioMessages = {
   ],
   minimumDeposit: ['Minimum deposit $1', '최소 입금액 $1', '最低存入金額為 1 美元'],
   minimumOnNetwork: [
-    'Minimum deposit $1 (at least {amount} {symbol} on this network)',
-    '최소 입금액 $1(이 네트워크에서는 최소 {amount} {symbol})',
-    '最低存入金額為 1 美元（此網路至少須存入 {amount} {symbol}）'
+    'Minimum deposit {usd} (at least {amount} {symbol} on this network)',
+    '최소 입금액 {usd}(이 네트워크에서는 최소 {amount} {symbol})',
+    '最低存入金額為 {usd}（此網路至少須存入 {amount} {symbol}）'
   ],
   exactDeposit: [
     'Send exactly {amount} {symbol}',
@@ -76,6 +76,10 @@ export const portfolioMessages = {
   ],
   copyMemo: ['Copy memo', '메모 복사', '複製備註'],
   aboutRefund: ['About refund address', '환불 주소 정보', '關於退款地址'],
+  refundPlaceholderNear: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  refundPlaceholderEvm: ['EVM address', 'EVM 주소', 'EVM 地址'],
+  refundPlaceholderZcash: ['Transparent Zcash address', '투명 Zcash 주소', '透明 Zcash 地址'],
+  refundPlaceholderSolana: ['Solana address', 'Solana 주소', 'Solana 地址'],
   refundInfo: [
     'If this deposit cannot complete, funds return to this address on the sending network.',
     '입금이 완료되지 않으면 보낸 네트워크의 이 주소로 자금이 반환됩니다.',
@@ -89,11 +93,6 @@ export const portfolioMessages = {
   checked: ['Checked: {status}', '확인 결과: {status}', '查詢結果：{status}'],
   generating: ['Generating...', '생성 중…', '正在產生…'],
   openWalletTab: ['Open wallet tab', '지갑 탭 열기', '開啟錢包分頁'],
-  openWalletFailed: [
-    'Could not open the wallet tab.',
-    '지갑 탭을 열지 못했습니다.',
-    '無法開啟錢包分頁。'
-  ],
   generateQr: ['Generate QR Code', 'QR 코드 생성', '產生 QR 碼'],
   noReceiveAddress: [
     'Receiving address unavailable',
@@ -257,7 +256,6 @@ export const portfolioMessages = {
   accountDetails: ['Account details', '계정 세부 정보', '帳戶詳情'],
   openZcashSettings: ['Open Zcash settings', 'Zcash 설정 열기', '開啟 Zcash 設定'],
   zcashSettings: ['Zcash settings', 'Zcash 설정', 'Zcash 設定'],
-  evmAddressMode: ['EVM address mode', 'EVM 주소 모드', 'EVM 地址模式'],
   loadingIncognitoSetup: [
     'Loading Incognito setup',
     'Incognito 설정 불러오는 중',
@@ -288,11 +286,6 @@ export const portfolioMessages = {
     'Unable to load account addresses',
     '계정 주소를 불러올 수 없습니다',
     '無法載入帳戶地址'
-  ],
-  receiveLoadAddressesFailed: [
-    'Unable to load account addresses.',
-    '계정 주소를 불러올 수 없습니다.',
-    '無法載入帳戶地址。'
   ],
   addNetworks: ['Add more networks', '네트워크 추가', '新增網路'],
   addNow: ['Add now', '지금 추가', '立即新增'],
@@ -398,12 +391,12 @@ export const portfolioMessages = {
   copyContractAddress: ['Copy contract address', '컨트랙트 주소 복사', '複製合約地址'],
   balanceView: ['Balance view', '잔액 보기 방식', '餘額檢視方式'],
   accountBalances: ['Account balances', '계정 잔액', '帳戶餘額'],
-  transparent: ['Transparent', '투명', '透明'],
   balanceBreakdown: ['Balance breakdown', '잔액 내역', '餘額明細'],
   balance: ['Balance', '잔액', '餘額'],
   pending: ['Pending', '대기 중', '待確認'],
   pendingAssetAmount: ['{amount} pending', '확인 대기 중: {amount}', '待確認：{amount}'],
   address: ['Address', '주소', '地址'],
+  manageNetworks: ['Manage Networks', '네트워크 관리', '管理網路'],
   loadingAddresses: ['Loading addresses', '주소 불러오는 중', '正在載入地址'],
   noAccount: ['No account available', '사용 가능한 계정 없음', '沒有可用的帳戶'],
   account: ['Account', '계정', '帳戶'],
@@ -424,11 +417,6 @@ export const portfolioMessages = {
     'No enabled network addresses are available for this account.',
     '이 계정에 활성화된 네트워크 주소가 없습니다.',
     '此帳戶沒有已啟用的網路地址。'
-  ],
-  loadAccountAddressesFailed: [
-    'Unable to load addresses for this account.',
-    '이 계정의 주소를 불러올 수 없습니다.',
-    '無法載入此帳戶的地址。'
   ],
   otherChains: ['Other networks', '기타 네트워크', '其他網路'],
   otherChainsAddressMode: [

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { waitForZcashTxCompleted } from '../../../../src/popup/services/zcash-transaction-completion.ts'
+import { requireAccountTransfer } from '../../../../src/services/chains/index.ts'
+import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
+import { resolveProductionChains } from '../../../../src/services/account/account-networks-client.ts'
+import { waitForZcashTxCompleted } from '../../../../src/services/chains/zcash/zcash-transaction-completion.ts'
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,
@@ -8,6 +11,64 @@ import {
   ZCASH_SYNC_REQUIRED,
   ZcashFeeQuoteExpiredError
 } from '../../../../src/core/zcash/transfer-result.ts'
+
+test('a refreshed selection cannot dispatch a Zcash send for a stale account', async context => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  const messages = []
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash']
+  globalThis.chrome = { runtime: { sendMessage: async message => messages.push(message.type) } }
+  context.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  const initial = {
+    currentNetwork: 'mainnet',
+    currentWalletId: 'wallet:1',
+    currentAccountId: 'account:1'
+  }
+  const chainId = getZcashChainId(initial.currentNetwork)
+  const transaction = requireAccountTransfer('zcash', chainId, {
+    active: true,
+    walletId: initial.currentWalletId,
+    accountId: initial.currentAccountId,
+    accountIndex: 0,
+    walletSource: { kind: 'software' },
+    networks: [{ chain: resolveProductionChains().resolve(chainId), addresses: [] }]
+  })
+  for (const change of [
+    { currentWalletId: null, currentAccountId: null },
+    { currentAccountId: 'account:2' },
+    { currentNetwork: 'testnet' }
+  ]) {
+    let selection = initial
+    const transfer = transaction.buildTransaction(
+      {
+        to: 't1recipient',
+        from: 't1sender',
+        fromType: 'transparent',
+        amount: '1',
+        fee: '0.0001'
+      },
+      {
+        ...initial,
+        readSelection: () => selection,
+        refreshSelection: async () => {
+          selection = { ...initial, ...change }
+        }
+      }
+    )
+    const outcome = await transaction.sendTransaction(transfer)
+    assert.deepEqual(outcome, {
+      step: 'failed',
+      error:
+        change.currentWalletId === null
+          ? 'No active account selected'
+          : 'Account changed. Review again.'
+    })
+    assert.deepEqual(messages, [])
+  }
+})
 
 test('transaction dispatch handles rejection, scope, final completion, and cleanup', async t => {
   const listeners = new Set()

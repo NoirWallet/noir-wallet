@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isWalletLockedError } from '@/lib/errors'
-import type { SwitcherAccount } from '../services/account-list-model'
-import type { AccountNetworksCatalogView } from '../services/account-networks-client'
+import { isWalletLockedError, presentError } from '@/lib/errors'
+import type { SwitcherAccount } from '@/services/account/account-list-model'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { useNavigate } from '../provider/Router'
-import { zcashWalletRuntimeClient } from '../services/zcash-wallet-runtime-client'
 import { useDialog } from './useDialog'
+import { switchAccountContext } from './useActiveAccountNetworks'
 
 export type AccountSwitchTarget = Pick<SwitcherAccount, 'walletId' | 'accountId' | 'name'>
 
@@ -46,7 +46,7 @@ export function useAccountSwitch() {
     while (latest.current) {
       const target: SwitchSelection = latest.current
       try {
-        await zcashWalletRuntimeClient.switchAccount(target.walletId, target.accountId)
+        await switchAccountContext(target)
         if (
           latest.current?.walletId !== target.walletId ||
           latest.current.accountId !== target.accountId
@@ -62,7 +62,7 @@ export function useAccountSwitch() {
         } else {
           void alert({
             title: t('account.switchFailed'),
-            message: error instanceof Error ? error.message : t('send.tryAgain')
+            message: presentError(error, t, '')
           })
         }
       }

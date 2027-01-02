@@ -4,7 +4,7 @@ import {
   type KeyringTransport,
   type KeyringTransportContext
 } from '@/core/keyring/ports'
-import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
+import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import { encodeChromeRuntimeCommand } from './chrome-runtime-codec'
 
 export type BackgroundMultichainForwarder = <T>(

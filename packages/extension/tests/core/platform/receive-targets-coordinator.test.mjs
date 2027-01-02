@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/receive-targets.ts'
+import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/account/receive-targets.ts'
+import { createBitcoinReceiveTargetSelector } from '../../../src/background/chains/bitcoin/bitcoin-receive-target.ts'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
@@ -15,6 +16,7 @@ const zcashChainId = 'bip122:05a60a92d99d85997cce3b87616c089f'
 const evmChainId = 'eip155:11155111'
 const bitcoinChainId = 'bip122:000000000933ea01ad0ee984209779ba'
 const bitcoinAddress = 'tb1qtk89me2ae95dmlp3yfl4q9ynpux8mxjujuf2fr'
+const bitcoinTaprootAddress = 'tb1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpq7vgt27'
 const solanaChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const solanaAddress = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
 const nearChainId = 'near:testnet'
@@ -27,10 +29,14 @@ const chains = createAddressGatedChainRegistry(createInitialProductChainRegistry
   'chain.solana',
   'chain.near'
 ])
-const getBitcoinReceiveTarget = async () => ({
-  address: bitcoinAddress,
-  addressType: 'p2wpkh'
-})
+const defaultBitcoinPreferences = { get: async () => 'p2wpkh' }
+const selectors = {
+  bitcoin: createBitcoinReceiveTargetSelector(
+    'testnet',
+    defaultBitcoinPreferences,
+    async () => null
+  )
+}
 
 function snapshot(addressOverrides = {}) {
   return {
@@ -192,18 +198,21 @@ test.describe('Additional receive targets coordinator', () => {
       chains,
       isNetworkEnabled: (_scope, family) =>
         (family !== 'evm' && family !== 'bitcoin') || evmEnabled,
-      getBitcoinReceiveTarget: async () => {
-        bitcoinReads += 1
-        return getBitcoinReceiveTarget()
+      selectors: {
+        bitcoin: async (chainAccount, scope) => {
+          bitcoinReads += 1
+          return selectors.bitcoin(chainAccount, scope)
+        }
       }
     })
-    expect((await coordinator.readCurrentActive()).targets.map(target => target.kind)).toEqual([
+    const scope = { keyDomainId, accountId }
+    expect((await coordinator.readActive(scope)).targets.map(target => target.kind)).toEqual([
       'solana',
       'near'
     ])
     expect(bitcoinReads).toBe(0)
     evmEnabled = true
-    expect((await coordinator.readCurrentActive()).targets.map(target => target.kind)).toEqual([
+    expect((await coordinator.readActive(scope)).targets.map(target => target.kind)).toEqual([
       'evm',
       'bitcoin',
       'solana',
@@ -217,9 +226,19 @@ test.describe('Additional receive targets coordinator', () => {
     const coordinator = new AdditionalReceiveTargetsCoordinator({
       repository: repository(),
       chains,
-      getBitcoinReceiveTarget: async scope => {
-        requestedBitcoinScope = scope
-        return getBitcoinReceiveTarget()
+      selectors: {
+        bitcoin: createBitcoinReceiveTargetSelector(
+          'testnet',
+          {
+            get: async scope => {
+              requestedBitcoinScope = scope
+              return 'p2wpkh'
+            }
+          },
+          async () => {
+            throw new Error('Preferred native SegWit address must not depend on the catalog')
+          }
+        )
       }
     })
 
@@ -246,13 +265,7 @@ test.describe('Additional receive targets coordinator', () => {
     expect(requestedBitcoinScope).toEqual({
       keyDomainId,
       accountId,
-      chainId: bitcoinChainId,
-      nativeSegwitAddress: bitcoinAddress
-    })
-    await expect(coordinator.readCurrentActive()).resolves.toMatchObject({
-      generationId,
-      keyDomainId,
-      accountId
+      network: 'testnet'
     })
   })
 
@@ -260,7 +273,7 @@ test.describe('Additional receive targets coordinator', () => {
     const coordinator = new AdditionalReceiveTargetsCoordinator({
       repository: repository(),
       chains,
-      getBitcoinReceiveTarget
+      selectors
     })
 
     await expect(
@@ -284,7 +297,7 @@ test.describe('Additional receive targets coordinator', () => {
         }))
       }),
       chains,
-      getBitcoinReceiveTarget
+      selectors
     })
 
     await expect(coordinator.readActive({ keyDomainId, accountId })).resolves.toMatchObject({
@@ -292,23 +305,69 @@ test.describe('Additional receive targets coordinator', () => {
     })
   })
 
-  test('rejects malformed EVM and a missing selected Bitcoin receive target', async () => {
+  test('rejects a malformed preferred EVM address', async () => {
     const invalidEvm = new AdditionalReceiveTargetsCoordinator({
       repository: repository(snapshot({ evm: { value: '0x1234' } })),
       chains,
-      getBitcoinReceiveTarget
+      selectors
     })
     await expect(invalidEvm.readActive({ keyDomainId, accountId })).rejects.toThrow(
       /EVM receive Address is invalid/
     )
+  })
 
-    const missingBitcoin = new AdditionalReceiveTargetsCoordinator({
+  test('uses the selected Bitcoin type from the scoped catalog and rejects unavailable targets', async () => {
+    const taprootAddress = {
+      addressType: 'p2tr',
+      value: bitcoinTaprootAddress,
+      change: false,
+      addressIndex: 0
+    }
+    const catalog = {
+      walletId: keyDomainId,
+      accountId,
+      chainId: bitcoinChainId,
+      addresses: [taprootAddress]
+    }
+    let addressBalances = catalog
+    const coordinator = new AdditionalReceiveTargetsCoordinator({
       repository: repository(),
       chains,
-      getBitcoinReceiveTarget: async () => null
+      selectors: {
+        bitcoin: createBitcoinReceiveTargetSelector(
+          'testnet',
+          { get: async () => 'p2tr' },
+          async () => addressBalances
+        )
+      }
     })
-    await expect(missingBitcoin.readActive({ keyDomainId, accountId })).rejects.toThrow(
-      /receive Address is unavailable/
-    )
+    const read = () => coordinator.readActive({ keyDomainId, accountId })
+    await expect(read()).resolves.toMatchObject({
+      targets: expect.arrayContaining([
+        {
+          chainId: bitcoinChainId,
+          kind: 'bitcoin',
+          addressType: 'p2tr',
+          address: bitcoinTaprootAddress
+        }
+      ])
+    })
+
+    for (const unavailable of [
+      null,
+      { ...catalog, walletId: 'wallet:other' },
+      { ...catalog, accountId: 'account:receive-test:1' },
+      { ...catalog, chainId: 'bip122:000000000019d6689c085ae165831e93' },
+      {
+        ...catalog,
+        addresses: [
+          { ...taprootAddress, change: true },
+          { ...taprootAddress, addressIndex: 1 }
+        ]
+      }
+    ]) {
+      addressBalances = unavailable
+      await expect(read()).rejects.toThrow(/receive Address is unavailable/)
+    }
   })
 })

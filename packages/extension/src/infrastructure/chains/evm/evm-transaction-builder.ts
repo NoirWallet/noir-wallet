@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import type { EvmTransactionSummary, SigningSummary } from '@/core/keyring/domain'
@@ -8,15 +9,15 @@ import {
   type AssetRegistry,
   type AssetRegistryEntry
 } from '@/core/chains/registry'
-import { parseEvmAccountBinding } from './evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import {
+  type EvmFeeSelection,
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
   inflateGasStationGas,
   padEvmGasEstimate,
-  type EvmFeeSelection,
   type EvmFeeTierQuote
-} from './evm-fee-tier'
+} from '@/core/chains/evm/fee-selection'
 import {
   EvmRpcError,
   evmStationEstimateOverrideBalance,
@@ -29,6 +30,7 @@ import {
   type EvmTransactionRpc
 } from './evm-rpc-client'
 import { addEvmL1FeeWei, isOpStackEvmChain, unsignedEvmTransactionSize } from './evm-op-stack-fee'
+import type { EvmTransferIntent, EvmContractCallIntent } from '@/core/chains/evm/runtime-contract'
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
@@ -50,7 +52,6 @@ export const EVM_TRANSACTION_ERROR_CODES = Object.freeze([
   'simulation-failed',
   'minimum-return-not-met',
   'stale-nonce',
-  'nonce-recovery-required',
   'nonce-queue-unavailable',
   'reviewed-fee-cap-too-low',
   'fee-overflow'
@@ -81,19 +82,6 @@ export class EvmTransactionError extends Error {
     this.code = code
     this.insufficientFunds = insufficientFunds
   }
-}
-
-export interface EvmTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
-
-export interface EvmContractCallIntent {
-  readonly chainId: ChainId
-  readonly contractAddress: string
-  readonly valueRaw: string
-  readonly calldata: string
 }
 
 export interface EvmEip1559Transaction {
@@ -413,17 +401,6 @@ function parseTimestamp(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0)
     throw new Error('Invalid EVM transaction timestamp')
   return value
-}
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
 }
 
 function assertExactKeys(

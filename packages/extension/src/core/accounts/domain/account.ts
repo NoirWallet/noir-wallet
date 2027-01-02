@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
 
 declare const accountIdBrand: unique symbol
@@ -16,22 +17,6 @@ export interface Account {
 
 const UNSAFE_DISPLAY_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
-}
 
 function parseDisplayName(value: unknown): string {
   if (typeof value !== 'string') {

@@ -29,10 +29,6 @@ export function SendFormLayout({ children }: { readonly children: ReactNode }) {
   )
 }
 
-export function useSharedSendForm(): boolean {
-  return useContext(SendFormContext) !== null
-}
-
 export function SendFormSlot({ inline = false, ...props }: SendFormProps & { inline?: boolean }) {
   const context = useContext(SendFormContext)
   const register = inline ? null : context

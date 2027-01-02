@@ -12,10 +12,10 @@ import {
   sortTokenPickerRows,
   type TokenPickerBalance,
   type TokenPickerPolicy
-} from '@/popup/services/token-selector-visibility'
+} from '@/services/tokens/token-selector-visibility'
 import { TokenAddressResults } from './TokenAddressResults'
 import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
-import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
+import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
 import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
 import type { TokenPickerDiscovery } from '@/popup/hooks/useTokenPickerDiscovery'
@@ -165,7 +165,7 @@ export function TokenPicker<Row>({
   const disabled = orderedNetworks.filter(network => network.disabledReason)
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <ChainSelector
         open={networkPickerOpen}
         onOpenChange={setNetworkPickerOpen}

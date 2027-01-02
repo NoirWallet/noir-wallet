@@ -1,10 +1,12 @@
+import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
-import { classifyError } from '@/lib/errors'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { presentError } from '@/lib/errors'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 export function useWalletBackupVerification(walletId: string | null) {
+  const { t } = useTranslation()
   const [wordIndices, setWordIndices] = useState<[number, number] | null>(null)
   const [words, setWords] = useState<[string, string]>(['', ''])
   const [error, setError] = useState('')
@@ -58,12 +60,12 @@ export function useWalletBackupVerification(walletId: string | null) {
       setWordIndices(indices)
       return true
     } catch (cause) {
-      if (isCurrent(requestVersion)) setError(classifyError(cause).userMessage)
+      if (isCurrent(requestVersion)) setError(presentError(cause, t))
       return false
     } finally {
       if (isCurrent(requestVersion)) setIsPreparing(false)
     }
-  }, [walletId, reset])
+  }, [walletId, reset, t])
 
   const setWord = (position: number, value: string) => {
     if (submitting.current || (position !== 0 && position !== 1)) return
@@ -88,7 +90,7 @@ export function useWalletBackupVerification(walletId: string | null) {
     try {
       await action({ wordIndices, words: [words[0].trim(), words[1].trim()] })
     } catch (cause) {
-      if (isCurrent(requestVersion)) setError(classifyError(cause).userMessage)
+      if (isCurrent(requestVersion)) setError(presentError(cause, t))
     } finally {
       submitting.current = false
       if (isCurrent(requestVersion)) setIsSubmitting(false)

@@ -1,40 +1,16 @@
 import { create } from 'zustand'
-import type { GasStationBalance, GasStationChain } from '@/popup/pages/gas-station/api/endpoints'
+import type { GasStationBalance, GasStationChain } from '@/core/gas-station/catalog-types'
 import {
   filterSupportedGasStationChains,
-  gasStationCatalogNetwork
-} from '@/popup/pages/gas-station/supported-chains'
+  gasStationCatalogNetwork,
+  normalizeGasStationBindingAddress,
+  type GasStationBindingFamily
+} from '@/core/gas-station/supported-chains'
 
-export interface GasStationDepositTarget {
-  readonly recipient: string
-  readonly protocolId: string
-}
-
-const implicitNearAccount = /^[0-9a-f]{64}$/
-
-/** Validate the advertised route once when chain configuration is loaded. */
-export function parseGasStationDepositTarget(
-  chains: readonly GasStationChain[]
-): GasStationDepositTarget | null {
-  const near = chains.filter(chain => chain.chain === 'near')
-  if (near.length !== 1) return null
-  const chain = near[0]
-  const tokens = chain.tokens.filter(token => token.symbol === 'USDC')
-  if (
-    chain.chain_family !== 'near' ||
-    ![0, 900001].includes(chain.chain_id) ||
-    !chain.enabled ||
-    !chain.deposit_enabled ||
-    !implicitNearAccount.test(chain.deposit_address) ||
-    tokens.length !== 1 ||
-    tokens[0].chain !== 'near' ||
-    tokens[0].decimals !== 6 ||
-    !tokens[0].deposit_enabled ||
-    !implicitNearAccount.test(tokens[0].contract)
-  )
-    return null
-  return { recipient: chain.deposit_address, protocolId: `nep141:${tokens[0].contract}` }
-}
+import {
+  parseGasStationDepositTarget,
+  type GasStationDepositTarget
+} from '@/core/gas-station/deposit-target'
 
 interface ChainSnapshot {
   network: string
@@ -69,13 +45,6 @@ export function selectGasStationDepositTarget(
   return state.chainSnapshot?.network === network ? state.chainSnapshot.depositTarget : null
 }
 
-export function selectGasStationChains(
-  state: ChainState,
-  network: string
-): readonly GasStationChain[] | null {
-  return state.chainSnapshot?.network === network ? state.chainSnapshot.chains : null
-}
-
 /** In-memory catalog for the current extension context. Network switches reload the wallet. */
 export function currentGasStationChains(): readonly GasStationChain[] | null {
   return useGasStationChainStore.getState().chainSnapshot?.chains ?? null
@@ -84,13 +53,13 @@ export function currentGasStationChains(): readonly GasStationChain[] | null {
 interface DepositBindingState {
   /** Verified for this popup session only; account scope includes network, wallet and account. */
   verifiedBindings: Record<string, true>
-  setVerifiedBinding: (scope: string, family: string, address: string) => void
-  hasVerifiedBinding: (scope: string, family: string, address: string) => boolean
+  setVerifiedBinding: (scope: string, family: GasStationBindingFamily, address: string) => void
+  hasVerifiedBinding: (scope: string, family: GasStationBindingFamily, address: string) => boolean
   clearVerifiedBindings: () => void
 }
 
-const bindingKey = (scope: string, family: string, address: string) =>
-  JSON.stringify([scope, family, family === 'solana' ? address : address.toLowerCase()])
+const bindingKey = (scope: string, family: GasStationBindingFamily, address: string) =>
+  JSON.stringify([scope, family, normalizeGasStationBindingAddress(family, address)])
 
 export const useGasStationBindingStore = create<DepositBindingState>((set, get) => ({
   verifiedBindings: {},
@@ -111,18 +80,18 @@ interface BalanceState {
   clear: (scope: string) => void
 }
 
-/** In-memory only; never persist wallet balances from an extension page. */
+/** In-memory only; the Gas Station balance is shared across wallets on one network. */
 export const useGasStationBalanceStore = create<BalanceState>(set => ({
   snapshot: null,
   setBalance: (scope, balance) => set({ snapshot: { scope, balance } }),
   clear: scope => set(state => (state.snapshot?.scope === scope ? { snapshot: null } : state))
 }))
 
-/** Gas Station balance is shared by every HD account in the same wallet. */
-export function gasStationWalletScope(network: string, walletId: string): string {
-  return JSON.stringify([network, walletId])
+export function gasStationNetworkScope(network: string): string {
+  return JSON.stringify([network])
 }
 
+/** Account-bound actions use this scope; the balance itself is network-shared. */
 export function gasStationBalanceScope(
   network: string,
   walletId: string,

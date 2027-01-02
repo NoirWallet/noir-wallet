@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { formatAccountName } from '@/lib/format'
+import { presentError } from '@/lib/errors'
 import { toast } from '@/store/toast-store'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { resolveDAppFooterPalette } from '@/popup/services/dapp-connection-presentation'
+import { resolveDAppFooterPalette } from '@/services/dapp/dapp-connection-presentation'
 import { DAppAddressModeSelector, type DAppAddressModeControl } from './DAppAddressModeSelector'
 
 interface DAppConnectPromptProps {
@@ -38,8 +39,7 @@ export function DAppConnectPrompt({
     try {
       await onConnect()
     } catch (error) {
-      console.error('Failed to connect account to dApp:', error)
-      toast.error(error instanceof Error ? error.message : t('dapp.connectFailed'))
+      toast.error(presentError(error, t, t('dapp.connectFailed')))
     } finally {
       setConnecting(false)
     }

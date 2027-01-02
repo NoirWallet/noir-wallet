@@ -1,11 +1,10 @@
-import type { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
+import { isPlainRecord as isRecord } from '@/lib/record'
+import { PRICE_CACHE_KEYS, type ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
 import {
   parseDiscoveredDexPoolMapping,
   type DiscoveredDexPoolMapping,
   type UserAssetDexPoolCacheRepository
-} from './dex-screener-pool-discovery-service'
-
-export const USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY = 'user_asset_dex_pool_cache_v1'
+} from '@/core/prices/discovered-dex-pool'
 
 const CACHE_VERSION = 1
 const MAXIMUM_MAPPING_COUNT = 128
@@ -13,12 +12,6 @@ const MAXIMUM_MAPPING_COUNT = 128
 interface UserAssetDexPoolCacheSnapshot {
   readonly version: typeof CACHE_VERSION
   readonly mappings: readonly DiscoveredDexPoolMapping[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export function parseUserAssetDexPoolCacheSnapshot(value: unknown): UserAssetDexPoolCacheSnapshot {
@@ -48,7 +41,7 @@ export class ChromeUserAssetDexPoolCacheRepository implements UserAssetDexPoolCa
   private mutationQueue: Promise<void> = Promise.resolve()
 
   private async readSnapshot(): Promise<UserAssetDexPoolCacheSnapshot> {
-    const stored = await this.scope.read(USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY)
+    const stored = await this.scope.read(PRICE_CACHE_KEYS.userAssetDexPool)
     return stored === undefined ? emptySnapshot() : parseUserAssetDexPoolCacheSnapshot(stored)
   }
 
@@ -75,7 +68,7 @@ export class ChromeUserAssetDexPoolCacheRepository implements UserAssetDexPoolCa
       if (mappings.length > MAXIMUM_MAPPING_COUNT) {
         mappings.length = MAXIMUM_MAPPING_COUNT
       }
-      await this.scope.write(USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY, {
+      await this.scope.write(PRICE_CACHE_KEYS.userAssetDexPool, {
         version: CACHE_VERSION,
         mappings
       })
@@ -88,10 +81,10 @@ export class ChromeUserAssetDexPoolCacheRepository implements UserAssetDexPoolCa
       const mappings = snapshot.mappings.filter(mapping => mapping.assetId !== assetId)
       if (mappings.length === snapshot.mappings.length) return
       if (mappings.length === 0) {
-        await this.scope.remove(USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY)
+        await this.scope.remove(PRICE_CACHE_KEYS.userAssetDexPool)
         return
       }
-      await this.scope.write(USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY, {
+      await this.scope.write(PRICE_CACHE_KEYS.userAssetDexPool, {
         version: CACHE_VERSION,
         mappings
       })

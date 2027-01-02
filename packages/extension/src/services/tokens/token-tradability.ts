@@ -1,12 +1,14 @@
+import { isRecord } from '@/lib/record'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { DetectedEvmAssetRecord } from '@/core/chains/user-assets'
-import { resolveSwapTokenAssetIds } from '@/core/services/intents-managed-assets'
-import type { RheaSwapToken } from '@/core/services/rhea-swap/rhea-swap-model'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
+import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
+import type { RheaSwapToken } from '@/services/swap/rhea/rhea-swap-model'
 import { DedupPromise, InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
 import type { Network } from '@/types'
 
-const TOKEN_TRADABILITY_URL = 'https://api.zknoir.com/v1/token/tradable'
+const TOKEN_TRADABILITY_URL = `${__SERVICE_CONFIG__.noirApiUrl}/v1/token/tradable`
 const APPROVED_TTL_MS = 24 * 60 * 60 * 1000
 const REJECTED_TTL_MS = 60 * 60 * 1000
 const EVM_ASSET_ID = /^eip155:[1-9]\d*\/erc20:0x[0-9a-f]{40}$/
@@ -14,16 +16,50 @@ const EVM_ASSET_ID = /^eip155:[1-9]\d*\/erc20:0x[0-9a-f]{40}$/
 type EvmTokenIdentity = Pick<DetectedEvmAssetRecord, 'assetId' | 'chainId' | 'contractAddress'>
 type Decisions = Map<string, { readonly approved: boolean; readonly checkedAt: number }>
 
+export function resolveSwapTokenAssetIds(
+  tokens: readonly RheaSwapToken[],
+  network: Network,
+  evmNetworks: readonly EvmNetworkConfig[]
+): ReadonlySet<string> {
+  if (network !== 'mainnet') return new Set()
+  const chains = new Set<string>(evmNetworks.map(chain => chain.chainId))
+  const assetIds = new Set<string>()
+  for (const token of tokens) {
+    if (
+      token.isNative ||
+      token.isDisplaySeed ||
+      token.sources.length === 0 ||
+      isDeprecatedIntentsToken(token)
+    )
+      continue
+    if (/^[1-9]\d*$/.test(token.rheaChainId)) {
+      const chainId = `eip155:${token.rheaChainId}`
+      const address = token.rheaAddress.toLowerCase()
+      if (!chains.has(chainId) || !/^0x[0-9a-f]{40}$/.test(address) || /^0x0{40}$/.test(address))
+        continue
+      if (token.contractAddress && token.contractAddress.toLowerCase() !== address) continue
+      assetIds.add(`${chainId}/erc20:${address}`)
+    } else if (
+      (token.rheaChainId === 'solana' && token.blockchain === 'sol') ||
+      (token.rheaChainId === 'near' && token.blockchain === 'near')
+    ) {
+      if (token.contractAddress && token.contractAddress !== token.rheaAddress) continue
+      const asset = resolveIntentsWalletAsset(
+        { ...token, contractAddress: token.rheaAddress },
+        network
+      )
+      if (asset?.kind === 'token') assetIds.add(asset.assetId)
+    }
+  }
+  return assetIds
+}
+
 function isAllowedAssetId(
   assetId: string,
   catalogAssetIds: ReadonlySet<string>,
   decisions: ReadonlyMap<string, { readonly approved: boolean }> | null
 ): boolean {
   return catalogAssetIds.has(assetId) || decisions?.get(assetId)?.approved === true
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function readApprovedTokens(value: unknown, requested: ReadonlyMap<string, ReadonlySet<string>>) {
@@ -72,7 +108,8 @@ export class TokenTradabilityService {
       readonly now?: () => number
     }
   ) {
-    this.storageKey = `token_tradability_${network}_v1`
+    const serviceSuffix = __SERVICE_CONFIG__.environment === 'staging' ? '_staging' : ''
+    this.storageKey = `token_tradability_${network}${serviceSuffix}_v1`
   }
 
   private get storage() {

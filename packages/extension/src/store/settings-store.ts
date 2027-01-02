@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { WALLET_CONFIG, type AutoLockMs, type TaskPauseAfterMs } from '@/config/wallet'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { DEFAULT_SIDE_PANEL_MODE } from '@/lib/extension-display-mode'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { Network } from '@/types'
@@ -9,8 +9,6 @@ import { DEFAULT_FEE_TIER, type FeeTier } from '@/config/fee'
 import { createWalletSettingsPersistStorage } from '@/lib/wallet-settings-persist-storage'
 import {
   DEFAULT_BLOCK_EXPLORER_PREFERENCES,
-  type BlockExplorerChain,
-  type BlockExplorerId,
   type BlockExplorerPreferences
 } from '@/config/block-explorers'
 import { setActiveBlockExplorerPreferences } from '@/lib/block-explorer-preferences'
@@ -20,17 +18,18 @@ import {
 } from '@/infrastructure/chains/rpc-endpoints'
 import {
   SETTINGS_STORAGE_KEY,
-  resolvePersistedNetworkChainEndpointSettings,
+  decodePersistedChainEndpointSettings,
   resolvePersistedTaskPauseAfterMs
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
-  setActiveChainEndpointSettings,
   parseChainEndpointSettings,
   type ChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 
-export { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+export { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 
 export const AUTO_LOCK_OPTIONS = WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS
 export const TASK_PAUSE_AFTER_OPTIONS = WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS
@@ -75,6 +74,28 @@ function parseEnabledScopes(value: unknown, limit = 64): Readonly<Record<string,
       )
       .slice(0, limit)
   )
+}
+
+function parseGasStationPriorityUseScopes(value: unknown): Readonly<Record<string, true>> {
+  const enabled = parseEnabledScopes(value, 512)
+  const networks = new Set<string>()
+  for (const key of Object.keys(enabled)) {
+    try {
+      const scope: unknown = JSON.parse(key)
+      if (
+        Array.isArray(scope) &&
+        (scope[0] === 'mainnet' || scope[0] === 'testnet') &&
+        (scope.length === 1 ||
+          ((scope.length === 2 || scope.length === 3) &&
+            scope.slice(1).every(id => typeof id === 'string' && id.length > 0)))
+      ) {
+        networks.add(scope[0])
+      }
+    } catch {
+      // Ignore malformed persisted scope keys.
+    }
+  }
+  return Object.fromEntries([...networks].map(network => [gasStationNetworkScope(network), true]))
 }
 
 function parseLedgerSigningTransportByWallet(
@@ -140,7 +161,6 @@ interface SettingsStore {
   isLoaded: boolean
   setAutoLockMs: (ms: AutoLockMs) => void
   setTaskPauseAfterMs: (ms: TaskPauseAfterMs) => void
-  setBlockExplorerPreference: (chain: BlockExplorerChain, explorerId: BlockExplorerId) => void
   setChainEndpointSettings: (settings: ChainEndpointSettings) => void
   setFeeTier: (tier: FeeTier) => void
   setBalancesHidden: (hidden: boolean) => void
@@ -306,15 +326,6 @@ export const useSettingsStore = create<SettingsStore>()(
           set({ sidePanelMode: response.sidePanelMode, isSidePanelModeLoaded: true })
       },
 
-      setBlockExplorerPreference: (chain, explorerId) => {
-        const blockExplorerPreferences = {
-          ...get().blockExplorerPreferences,
-          [chain]: explorerId
-        }
-        set({ blockExplorerPreferences })
-        setActiveBlockExplorerPreferences(blockExplorerPreferences)
-      },
-
       setChainEndpointSettings: settings => {
         const parsed = setActiveChainEndpointSettings(settings)
         set(state => ({
@@ -361,9 +372,7 @@ export const useSettingsStore = create<SettingsStore>()(
           persisted && typeof persisted === 'object' && !Array.isArray(persisted)
             ? (persisted as Partial<SettingsStore>)
             : {}
-        const chainEndpointSettings = parseChainEndpointSettings(
-          resolvePersistedNetworkChainEndpointSettings(value, DEFAULT_NETWORK)
-        )
+        const chainEndpointSettings = decodePersistedChainEndpointSettings(value, DEFAULT_NETWORK)
         const persistedByNetwork = value.chainEndpointSettingsByNetwork
         const chainEndpointSettingsByNetwork =
           persistedByNetwork &&
@@ -387,7 +396,9 @@ export const useSettingsStore = create<SettingsStore>()(
             typeof value.balancesHidden === 'boolean'
               ? value.balancesHidden
               : current.balancesHidden,
-          gasStationPriorityUseScopes: parseEnabledScopes(value.gasStationPriorityUseScopes, 512),
+          gasStationPriorityUseScopes: parseGasStationPriorityUseScopes(
+            value.gasStationPriorityUseScopes
+          ),
           portfolioViewMode:
             value.portfolioViewMode === 'assets' || value.portfolioViewMode === 'chains'
               ? value.portfolioViewMode

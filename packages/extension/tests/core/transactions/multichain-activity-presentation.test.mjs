@@ -1,30 +1,52 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
-import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/services/confidential-funding/confidential-funding-graph.ts'
+import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
+import { getActivityAction } from '../../../src/services/activity/activity-action-label.ts'
+import { buildActivityTransactionView } from '../../../src/services/activity/activity-transaction-model.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
+import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/services/shield/funding/graph.ts'
+import { getNearSwapTransactionLabel } from '../../../src/services/swap/rhea/near-swap-transaction-label.ts'
+import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 
 import {
   buildActivityExecutionAddressModes,
   canCancelEvmActivity,
   canSpeedUpEvmActivity,
   getActivityDetailTitle,
-  getActivityExternalReferenceLabel,
   getActivityFailureLabel,
   getActivityRowTextPresentation,
   getActivityRouteTitle,
   getActivityTransferRecipient,
   getActivitySegmentStatusPresentation,
+  getActivityProgressSteps,
   getActivityStatusPresentation,
   getConfirmedFailedActivityAmount,
+  getActivityAccountRouteLabel,
   getActivitySwapPresentation,
+  resolveActivityDisplayAmount,
   getClusterSettledDestination,
   getActivitySwapSourceMethodLabel,
   hasMatchingActivityTokenIcons,
   isGasStationDepositActivity,
   isAccountModeTransfer
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
+
+test('NEAR swap origin names come from signed transaction actions', () => {
+  const summary = actions => ({ fields: { actions } })
+  const call = methodName => ({ kind: 'function-call', methodName })
+  expect(getNearSwapTransactionLabel(summary([call('storage_deposit')]))).toBe(
+    'Register token storage'
+  )
+  expect(
+    getNearSwapTransactionLabel(summary([call('storage_deposit'), call('near_deposit')]))
+  ).toBe('Wrap NEAR')
+  expect(getNearSwapTransactionLabel(summary([call('ft_transfer_call')]))).toBe(
+    'Swap token deposit'
+  )
+  expect(getNearSwapTransactionLabel(summary([call('unexpected')]))).toBe(
+    'NEAR contract transaction'
+  )
+})
 
 const transactionHash = `0x${'a'.repeat(64)}`
 const replacementTransactionHash = `0x${'b'.repeat(64)}`
@@ -73,7 +95,7 @@ test('Activity observations stay scoped and never regress a terminal transaction
   expect(selectActivityObservation(current, otherAccount)).toBe(otherAccount)
 })
 
-function failedItem(evidence) {
+function failedItem(evidence, chainId = 'eip155:1') {
   return {
     id: 'transaction:evm:replaced',
     source: 'wallet-v2',
@@ -84,7 +106,7 @@ function failedItem(evidence) {
       {
         id: 'segment:evm:replaced',
         role: 'origin',
-        target: { kind: 'onchain', chainId: 'eip155:1' },
+        target: { kind: 'onchain', chainId },
         status: 'failed',
         evidence,
         failureCode: 'dropped'
@@ -498,6 +520,173 @@ test.describe('Multichain Activity presentation', () => {
     expect(getActivityRouteTitle(externalTransfer, externalRoute)).toBe('Send')
   })
 
+  test('resolves a NEAR Incognito sender and Public recipient from chain-scoped addresses', () => {
+    const pea = 'a'.repeat(64)
+    const main = 'b'.repeat(64)
+    const chainId = 'near:mainnet'
+    const assetId = `${chainId}/nep141:usdt.tether-token.near`
+    const addressModes = buildActivityExecutionAddressModes([
+      {
+        chain: { id: chainId, family: 'near' },
+        addresses: [{ value: main }],
+        privateExecutionAddress: pea
+      }
+    ])
+    const item = {
+      ...failedItem({ transactionHash: 'A'.repeat(44) }, chainId),
+      kind: 'transfer',
+      status: 'final',
+      failureCode: undefined,
+      completeness: 'complete',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId, amountRaw: '155000' },
+        counterAmount: { assetId, amountRaw: '154600' },
+        sender: { chainId, address: pea },
+        recipient: { chainId, address: main },
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          userAction: 'transfer',
+          isCrossChain: false,
+          destination: { chainId, recipient: main, assetId }
+        }
+      }
+    }
+    const assets = new Map([[assetId, { metadata: { symbol: 'USDT', decimals: 6 } }]])
+    const chains = new Map([[chainId, { displayName: 'NEAR' }]])
+
+    const route = getActivitySwapPresentation(item, assets, chains, addressModes)
+    expect(route?.sourceAccountMode).toBe('Confidential')
+    expect(route?.destinationAccountMode).toBe('Public')
+    expect(getActivityRouteTitle(item, route, { viewedDomain: 'private' })).toBe('Send')
+    expect(getActivityRouteTitle(item, route, { viewedDomain: 'public' })).toBe('Receive')
+  })
+
+  test('labels an Incognito swap to an owned Zcash u1 recipient as Shield', () => {
+    const nearChainId = 'near:mainnet'
+    const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+    const pea = 'a'.repeat(64)
+    const shielded = 'u1ownedshieldedrecipient'
+    const transparent = 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
+    const sourceAssetId = `${nearChainId}/nep141:usdt.tether-token.near`
+    const destinationAssetId = `${zcashChainId}/slip44:133`
+    const addressModes = buildActivityExecutionAddressModes([
+      {
+        chain: { id: nearChainId, family: 'near' },
+        addresses: [{ value: 'b'.repeat(64) }],
+        privateExecutionAddress: pea
+      },
+      {
+        chain: { id: zcashChainId, family: 'zcash' },
+        addresses: [
+          { value: shielded, privacy: 'shielded' },
+          { value: transparent, privacy: 'transparent' }
+        ]
+      }
+    ])
+    const assets = new Map([
+      [sourceAssetId, { metadata: { symbol: 'USDC', decimals: 6 } }],
+      [destinationAssetId, { metadata: { symbol: 'ZEC', decimals: 8 } }]
+    ])
+    const chains = new Map([
+      [nearChainId, { displayName: 'NEAR' }],
+      [zcashChainId, { displayName: 'Zcash' }]
+    ])
+    const swap = recipient => ({
+      ...failedItem({ transactionHash: 'z596xHJoyJNKaKrjZP476naVT7x7mM1mbQ6oLotgiPix' }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      completeness: 'complete',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: sourceAssetId, amountRaw: '1691100' },
+        counterAmount: { assetId: destinationAssetId, amountRaw: '1755' },
+        sender: { chainId: nearChainId, address: pea },
+        recipient: { chainId: zcashChainId, address: recipient },
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          destination: { chainId: zcashChainId, recipient, assetId: destinationAssetId }
+        }
+      }
+    })
+
+    const shieldedRoute = getActivitySwapPresentation(swap(shielded), assets, chains, addressModes)
+    expect(shieldedRoute?.sourceAccountMode).toBe('Confidential')
+    expect(shieldedRoute?.destinationAccountMode).toBe('Shield')
+    expect(getActivityAccountRouteLabel(shieldedRoute)).toBe('Incognito → Shield')
+
+    const transparentRoute = getActivitySwapPresentation(
+      swap(transparent),
+      assets,
+      chains,
+      addressModes
+    )
+    expect(transparentRoute?.destinationAccountMode).toBe('Public')
+
+    const externalRoute = getActivitySwapPresentation(
+      swap('u1externalshieldedrecipient'),
+      assets,
+      chains,
+      addressModes
+    )
+    expect(externalRoute?.destinationAccountMode).toBeUndefined()
+  })
+
+  test('resolves an EVM-source swap destination from the protocol Zcash recipient', () => {
+    const evmChainId = 'eip155:1'
+    const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+    const pea = `0x${'2'.repeat(40)}`
+    const shielded = 'u1ownedshieldedrecipient'
+    const sourceAssetId = `${evmChainId}/slip44:60`
+    const destinationAssetId = `${zcashChainId}/slip44:133`
+    const addressModes = buildActivityExecutionAddressModes([
+      {
+        chain: { id: evmChainId, family: 'evm' },
+        addresses: [{ value: `0x${'1'.repeat(40)}` }],
+        privateExecutionAddress: pea
+      },
+      {
+        chain: { id: zcashChainId, family: 'zcash' },
+        addresses: [{ value: shielded, privacy: 'shielded' }]
+      }
+    ])
+    const item = {
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      completeness: 'complete',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: sourceAssetId, amountRaw: '1000000000000000' },
+        counterAmount: { assetId: destinationAssetId, amountRaw: '1755' },
+        sender: { chainId: evmChainId, address: pea },
+        recipient: { chainId: evmChainId, address: `0x${'d'.repeat(40)}` },
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          destination: { chainId: zcashChainId, recipient: shielded, assetId: destinationAssetId }
+        }
+      }
+    }
+    const assets = new Map([
+      [sourceAssetId, { metadata: { symbol: 'ETH', decimals: 18 } }],
+      [destinationAssetId, { metadata: { symbol: 'ZEC', decimals: 8 } }]
+    ])
+    const chains = new Map([
+      [evmChainId, { displayName: 'Ethereum' }],
+      [zcashChainId, { displayName: 'Zcash' }]
+    ])
+
+    const route = getActivitySwapPresentation(item, assets, chains, addressModes)
+    expect(route?.recipientAddress).toBe(shielded)
+    expect(route?.sourceAccountMode).toBe('Confidential')
+    expect(route?.destinationAccountMode).toBe('Shield')
+  })
+
   test('keeps both Swap assets and their route tied to the correct chains', () => {
     const sourceId = 'eip155:1/slip44:60'
     const destinationId = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -529,7 +718,8 @@ test.describe('Multichain Activity presentation', () => {
       sourceNetwork: 'Ethereum',
       destinationNetwork: 'Arbitrum',
       sourceChainIconAlias: 'ethereum',
-      destinationChainIconAlias: 'arbitrum'
+      destinationChainIconAlias: 'arbitrum',
+      destinationIsSettled: true
     })
     expect(getActivityRouteTitle(item, route)).toBe('Swap')
     expect(
@@ -575,7 +765,7 @@ test.describe('Multichain Activity presentation', () => {
         assetMetadata,
         chainMetadata
       )?.recipientAddress
-    ).toBeUndefined()
+    ).toBe(sourceContract)
   })
 
   test('names a Swap ERC-20 source transfer without mislabeling other calls', () => {
@@ -983,43 +1173,36 @@ test.describe('Multichain Activity presentation', () => {
     }
 
     expect(getActivityStatusPresentation(item)).toEqual({
-      label: 'Reconfirming · 1/6',
+      label: 'Reconfirming',
       tone: 'warning'
     })
   })
 
-  test('labels public references by their transaction role and replacement evidence', () => {
-    const replaced = failedItem({
-      transactionHash,
-      replacementTransactionHash,
-      externalReference: `${'c'.repeat(64)}:1`
-    }).segments[0]
-    expect(getActivityExternalReferenceLabel(replaced)).toBe('Spent input')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        target: { kind: 'relay', provider: 'near-intents' },
-        failureCode: undefined
-      })
-    ).toBe('Relay reference')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        target: {
-          kind: 'protocol',
-          provider: 'RHEA Lending',
-          account: 'rhea00000x.multica.near'
-        },
-        failureCode: undefined
-      })
-    ).toBe('Protocol reference')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        evidence: { transactionHash, externalReference: 'evm-nonce:7' },
-        failureCode: 'dropped'
-      })
-    ).toBe('Network reference')
+  test('keeps a Bitcoin replacement hash distinct from its spent input reference', () => {
+    const chainId = 'bip122:000000000019d6689c085ae165831e93'
+    const originalHash = 'a'.repeat(64)
+    const replacementHash = 'b'.repeat(64)
+    const item = failedItem(
+      {
+        transactionHash: originalHash,
+        replacementTransactionHash: replacementHash,
+        externalReference: `${'c'.repeat(64)}:1`
+      },
+      chainId
+    )
+    const view = buildActivityTransactionView({
+      item,
+      network: 'mainnet',
+      assetMetadata: new Map(),
+      chainMetadata: new Map()
+    })
+
+    expect(view.references).toEqual([
+      { id: item.segments[0].id, label: 'Transaction Hash', hash: originalHash, chainId }
+    ])
+    expect(view.replacementReferences).toEqual([
+      { id: item.segments[0].id, hash: replacementHash, chainId }
+    ])
   })
 
   test('marks untouched cross-chain segments as not started after user rejection', () => {
@@ -1113,4 +1296,508 @@ test.describe('Multichain Activity presentation', () => {
       })
     ).toBeUndefined()
   })
+
+  test('shows a swap into on-chain wNEAR as native NEAR and keeps a wNEAR spend', () => {
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const nativeId = 'near:mainnet/slip44:397'
+    const wrappedIcon = 'https://assets.example/wnear.png'
+    const assetMetadata = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon } }],
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }]
+    ])
+    const chainMetadata = new Map([['near:mainnet', { displayName: 'NEAR', iconAlias: 'near' }]])
+    const amountRaw = '572000000000000000000000'
+    const item = {
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: {
+          assetId: wrappedId,
+          amountRaw,
+          metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon }
+        },
+        counterAmount: {
+          assetId: wrappedId,
+          amountRaw,
+          metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon }
+        }
+      }
+    }
+
+    const route = getActivitySwapPresentation(item, assetMetadata, chainMetadata)
+    expect(route?.source).toMatchObject({
+      assetId: wrappedId,
+      symbol: 'wNEAR',
+      iconUrl: wrappedIcon
+    })
+    expect(route?.destination).toMatchObject({ assetId: nativeId, symbol: 'NEAR' })
+    expect(route?.destination?.iconUrl).toBeUndefined()
+    expect(route?.destinationNetwork).toBe('NEAR')
+  })
+
+  test('keeps a native NEAR to wNEAR swap on wNEAR once it is final', () => {
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const nativeId = 'near:mainnet/slip44:397'
+    const testnetNativeId = 'near:testnet/slip44:397'
+    const testnetWrappedId = 'near:testnet/nep141:wrap.near'
+    const amountRaw = '1000000000000000000000000'
+    const assetMetadata = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24 } }],
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }],
+      [testnetWrappedId, { metadata: { symbol: 'wNEAR', decimals: 24 } }],
+      [testnetNativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }]
+    ])
+    const chainMetadata = new Map([
+      ['near:mainnet', { displayName: 'NEAR', iconAlias: 'near' }],
+      ['near:testnet', { displayName: 'NEAR', iconAlias: 'near' }]
+    ])
+    const swap = (primaryId, counterId) => ({
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: primaryId, amountRaw },
+        counterAmount: { assetId: counterId, amountRaw }
+      }
+    })
+
+    const route = getActivitySwapPresentation(
+      swap(nativeId, wrappedId),
+      assetMetadata,
+      chainMetadata
+    )
+    expect(route?.destination).toMatchObject({ assetId: wrappedId, symbol: 'wNEAR' })
+    expect(route?.destinationIsSettled).toBe(true)
+
+    const testnet = getActivitySwapPresentation(
+      swap(testnetNativeId, testnetWrappedId),
+      assetMetadata,
+      chainMetadata
+    )
+    expect(testnet?.destination).toMatchObject({ assetId: testnetWrappedId, symbol: 'wNEAR' })
+  })
+
+  test('still shows a non-native swap into wrap.near as NEAR', () => {
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const nativeId = 'near:mainnet/slip44:397'
+    const usdtId = 'near:mainnet/nep141:usdt.tether-token.near'
+    const assetMetadata = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24 } }],
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }],
+      [usdtId, { metadata: { symbol: 'USDT', decimals: 6 } }]
+    ])
+    const chainMetadata = new Map([['near:mainnet', { displayName: 'NEAR', iconAlias: 'near' }]])
+    const item = {
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: usdtId, amountRaw: '1259151' },
+        counterAmount: { assetId: wrappedId, amountRaw: '572000000000000000000000' }
+      }
+    }
+
+    const route = getActivitySwapPresentation(item, assetMetadata, chainMetadata)
+    expect(route?.destination).toMatchObject({ assetId: nativeId, symbol: 'NEAR' })
+  })
+
+  test('shows the account on a swap that has no protocol recipient', () => {
+    const nativeId = 'near:mainnet/slip44:397'
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const assetMetadata = new Map([
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }],
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24 } }]
+    ])
+    const item = {
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: nativeId, amountRaw: '1000' },
+        counterAmount: { assetId: wrappedId, amountRaw: '1000' },
+        sender: { chainId: 'near:mainnet', address: 'alice.near' },
+        recipient: { chainId: 'near:mainnet', address: 'alice.near' }
+      }
+    }
+
+    expect(getActivitySwapPresentation(item, assetMetadata, new Map())?.recipientAddress).toBe(
+      'alice.near'
+    )
+  })
+
+  test('keeps a wNEAR transfer on the wrapped asset', () => {
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const nativeId = 'near:mainnet/slip44:397'
+    const wrappedIcon = 'https://assets.example/wnear.png'
+    const assetMetadata = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon } }],
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }]
+    ])
+    const amount = {
+      assetId: wrappedId,
+      amountRaw: '1000000000000000000000000',
+      metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon }
+    }
+    const item = {
+      ...failedItem({ transactionHash }),
+      status: 'final',
+      failureCode: undefined,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: amount
+      }
+    }
+
+    expect(getActivitySwapPresentation(item, assetMetadata, new Map())).toBeNull()
+    expect(resolveActivityDisplayAmount(amount, assetMetadata)).toMatchObject({
+      assetId: wrappedId,
+      symbol: 'wNEAR',
+      iconUrl: wrappedIcon
+    })
+  })
+
+  test('shows a shield credit of on-chain wNEAR as native NEAR', () => {
+    const wrappedId = 'near:mainnet/nep141:wrap.near'
+    const nativeId = 'near:mainnet/slip44:397'
+    const wrappedIcon =
+      'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
+    const greenNear =
+      'https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367'
+    const assetMetadata = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon } }],
+      [nativeId, { metadata: { symbol: 'NEAR', decimals: 24 } }]
+    ])
+    const credit = '998000000000000000000000'
+    const item = {
+      id: 'transaction:shield:wnear',
+      source: 'wallet-v2',
+      scope: { keyDomainId: 'wallet:activity', accountId: 'account:activity' },
+      kind: 'shield',
+      status: 'confirming',
+      segments: [
+        {
+          id: 'origin',
+          role: 'origin',
+          target: { kind: 'onchain', chainId: 'near:mainnet' },
+          status: 'confirming'
+        }
+      ],
+      completeness: 'partial',
+      createdAt: 1,
+      updatedAt: 2,
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'self',
+        shield: {
+          schemaVersion: 1,
+          operation: 'deposit',
+          sourceDomain: 'public',
+          destinationDomain: 'shield'
+        },
+        primaryAmount: {
+          assetId: wrappedId,
+          amountRaw: '1000000000000000000000000',
+          metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon }
+        },
+        counterAmount: {
+          assetId: wrappedId,
+          amountRaw: credit,
+          metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon }
+        }
+      }
+    }
+    const route = getActivitySwapPresentation(item, assetMetadata, new Map())
+    expect(route?.source).toMatchObject({
+      assetId: wrappedId,
+      symbol: 'wNEAR',
+      iconUrl: wrappedIcon
+    })
+    expect(
+      getTokenIconCandidates({
+        assetId: route?.source?.assetId,
+        symbol: route?.source?.symbol,
+        icon: route?.source?.iconUrl
+      })[0]
+    ).toBe(wrappedIcon)
+    expect(route?.destination).toMatchObject({ assetId: nativeId, symbol: 'NEAR' })
+    expect(route?.destinationIsSettled).toBeUndefined()
+    expect(
+      getTokenIconCandidates({
+        assetId: route?.destination?.assetId,
+        symbol: route?.destination?.symbol,
+        icon: route?.destination?.iconUrl
+      })[0]
+    ).toBe(greenNear)
+    expect(`${route?.destination?.formatted} ${route?.destination?.symbol}`).toMatch(/ NEAR$/)
+    expect(`${route?.destination?.formatted} ${route?.destination?.symbol}`).not.toMatch(/wNEAR/)
+
+    const settled = getActivitySwapPresentation(
+      {
+        ...item,
+        status: 'final',
+        completeness: 'complete',
+        segments: [
+          ...item.segments,
+          {
+            id: 'destination',
+            role: 'destination',
+            target: { kind: 'protocol', provider: 'Confidential Intents' },
+            status: 'final',
+            evidence: { settledAmount: { assetId: wrappedId, amountRaw: credit } }
+          }
+        ]
+      },
+      assetMetadata,
+      new Map()
+    )
+    expect(settled?.destination).toMatchObject({ assetId: nativeId, symbol: 'NEAR' })
+    expect(settled?.destinationIsSettled).toBe(true)
+    expect(
+      getTokenIconCandidates({
+        assetId: settled?.destination?.assetId,
+        symbol: settled?.destination?.symbol,
+        icon: settled?.destination?.iconUrl
+      })[0]
+    ).toBe(greenNear)
+
+    const storedOnly = new Map([
+      [wrappedId, { metadata: { symbol: 'wNEAR', decimals: 24, iconUrl: wrappedIcon } }]
+    ])
+    const historical = getActivitySwapPresentation(item, storedOnly, new Map())
+    expect(historical?.destination).toMatchObject({ assetId: nativeId, symbol: 'NEAR' })
+    expect(historical?.destination?.iconUrl).toBeUndefined()
+    expect(
+      getTokenIconCandidates({
+        assetId: historical?.destination?.assetId,
+        symbol: historical?.destination?.symbol,
+        icon: historical?.destination?.iconUrl
+      })[0]
+    ).toBe(greenNear)
+
+    const transfer = {
+      ...item,
+      kind: 'transfer',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: item.snapshot.primaryAmount
+      }
+    }
+    expect(getActivitySwapPresentation(transfer, assetMetadata, new Map())).toBeNull()
+    expect(
+      resolveActivityDisplayAmount(transfer.snapshot.primaryAmount, assetMetadata)
+    ).toMatchObject({
+      assetId: wrappedId,
+      symbol: 'wNEAR',
+      iconUrl: wrappedIcon
+    })
+
+    const usdtId = 'near:mainnet/nep141:usdt.tether-token.near'
+    const usdtItem = {
+      ...item,
+      snapshot: {
+        ...item.snapshot,
+        primaryAmount: {
+          assetId: usdtId,
+          amountRaw: '1000000',
+          metadata: { symbol: 'USDT', decimals: 6 }
+        },
+        counterAmount: {
+          assetId: usdtId,
+          amountRaw: '998000',
+          metadata: { symbol: 'USDT', decimals: 6 }
+        }
+      }
+    }
+    expect(
+      getActivitySwapPresentation(
+        usdtItem,
+        new Map([[usdtId, { metadata: { symbol: 'USDT', decimals: 6 } }]]),
+        new Map()
+      )?.destination
+    ).toMatchObject({ assetId: usdtId, symbol: 'USDT' })
+  })
+
+  test('labels NEAR key actions and app interactions', () => {
+    const nearItem = snapshot => ({
+      id: 'rpc:near:row',
+      source: 'rpc',
+      scope: { keyDomainId: 'wallet:activity', accountId: 'account:activity' },
+      kind: 'contract-call',
+      status: 'final',
+      snapshot,
+      segments: [
+        {
+          id: 'rpc:near:row:origin',
+          role: 'origin',
+          target: { kind: 'onchain', chainId: 'near:mainnet' },
+          status: 'final',
+          evidence: { transactionHash: 'near-key' }
+        }
+      ],
+      completeness: 'complete',
+      createdAt: 1,
+      updatedAt: 1
+    })
+    const addKey = nearItem({
+      schemaVersion: 1,
+      direction: 'self',
+      nearAction: {
+        schemaVersion: 1,
+        action: 'add-key',
+        publicKey: 'ed25519:AqMkGCSgKTJ59C4pHEMPp9Ppkc3oHN5hrR1zEQqGETxy'
+      }
+    })
+    const deleteKey = nearItem({
+      schemaVersion: 1,
+      direction: 'self',
+      nearAction: {
+        schemaVersion: 1,
+        action: 'delete-key',
+        publicKey: 'ed25519:BdMkGCSgKTJ59C4pHEMPp9Ppkc3oHN5hrR1zEQqGETxy'
+      }
+    })
+    const appInteraction = nearItem({
+      schemaVersion: 1,
+      direction: 'contract',
+      recipient: { chainId: 'near:mainnet', address: 'usdt.tether-token.near' }
+    })
+
+    expect(
+      getActivityRowTextPresentation(addKey, undefined, undefined, 'NEAR', 'near:mainnet')
+    ).toEqual({
+      title: 'Add Key',
+      subtitle: 'ed25519:Aq...GETxy'
+    })
+    expect(getActivityDetailTitle(addKey, 'App Interaction')).toBe('Add Key')
+    expect(
+      getActivityRowTextPresentation(deleteKey, undefined, undefined, 'NEAR', 'near:mainnet')
+    ).toEqual({
+      title: 'Delete Key',
+      subtitle: 'ed25519:Bd...GETxy'
+    })
+    expect(
+      getActivityRowTextPresentation(appInteraction, undefined, undefined, 'NEAR', 'near:mainnet')
+    ).toEqual({
+      title: 'App Interaction',
+      subtitle: 'Contract: usdt.tether-token.near'
+    })
+  })
+})
+
+test('same-chain NEAR batch swaps retain every origin without repeating settlement', () => {
+  const chainId = 'near:mainnet'
+  const onchain = { kind: 'onchain', chainId }
+  const hashes = ['2mX7DqHWLKTh', 'CrxZVN2DGex2', '2FTh8GUquJEq']
+  const binding = {
+    provider: 'rhea-cross-chain-dex',
+    router: 'ref-finance',
+    isCrossChain: false,
+    origin: { chainId },
+    destination: { chainId }
+  }
+  const origins = hashes.map((hash, index) => ({
+    id: `origin-${index}`,
+    role: 'origin',
+    target: onchain,
+    status: 'final',
+    evidence: {
+      transactionHash: hash,
+      progressLabel: ['Register token storage', 'Wrap NEAR', 'Swap token deposit'][index]
+    },
+    updatedAt: (index + 1) * 1_000
+  }))
+  const relay = {
+    id: 'relay',
+    role: 'relay',
+    target: { kind: 'relay', provider: 'RHEA CrossChainDex' },
+    status: 'final'
+  }
+  const destination = {
+    id: 'destination',
+    role: 'destination',
+    target: onchain,
+    status: 'final',
+    evidence: { transactionHash: hashes[2] }
+  }
+  const refund = {
+    id: 'refund',
+    role: 'refund',
+    target: onchain,
+    status: 'created'
+  }
+  const item = {
+    source: 'wallet-v2',
+    kind: 'swap',
+    status: 'final',
+    snapshot: { protocol: binding },
+    segments: [...origins, relay, destination, refund]
+  }
+  expect(getActivityProgressSteps(item, () => 'NEAR').map(step => step.id)).toEqual([
+    'origin-0',
+    'origin-1',
+    'origin-2'
+  ])
+  expect(getActivityProgressSteps(item, () => 'NEAR').map(step => step.label)).toEqual([
+    'Register token storage',
+    'Wrap NEAR',
+    'Swap token deposit'
+  ])
+  expect(getActivityProgressSteps(item, () => 'NEAR').map(step => step.state)).toEqual([
+    'complete',
+    'complete',
+    'complete'
+  ])
+
+  const intents = {
+    ...item,
+    snapshot: { protocol: { ...binding, router: 'near-intents', isCrossChain: true } }
+  }
+  expect(getActivityProgressSteps(intents, () => 'NEAR').map(step => step.id)).toEqual([
+    'origin-0',
+    'origin-1',
+    'origin-2'
+  ])
+
+  const pendingDestination = {
+    ...intents,
+    segments: [
+      ...origins,
+      { ...relay, status: 'created' },
+      { id: 'destination', role: 'destination', target: onchain, status: 'created' },
+      refund
+    ]
+  }
+  expect(getActivityProgressSteps(pendingDestination, () => 'NEAR').map(step => step.id)).toEqual([
+    'origin-0',
+    'origin-1',
+    'origin-2'
+  ])
+
+  const independentDestination = {
+    ...item,
+    segments: [
+      ...origins,
+      relay,
+      { ...destination, evidence: { transactionHash: 'independent-destination' } },
+      refund
+    ]
+  }
+  expect(
+    getActivityProgressSteps(independentDestination, () => 'NEAR').map(step => step.id)
+  ).toEqual(['origin-0', 'origin-1', 'origin-2', 'relay', 'destination'])
 })

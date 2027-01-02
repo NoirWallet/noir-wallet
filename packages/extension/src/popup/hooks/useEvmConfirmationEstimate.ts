@@ -1,7 +1,10 @@
+import { getChainAdapter } from '@/services/chains'
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { evmWalletClient, type EvmConfirmationEstimate } from '@/popup/services/evm-wallet-client'
-import { formatConfirmationTime } from '@/popup/services/confirmation-time-format'
+import { type EvmConfirmationEstimate } from '@/services/chains/evm/evm-wallet-client'
+import { formatConfirmationTime } from '@/services/send/confirmation-time-format'
+
+const evmAdapter = getChainAdapter('evm')
 
 const fallbackSecondsByChain: Readonly<Record<string, number>> = Object.freeze({
   'eip155:1': 30,
@@ -65,7 +68,7 @@ export function useEvmConfirmationEstimate({
 
     const refresh = async () => {
       try {
-        const estimate = await evmWalletClient.getConfirmationEstimate({
+        const estimate = await evmAdapter.transaction.getConfirmationEstimate({
           chainId: estimateChainId,
           maxFeePerGasWei,
           maxPriorityFeePerGasWei

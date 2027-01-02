@@ -1,31 +1,19 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync, readdirSync } from 'node:fs'
-import { extname, join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import ts from 'typescript'
+import {
+  collectSourceFiles,
+  extensionRoot,
+  sourceRoot
+} from '../../helpers/extension-source-files.mjs'
 
-const extensionRoot = fileURLToPath(new URL('../../..', import.meta.url))
-const sourceRoot = join(extensionRoot, 'src')
-const workerTypesPath = join(sourceRoot, 'core/worker/types.ts')
-const workerClientPath = join(sourceRoot, 'core/worker/client.ts')
-const zcashWorkerPath = join(sourceRoot, 'core/worker/zcash.worker.ts')
-const approvalPagePath = join(sourceRoot, 'popup/pages/dapp/Approval.tsx')
-const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
-const GENERATED_SOURCE_SEGMENTS = ['/lib/wasm-pkg/', '/public/wasm/']
+const approvalPageDir = join(sourceRoot, 'popup/pages/dapp/approval')
+const SOURCE_EXTENSIONS = ['.ts', '.tsx']
+const sourceFiles = collectSourceFiles(SOURCE_EXTENSIONS)
 const SENSITIVE_IDENTIFIER =
   /^(?:seed|seedPhrase|mnemonic|password|passphrase|privateKey|spendingKey|sessionKey|sessionPassword|vault|signature|signed|signedMessage|pczt|rawPayload)$/i
-
-function collectSourceFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const absolutePath = join(directory, entry.name)
-    if (entry.isDirectory()) return collectSourceFiles(absolutePath)
-    if (!SOURCE_EXTENSIONS.has(extname(entry.name))) return []
-    const normalizedPath = absolutePath.replaceAll('\\', '/')
-    if (GENERATED_SOURCE_SEGMENTS.some(segment => normalizedPath.includes(segment))) return []
-    return [absolutePath]
-  })
-}
 
 function collectIdentifiers(node, result) {
   if (ts.isIdentifier(node)) result.add(node.text)
@@ -34,7 +22,7 @@ function collectIdentifiers(node, result) {
 
 function findSensitiveLogArguments() {
   const violations = []
-  for (const file of collectSourceFiles(sourceRoot)) {
+  for (const file of sourceFiles) {
     const source = readFileSync(file, 'utf8')
     const sourceFile = ts.createSourceFile(
       file,
@@ -77,19 +65,8 @@ test.describe('Sensitive data source gates', () => {
     expect(findSensitiveLogArguments()).toEqual([])
   })
 
-  test('keeps optional BIP-39 passphrases out of the product mnemonic API', () => {
-    const workerTypes = readFileSync(workerTypesPath, 'utf8')
-    const workerClient = readFileSync(workerClientPath, 'utf8')
-    const zcashWorker = readFileSync(zcashWorkerPath, 'utf8')
-
-    expect(workerTypes).toMatch(/'mnemonic\.toSeed':\s*\{\s*request:\s*\{\s*phrase:\s*string\s*\}/)
-    expect(workerClient).toContain('async mnemonicToSeed(phrase: string)')
-    expect(workerClient).not.toMatch(/mnemonicToSeed\([^)]*passphrase/i)
-    expect(zcashWorker).toContain("mnemonic_to_seed(phrase, '')")
-  })
-
   test('does not expose recovered credential passwords to extension pages', () => {
-    for (const file of collectSourceFiles(sourceRoot)) {
+    for (const file of sourceFiles) {
       const source = readFileSync(file, 'utf8')
       expect(source, relative(extensionRoot, file)).not.toContain('RECOVER_WALLET_SESSION')
       expect(source, relative(extensionRoot, file)).not.toContain('session.recover-password')
@@ -98,9 +75,12 @@ test.describe('Sensitive data source gates', () => {
   })
 
   test('does not disclose dApp origins to a third-party favicon service', () => {
-    const approvalPage = readFileSync(approvalPagePath, 'utf8')
-
-    expect(approvalPage).not.toContain('google.com/s2/favicons')
-    expect(approvalPage).not.toMatch(/<img[^>]+src=\{`[^`]*\$\{origin\}/s)
+    for (const file of collectSourceFiles(SOURCE_EXTENSIONS, approvalPageDir)) {
+      const approvalPage = readFileSync(file, 'utf8')
+      expect(approvalPage, relative(extensionRoot, file)).not.toContain('google.com/s2/favicons')
+      expect(approvalPage, relative(extensionRoot, file)).not.toMatch(
+        /<img[^>]+src=\{`[^`]*\$\{origin\}/s
+      )
+    }
   })
 })

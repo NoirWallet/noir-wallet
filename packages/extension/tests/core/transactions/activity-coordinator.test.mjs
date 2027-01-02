@@ -5,12 +5,12 @@ import {
   pruneMempoolReceives,
   loadMempoolActivity,
   reconcileMempoolReceives
-} from '../../../src/background/zcash-mempool-activity.ts'
+} from '../../../src/background/chains/zcash/zcash-mempool-activity.ts'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '../../../src/core/wallet/credential-session-state.ts'
 import { parseActivityReadModel } from '../../../src/core/activity/activity-read-model.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../src/core/chains/registry/index.ts'
@@ -20,15 +20,15 @@ import {
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
 import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/transparent-history.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
+import { ActivityCoordinator } from '../../../src/services/activity/activity-coordinator.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
-import { getActivityStatusPresentation } from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
+import { InMemoryTransactionRepository } from '../../helpers/in-memory-transaction-repository.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
+import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
+import { getActivityStatusPresentation } from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { resolveScopedZcashActivityTransaction } from '../../../src/services/activity/zcash-activity-detail.ts'
 
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
 const scope = { keyDomainId: 'wallet:activity', accountId: 'account:activity' }
 const pointer = {
@@ -106,7 +106,8 @@ async function mempoolActivity(context, network = 'mainnet', addresses, siblingS
     },
     runtime: { sendMessage: async message => messages.push(message) }
   }
-  const { acceptMempoolHits } = await import('../../../src/background/zcash-mempool.ts')
+  const { acceptMempoolHits } =
+    await import('../../../src/background/chains/zcash/zcash-mempool.ts')
   const history = []
   const local = addresses && {
     account: { id: scope.accountId, networkAddresses: { [network]: addresses } },
@@ -148,7 +149,8 @@ async function receiptMonitor(context) {
   const activity = await mempoolActivity(context)
   globalThis.location = new URL('chrome-extension://test/index.html')
   context.after(() => delete globalThis.location)
-  const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { ZcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
   const { network, walletId } = activity.target.subscription
@@ -937,6 +939,9 @@ test.describe('Activity coordinator', () => {
       'zcash-v1:activity',
       'transaction:evm:activity'
     ])
+    await expect(coordinator.readActive({ historyPageCount: 2 })).rejects.toThrow(
+      'History source unavailable'
+    )
   })
 
   test('retains local transactions when refresh, cache, and private address derivation fail', async () => {

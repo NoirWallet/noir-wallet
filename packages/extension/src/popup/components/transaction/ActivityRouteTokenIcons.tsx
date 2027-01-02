@@ -6,7 +6,7 @@ import {
   isGasStationDepositActivity,
   resolveActivityEvmAssetChainIconAlias,
   type ActivitySwapPresentation
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 
 export function ActivityRouteTokenIcons({
   item,

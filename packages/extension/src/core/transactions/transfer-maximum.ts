@@ -1,4 +1,4 @@
-import type { ChainFamily } from '@/core/chains/registry/capabilities'
+import { CHAIN_FAMILY_POLICY, type ChainFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView } from '@/core/portfolio'
 import Big, { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -43,7 +43,9 @@ function resolveTransferMaximum(input: ReserveMaximum): string {
   const price = parseReservePrice(input.priceUsd)
   if (!price || !Number.isSafeInteger(decimals) || decimals < 0 || decimals > 255) return '0'
   const available = BigInt(availableRaw)
-  const budget = new ReserveDecimal(family === 'bitcoin' ? '1.50' : '1').times(`1e${decimals}`)
+  const policy = CHAIN_FAMILY_POLICY[family]
+  const reserveUsd = 'fallbackReserveUsd' in policy ? policy.fallbackReserveUsd : '1'
+  const budget = new ReserveDecimal(reserveUsd).times(`1e${decimals}`)
   if (price.times(available.toString()).lte(budget)) return '0'
   const reserve = price.gte(budget) ? 1n : BigInt(budget.div(price).toFixed(0))
   return available > reserve ? (available - reserve).toString() : '0'
@@ -93,9 +95,9 @@ export function fallbackTransferMaximum(
     readonly asset: Pick<PortfolioAssetView, 'balance' | 'metadata'>
     readonly networkFeeAsset: Pick<PortfolioAssetView, 'metadata'>
   },
-  priceUsd?: string | null
+  priceUsd?: string | null,
+  availableRaw = source.asset.balance.availableRaw
 ) {
-  const { availableRaw } = source.asset.balance
   const amountRaw = resolveTransferMaximum({
     family: source.family,
     availableRaw,
@@ -108,6 +110,16 @@ export function fallbackTransferMaximum(
     networkFeeSymbol: source.networkFeeAsset.metadata.symbol,
     networkFeeDecimals: source.networkFeeAsset.metadata.decimals
   }
+}
+
+const NATIVE_MAXIMUM_RAW = /^(?:0|[1-9][0-9]*)$/
+
+/** Zero cannot be sent. A failed Max stays empty instead of filling the amount. */
+export function selectNativeMaximumRaw(amountRaw: string | null | undefined): string | null {
+  if (typeof amountRaw !== 'string' || !NATIVE_MAXIMUM_RAW.test(amountRaw) || amountRaw === '0') {
+    return null
+  }
+  return amountRaw
 }
 
 export function isTransferAmountSpendable(

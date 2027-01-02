@@ -1,3 +1,5 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
   parseHardwareCredentialMetadata,
   type HardwareCredentialMetadata
@@ -20,14 +22,20 @@ export type KeyDomainSource =
     }
   | {
       readonly kind: 'private-key'
-      readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+      readonly chainFamily: PrivateKeyFamily
       readonly bitcoinNetwork?: 'mainnet' | 'testnet'
+      readonly nearKeyType?: 'ed25519' | 'ml-dsa-65'
     }
   | {
       readonly kind: 'hardware'
       readonly vendor: HardwareCredentialMetadata['vendor']
       readonly firmwareProfile: HardwareCredentialMetadata['firmwareProfile']
       readonly capabilities: HardwareCredentialMetadata['capabilities']
+      /**
+       * Frozen Confidential login principal for a Ledger wallet. Absent on
+       * wallets imported before this field existed.
+       */
+      readonly confidentialPrincipal?: 'evm' | 'near'
     }
 
 export interface KeyDomain {
@@ -41,26 +49,6 @@ export interface KeyDomain {
 const BIP39_WORD_COUNTS = new Set([12, 15, 18, 21, 24])
 const UNSAFE_DISPLAY_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseIdentifier<T extends string>(value: unknown, label: string): T {
   if (
@@ -147,19 +135,35 @@ export function parseKeyDomain(value: unknown): KeyDomain {
         chainFamily: 'bip122',
         bitcoinNetwork: value.source.bitcoinNetwork
       })
-    } else if (
-      (value.source.chainFamily === 'solana' || value.source.chainFamily === 'near') &&
-      hasExactKeys(value.source, ['kind', 'chainFamily'])
-    ) {
+    } else if (value.source.chainFamily === 'near') {
+      if (!hasExactKeys(value.source, ['kind', 'chainFamily'], ['nearKeyType'])) {
+        throw new Error('Invalid NEAR private-key KeyDomain source')
+      }
+      const nearKeyType = value.source.nearKeyType
+      if (nearKeyType !== undefined && nearKeyType !== 'ed25519' && nearKeyType !== 'ml-dsa-65') {
+        throw new Error('Invalid NEAR private-key KeyDomain source')
+      }
       source = Object.freeze({
         kind: 'private-key',
-        chainFamily: value.source.chainFamily
+        chainFamily: 'near',
+        ...(nearKeyType === undefined ? {} : { nearKeyType })
       })
+    } else if (
+      value.source.chainFamily === 'solana' &&
+      hasExactKeys(value.source, ['kind', 'chainFamily'])
+    ) {
+      source = Object.freeze({ kind: 'private-key', chainFamily: 'solana' })
     } else {
       throw new Error('Invalid private-key KeyDomain source')
     }
   } else if (value.source.kind === 'hardware') {
-    if (!hasExactKeys(value.source, ['kind', 'vendor', 'firmwareProfile', 'capabilities'])) {
+    if (
+      !hasExactKeys(
+        value.source,
+        ['kind', 'vendor', 'firmwareProfile', 'capabilities'],
+        ['confidentialPrincipal']
+      )
+    ) {
       throw new Error('Invalid hardware KeyDomain source')
     }
     const metadata = parseHardwareCredentialMetadata({
@@ -167,9 +171,18 @@ export function parseKeyDomain(value: unknown): KeyDomain {
       firmwareProfile: value.source.firmwareProfile,
       capabilities: value.source.capabilities
     })
+    const confidentialPrincipal = value.source.confidentialPrincipal
+    if (
+      confidentialPrincipal !== undefined &&
+      confidentialPrincipal !== 'evm' &&
+      confidentialPrincipal !== 'near'
+    ) {
+      throw new Error('Invalid hardware KeyDomain source')
+    }
     source = Object.freeze({
       kind: 'hardware',
-      ...metadata
+      ...metadata,
+      ...(confidentialPrincipal === undefined ? {} : { confidentialPrincipal })
     })
   } else {
     throw new Error('Invalid KeyDomain source kind')

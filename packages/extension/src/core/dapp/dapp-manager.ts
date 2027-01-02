@@ -1,9 +1,13 @@
+import { sha256 } from '@noble/hashes/sha256'
 import { parseChainId } from '@/core/chains/registry'
+import { bytesToHex } from '@/lib/bytes'
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseStoredCaip25Session, type Caip25StoredSession } from './caip25'
 import type { DAppExecutionMode } from './dapp-execution-mode'
 import { getDAppSessionScopeLimit, shouldAutoConnectDApp } from './first-party-policy'
 import { reviewedEvmMode, storedSitePolicy } from './access-policy'
 import { parseDappSiteKey } from './site-scope'
+import { providerFamily, ZCASH_DAPP_CHAIN_IDS } from './provider-chains'
 
 /** Reference to a specific account within a specific wallet. */
 export interface AccountRef {
@@ -215,15 +219,10 @@ function parseAuthorizationState(value: unknown): Record<string, AuthorizationSt
   return states
 }
 
-interface DAppConnectionStorage {
+export interface DAppConnectionStorage {
   get(key: string | string[]): Promise<Record<string, unknown>>
   set(items: Record<string, unknown>): Promise<void>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
+  withLock?<T>(operation: () => Promise<T>): Promise<T>
 }
 
 function isAccountRef(value: unknown): value is AccountRef {
@@ -259,32 +258,11 @@ function normalizeAccountRefs(values: readonly AccountRef[]): AccountRef[] {
   return refs
 }
 
-const BITCOIN_DAPP_CHAIN_IDS = new Set([
-  'bip122:000000000019d6689c085ae165831e93',
-  'bip122:000000000933ea01ad0ee984209779ba'
-])
-const RELEASED_NATIVE_DAPP_CHAIN_IDS = new Set([
-  'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
-  'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
-  'near:mainnet',
-  'near:testnet'
-])
-const ZCASH_DAPP_CHAIN_IDS = new Set([
-  'bip122:00040fe8ec8471911baa1db1266ea15d',
-  'bip122:05a60a92d99d85997cce3b87616c089f'
-])
-
 function normalizeDAppChainId(value: string): string {
-  const chain = parseChainId(value)
-  if (
-    chain.namespace !== 'eip155' &&
-    !BITCOIN_DAPP_CHAIN_IDS.has(chain.id) &&
-    !ZCASH_DAPP_CHAIN_IDS.has(chain.id) &&
-    !RELEASED_NATIVE_DAPP_CHAIN_IDS.has(chain.id)
-  ) {
+  if (!providerFamily(value)) {
     throw new Error('dApp chain authorization requires a released provider chain')
   }
-  return chain.id
+  return value
 }
 
 function normalizeChainAuthorization(value: DAppChainAuthorization): DAppChainAuthorization {
@@ -634,24 +612,6 @@ export function connectionHasEvmAuthorization(dapp: ConnectedDApp): boolean {
   }
 }
 
-export function connectionHasEvmAuthorizationForAccount(
-  dapp: ConnectedDApp,
-  account: AccountRef
-): boolean {
-  if (!isAccountRef(account)) return false
-  if (dapp.evmAuthorization?.accounts.some(reference => accountRefsEqual(reference, account)))
-    return true
-  try {
-    return normalizeChainAuthorizations(dapp.chainAuthorizations, dapp.origin).some(
-      authorization =>
-        parseChainId(authorization.chainId).namespace === 'eip155' &&
-        authorization.accounts.some(reference => accountRefsEqual(reference, account))
-    )
-  } catch {
-    return false
-  }
-}
-
 export interface ReplaceDAppAuthorizationInput {
   readonly origin: string
   readonly id: string
@@ -758,32 +718,6 @@ export function connectionAuthorizesAccountForWalletStatus(
   }
 }
 
-export interface DAppPrivateExecutionSupportSummary {
-  readonly connected: number
-  readonly privateCapable: number
-  readonly mainOnly: number
-}
-
-/**
- * Counts connected origins for the active Account without widening any
- * chain-specific permission. V1 Private Execution is available only to an
- * origin that has an EVM authorization for that Account.
- */
-export function summarizeDAppPrivateExecutionSupport(
-  dapps: readonly ConnectedDApp[],
-  account: AccountRef
-): DAppPrivateExecutionSupportSummary {
-  const active = dapps.filter(dapp => connectionAuthorizesAccountForWalletStatus(dapp, account))
-  const privateCapable = active.filter(dapp =>
-    connectionHasEvmAuthorizationForAccount(dapp, account)
-  ).length
-  return Object.freeze({
-    connected: active.length,
-    privateCapable,
-    mainOnly: active.length - privateCapable
-  })
-}
-
 export function getConnectionChainAuthorization(
   dapp: ConnectedDApp,
   chainIdValue: string,
@@ -825,6 +759,75 @@ export function getConnectionChainAuthorization(
   }
   const authorizations = normalizeChainAuthorizations(dapp.chainAuthorizations, dapp.origin)
   return authorizations.find(item => item.chainId === chainId) ?? null
+}
+
+export function evmNetworkAuthorizationSnapshot(connection: ConnectedDApp): string {
+  const snapshot = JSON.stringify([
+    connection.evmAuthorization,
+    connection.evmExecutionMode,
+    connection.evmNetworkState,
+    connection.evmNetworkConsentInvalidated,
+    connection.chainAuthorizations?.filter(item => isEvmChain(item.chainId)),
+    connection.caip25Session?.scopes.filter(scope => isEvmChain(scope.chainId))
+  ])
+  return bytesToHex(sha256(new TextEncoder().encode(snapshot)))
+}
+
+export function evmNetworkAccess(connection: ConnectedDApp, chainId: string, account: AccountRef) {
+  const state = connectionEvmNetworkState(connection)
+  const scopes = connection.caip25Session?.scopes
+  const source = scopes?.find(scope => scope.chainId === state?.activeChainId)
+  const target = scopes?.find(scope => scope.chainId === chainId)
+  if (source?.accounts && !source.accounts.some(item => accountRefsEqual(item, account))) {
+    return 'unavailable'
+  }
+  if (scopes && !target) {
+    if (!source || scopes.length >= getDAppSessionScopeLimit(connection.origin))
+      return 'unavailable'
+    const scoped = connection.chainAuthorizations?.find(item => item.chainId === chainId)
+    if (scoped && !scoped.accounts.some(item => accountRefsEqual(item, account)))
+      return 'unavailable'
+    return 'request'
+  }
+  if (target?.accounts && !target.accounts.some(item => accountRefsEqual(item, account))) {
+    return 'unavailable'
+  }
+  const grant = getConnectionChainAuthorization(connection, chainId)
+  if ((target || grant) && !grant?.accounts.some(item => accountRefsEqual(item, account))) {
+    return 'unavailable'
+  }
+  return grant && state?.approvedChainIds.includes(chainId) ? 'approved' : 'request'
+}
+
+function extendEvmNetworkAccess(
+  connection: ConnectedDApp,
+  sourceChainId: string,
+  chainId: string,
+  account: AccountRef
+): ConnectedDApp {
+  const session = connection.caip25Session
+  const source = session?.scopes.find(scope => scope.chainId === sourceChainId)
+  if (!session || !source || session.scopes.some(scope => scope.chainId === chainId)) {
+    return connection
+  }
+  const next = { ...connection }
+  if (
+    !connection.evmAuthorization?.accounts.some(item => accountRefsEqual(item, account)) &&
+    !connection.chainAuthorizations?.some(item => item.chainId === chainId)
+  ) {
+    next.chainAuthorizations = normalizeChainAuthorizations(
+      [
+        ...(connection.chainAuthorizations ?? []),
+        { chainId, accounts: [account], binding: account }
+      ],
+      connection.origin
+    )
+  }
+  next.caip25Session = parseStoredCaip25Session(
+    { ...session, scopes: [...session.scopes, { ...source, chainId, accounts: [account] }] },
+    connection.origin
+  )
+  return next
 }
 
 export function replaceDAppChainAuthorization(
@@ -1233,35 +1236,23 @@ export function pruneDAppAccountReferences(
 }
 
 export class DAppManager {
-  private static instance: DAppManager
   private connectedDApps: Map<string, ConnectedDApp> = new Map()
   private initialized = false
   private initializationPromise: Promise<void> | null = null
   private mutationQueue: Promise<void> = Promise.resolve()
   private authorizationState: Record<string, AuthorizationState> = Object.create(null)
 
-  constructor(private readonly injectedStorage?: DAppConnectionStorage) {}
+  constructor(private readonly storage: DAppConnectionStorage) {}
 
-  static getInstance(): DAppManager {
-    if (!DAppManager.instance) {
-      DAppManager.instance = new DAppManager()
-    }
-    return DAppManager.instance
+  private withLock<T>(operation: () => Promise<T>): Promise<T> {
+    return this.storage.withLock ? this.storage.withLock(operation) : operation()
   }
 
   async initialize(): Promise<void> {
     if (this.initialized) return
     if (this.initializationPromise) return this.initializationPromise
 
-    const operation = (async () => {
-      if (typeof navigator !== 'undefined' && navigator.locks) {
-        await navigator.locks.request('noir-dapp-authorization', async () => {
-          await this.reloadStorage()
-        })
-      } else {
-        await this.reloadStorage()
-      }
-    })()
+    const operation = this.withLock(() => this.reloadStorage())
     this.initializationPromise = operation
     try {
       await operation
@@ -1538,11 +1529,6 @@ export class DAppManager {
     })
   }
 
-  async getEvmAuthorization(origin: string): Promise<DAppAccountAuthorization | null> {
-    await this.waitForStableState()
-    return this.connectedDApps.get(origin)?.evmAuthorization ?? null
-  }
-
   async getEvmNetworkState(origin: string): Promise<EvmNetworkState | null> {
     await this.waitForStableState()
     const connection = this.connectedDApps.get(origin)
@@ -1563,6 +1549,8 @@ export class DAppManager {
     chainIdValue: string,
     options: {
       readonly approve: boolean
+      readonly account?: AccountRef
+      readonly expectedAuthorizationSnapshot?: string
       readonly expectedActiveChainId?: string | null
       readonly expectedRevision?: number
     }
@@ -1590,6 +1578,12 @@ export class DAppManager {
       if (!connection || !connectionHasEvmAuthorization(connection)) {
         throw new Error('Reconnect from the site to update this network permission')
       }
+      if (
+        options.expectedAuthorizationSnapshot !== undefined &&
+        options.expectedAuthorizationSnapshot !== evmNetworkAuthorizationSnapshot(connection)
+      ) {
+        throw new Error('Site authorization changed. Select the network again.')
+      }
       const current = connectionEvmNetworkState(connection)
       if (
         options.expectedActiveChainId !== undefined &&
@@ -1597,7 +1591,24 @@ export class DAppManager {
       ) {
         throw new Error('Site network changed. Try again.')
       }
-      if (!options.approve && !current?.approvedChainIds.includes(chainId)) {
+      let updated = connection
+      if (options.account && current) {
+        const account = options.account
+        const source = getConnectionChainAuthorization(connection, current.activeChainId)
+        if (
+          !isAccountRef(account) ||
+          !source?.accounts.some(item => accountRefsEqual(item, account))
+        ) {
+          throw new Error('The active EVM account is not connected to this site')
+        }
+        const access = evmNetworkAccess(connection, chainId, account)
+        if (access === 'unavailable' || (access === 'request' && !options.approve)) {
+          throw new Error('This site is not authorized for the selected network and account')
+        }
+        if (access === 'request') {
+          updated = extendEvmNetworkAccess(connection, current.activeChainId, chainId, account)
+        }
+      } else if (!options.approve && !current?.approvedChainIds.includes(chainId)) {
         throw new Error('Reconnect from the site to update this network permission')
       }
       const approvedChainIds = current?.approvedChainIds.includes(chainId)
@@ -1606,12 +1617,15 @@ export class DAppManager {
       const state = normalizeEvmNetworkState({ activeChainId: chainId, approvedChainIds }, origin)
       const next = new Map(this.connectedDApps)
       next.set(origin, {
-        ...connection,
+        ...updated,
         evmNetworkState: state,
         evmNetworkConsentInvalidated: undefined,
         lastActiveAt: nextActivityTime(connection)
       })
-      await this.commitConnections(next)
+      await this.commitConnections(
+        next,
+        updated === connection ? this.authorizationState : this.advanceAuthorizationRevision(origin)
+      )
       return state
     })
   }
@@ -1704,6 +1718,40 @@ export class DAppManager {
         await this.commitConnections(next, this.advanceAuthorizationRevision(origin, 'explicit'))
         return
       }
+      next.set(
+        origin,
+        replaceDAppChainAuthorization(existing, {
+          origin,
+          id: existing.id,
+          chainId: authorization.chainId,
+          accounts,
+          binding: account,
+          now: Date.now()
+        })
+      )
+      await this.commitConnections(next, this.advanceAuthorizationRevision(origin, 'explicit'))
+    })
+  }
+
+  async addChainAuthorizedAccount(
+    origin: string,
+    chainIdValue: string,
+    account: AccountRef
+  ): Promise<void> {
+    if (parseChainId(chainIdValue).namespace === 'eip155') {
+      throw new Error('Wallet-side account connection requires a non-EVM network')
+    }
+    return this.enqueueMutation(async () => {
+      await this.initialize()
+      const existing = this.connectedDApps.get(origin)
+      const authorization = existing && getConnectionChainAuthorization(existing, chainIdValue)
+      if (!existing || !authorization || existing.caip25Session) {
+        throw new Error('Reconnect from the site to update this network permission')
+      }
+      const accounts = authorization.accounts.some(ref => accountRefsEqual(ref, account))
+        ? authorization.accounts
+        : [...authorization.accounts, account]
+      const next = new Map(this.connectedDApps)
       next.set(
         origin,
         replaceDAppChainAuthorization(existing, {
@@ -1814,39 +1862,6 @@ export class DAppManager {
         lastActiveAt: nextActivityTime(existing)
       })
       await this.commitConnections(next, this.advanceAuthorizationRevision(origin, 'explicit'))
-    })
-  }
-
-  async carryEvmAuthorizationToChain(
-    origin: string,
-    sourceChainId: string,
-    targetChainId: string
-  ): Promise<void> {
-    if (
-      parseChainId(sourceChainId).namespace !== 'eip155' ||
-      parseChainId(targetChainId).namespace !== 'eip155'
-    ) {
-      throw new Error('EVM authorization can only be carried between EVM chains')
-    }
-    return this.enqueueMutation(async () => {
-      await this.initialize()
-      const existing = this.connectedDApps.get(origin)
-      if (!existing || getConnectionChainAuthorization(existing, targetChainId)) return
-      const source = getConnectionChainAuthorization(existing, sourceChainId)
-      if (!source) return
-      const next = new Map(this.connectedDApps)
-      next.set(
-        origin,
-        replaceDAppChainAuthorization(existing, {
-          origin,
-          id: existing.id,
-          chainId: targetChainId,
-          accounts: source.accounts,
-          binding: source.binding,
-          now: Date.now()
-        })
-      )
-      await this.commitConnections(next)
     })
   }
 
@@ -2167,59 +2182,37 @@ export class DAppManager {
     return this.connectedDApps.has(origin)
   }
 
-  async getCurrentTabDApp(): Promise<ConnectedDApp | null> {
-    const site = await this.getCurrentTabDAppForWallet()
-    return site && !('disconnectedBySite' in site) ? site : null
-  }
+  async getSiteForWallet(tab: {
+    url?: string
+    favIconUrl?: string
+  }): Promise<ConnectedDApp | SiteDisconnectedDApp | null> {
+    if (!tab.url) return null
+    const url = new URL(tab.url)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
-  async getCurrentTabDAppForWallet(): Promise<ConnectedDApp | SiteDisconnectedDApp | null> {
-    try {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
-      const currentTab = tabs[0]
-
-      if (!currentTab?.url) return null
-
-      const url = new URL(currentTab.url)
-      const origin = url.origin
-
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        return null
-      }
-
-      await this.waitForStableState()
-      const connection = this.connectedDApps.get(origin)
-      if (connection) return connection
-      // This marker is display-only. It never enters the connected-origin map.
-      const disconnectedBySite = this.authorizationState[origin]?.disconnectedBySite
-      if (!disconnectedBySite) return null
-      return {
-        origin,
-        host: url.host,
-        name: url.host,
-        favicon: persistableFavicon(currentTab.favIconUrl, origin),
-        disconnectedBySite
-      }
-    } catch (error) {
-      console.error('Failed to get current tab dApp:', error)
-      return null
+    await this.waitForStableState()
+    const { origin } = url
+    const connection = this.connectedDApps.get(origin)
+    if (connection) return connection
+    // This marker is display-only. It never enters the connected-origin map.
+    const disconnectedBySite = this.authorizationState[origin]?.disconnectedBySite
+    if (!disconnectedBySite) return null
+    return {
+      origin,
+      host: url.host,
+      name: url.host,
+      favicon: persistableFavicon(tab.favIconUrl, origin),
+      disconnectedBySite
     }
-  }
-
-  private getStorage(): DAppConnectionStorage {
-    return this.injectedStorage ?? chrome.storage.local
   }
 
   private enqueueMutation<T>(operation: () => Promise<T>): Promise<T> {
-    const run = async () => {
-      const execute = async () => {
+    const result = this.mutationQueue.then(() =>
+      this.withLock(async () => {
         await this.reloadStorage()
         return operation()
-      }
-      return typeof navigator !== 'undefined' && navigator.locks
-        ? navigator.locks.request('noir-dapp-authorization', execute)
-        : execute()
-    }
-    const result = this.mutationQueue.then(run)
+      })
+    )
     this.mutationQueue = result.then(
       () => undefined,
       () => undefined
@@ -2229,20 +2222,15 @@ export class DAppManager {
 
   private async waitForStableState(): Promise<void> {
     await this.mutationQueue
-    const read = () => this.reloadStorage()
-    if (typeof navigator !== 'undefined' && navigator.locks) {
-      await navigator.locks.request('noir-dapp-authorization', read)
-    } else {
-      await read()
-    }
+    await this.withLock(() => this.reloadStorage())
   }
 
   private async reloadStorage(): Promise<void> {
-    const result = await this.getStorage().get([STORAGE_KEY, AUTHORIZATION_KEY])
+    const result = await this.storage.get([STORAGE_KEY, AUTHORIZATION_KEY])
     const { connections, migrated } = readConnectionsForMigration(result[STORAGE_KEY])
     const states = parseAuthorizationState(result[AUTHORIZATION_KEY])
     if (migrated) {
-      await this.getStorage().set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
+      await this.storage.set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
     }
     this.connectedDApps = new Map()
     for (const connection of connections) {
@@ -2326,7 +2314,7 @@ export class DAppManager {
         states = { ...states, [origin]: state }
       }
     }
-    await this.getStorage().set({
+    await this.storage.set({
       [STORAGE_KEY]: Array.from(next.values()),
       [AUTHORIZATION_KEY]: states
     })
@@ -2344,5 +2332,3 @@ export class DAppManager {
     return `dapp_${crypto.randomUUID()}`
   }
 }
-
-export const dappManager = DAppManager.getInstance()

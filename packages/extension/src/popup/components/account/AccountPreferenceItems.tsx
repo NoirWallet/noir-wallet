@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { useSettingsStore } from '@/store/settings-store'
@@ -6,13 +7,14 @@ import type { AccountData } from '@/types'
 import {
   importedAccountFlags,
   importedAccountPreferenceKeys
-} from '../../services/account-list-model'
-import { zcashWalletRuntimeClient } from '../../services/zcash-wallet-runtime-client'
+} from '@/core/wallet/imported-account-preferences'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { DropdownMenuItem } from '../ui/dropdown-menu'
 
 export type AccountPreferenceTarget = { walletId: string } & (
   | { kind: 'retained'; account: AccountData }
-  | { kind: 'private-key'; accountId: string }
+  | { kind: 'catalog'; accountId: string }
 )
 
 export function AccountPreferenceItems({ target }: { target: AccountPreferenceTarget }) {
@@ -22,12 +24,12 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
   const { isPinned, isHidden } =
     target.kind === 'retained'
       ? target.account
-      : importedAccountFlags(walletId, target.accountId, preferences)
+      : importedAccountFlags(DEFAULT_NETWORK, walletId, target.accountId, preferences)
 
   async function update(field: 'isPinned' | 'isHidden', enabled: boolean) {
     try {
-      if (target.kind === 'private-key') {
-        const keys = importedAccountPreferenceKeys(walletId, target.accountId)
+      if (target.kind === 'catalog') {
+        const keys = importedAccountPreferenceKeys(DEFAULT_NETWORK, walletId, target.accountId)
         useSettingsStore.getState().setImportedAccountPreference(keys[field], enabled)
       } else if (field === 'isPinned') {
         await zcashWalletRuntimeClient.setAccountPinned(walletId, target.account.id, enabled)
@@ -35,7 +37,7 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
         await zcashWalletRuntimeClient.setAccountHidden(walletId, target.account.id, enabled)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('account.updateFailed'))
+      toast.error(presentError(error, t, t('account.updateFailed')))
     }
   }
 

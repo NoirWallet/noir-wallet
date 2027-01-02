@@ -385,7 +385,7 @@ function patchWebBlePermittedDevices(): void {
   })
 }
 
-export function getLedgerDmk(): DeviceManagementKit {
+function getLedgerDmk(): DeviceManagementKit {
   patchWebBlePermittedDevices()
   if (!dmkInstance) {
     dmkInstance = new DeviceManagementKitBuilder()
@@ -397,8 +397,6 @@ export function getLedgerDmk(): DeviceManagementKit {
   }
   return dmkInstance
 }
-
-const getDmk = getLedgerDmk
 
 function transportIdentifier(transport: LedgerTransport) {
   return transport === 'usb' ? webHidIdentifier : webBleIdentifier
@@ -478,14 +476,6 @@ function formatLedgerError(
     )
   }
   return `${details.message}${suffix}`
-}
-
-export function shouldRebuildLedgerPczt(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return (
-    message.includes(LEDGER_TRANSPARENT_INPUT_DATA_ERROR) ||
-    /IncorrectDataError|ZcashAppCommandError\/6a80/i.test(message)
-  )
 }
 
 export function isLedgerTransparentInputDataError(error: unknown): boolean {
@@ -582,7 +572,8 @@ export async function openLedgerApp(
   sessionId: string,
   appName: string,
   signal?: AbortSignal,
-  onInteraction?: (interaction: string) => void
+  onInteraction?: (interaction: string) => void,
+  unlockTimeout?: number
 ): Promise<string> {
   return openAndVerifyLedgerApp(
     appName,
@@ -590,7 +581,10 @@ export async function openLedgerApp(
       runLedgerAction(
         dmk.executeDeviceAction({
           sessionId,
-          deviceAction: new OpenAppDeviceAction({ input: { appName: name } })
+          deviceAction: new OpenAppDeviceAction({
+            input:
+              unlockTimeout === undefined ? { appName: name } : { appName: name, unlockTimeout }
+          })
         }),
         onInteraction,
         `open_app:${name}`,
@@ -604,12 +598,25 @@ export async function openLedgerApp(
   )
 }
 
+export async function readLedgerOpenApp(
+  dmk: DeviceManagementKit,
+  sessionId: string
+): Promise<{ readonly name: string; readonly version: string }> {
+  const app = await dmk.sendCommand({ sessionId, command: new GetAppAndVersionCommand() })
+  if (!isSuccessCommandResult(app)) {
+    const error = new Error('Ledger app status is unavailable')
+    Object.defineProperty(error, 'cause', { value: app.error })
+    throw error
+  }
+  return { name: app.data.name, version: app.data.version }
+}
+
 export async function discoverLedger(
   transport: LedgerTransport,
   signal?: AbortSignal
 ): Promise<DiscoveredDevice> {
   signal?.throwIfAborted()
-  const dmk = getDmk()
+  const dmk = getLedgerDmk()
   try {
     const discovery = dmk
       .startDiscovering({ transport: transportIdentifier(transport) })
@@ -651,7 +658,7 @@ export async function withLedgerSession<T>(
 ): Promise<T> {
   const connect = async () => {
     options.signal?.throwIfAborted()
-    const dmk = getDmk()
+    const dmk = getLedgerDmk()
     const device = options.device ?? (await discoverLedger(options.transport, options.signal))
     const sessionId = await dmk.connect({
       device,

@@ -15,6 +15,7 @@ import {
 } from './evm-indexed-activity'
 import { EvmRpcError } from './evm-rpc-client'
 
+export const EVM_HISTORY_BATCH_LIMIT = 16
 const MAXIMUM_RESPONSE_BYTES = 8 * 1024 * 1024
 const UINT256_LIMIT = 1n << 256n
 const PAGE_LIMITS = { transactions: 200, transfers: 2_000 }
@@ -290,7 +291,7 @@ export function createEvmHistoryClient(
   ): Promise<ReadonlyMap<string, EvmHistoryResult>> {
     if (targets.length === 0) return new Map()
     const chainIds = targets.map(target => target.chainId)
-    if (new Set(chainIds).size !== targets.length || targets.length > 16)
+    if (new Set(chainIds).size !== targets.length || targets.length > EVM_HISTORY_BATCH_LIMIT)
       throw new Error('Invalid EVM history batch')
     const firstAddress = address(targets[0].address, 'wallet address')
     const historyPageCount = targets[0].historyPageCount ?? 1

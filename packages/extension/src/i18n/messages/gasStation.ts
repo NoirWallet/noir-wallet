@@ -31,6 +31,36 @@ export const gasStationMessages = {
   benefitAllTransactions: ['Use for all transactions', '모든 거래에 사용', '可用於所有交易'],
   depositNow: ['Deposit Now', '지금 입금', '立即存入'],
   gasBalance: ['Gas Balance', '가스 잔액', 'Gas 餘額'],
+  mergeBalance: [
+    'Migrate {amount} gas to your main account.',
+    '{amount} 가스를 메인 계정으로 이전하세요.',
+    '將 {amount} Gas 遷移至主帳戶。'
+  ],
+  confirmMerge: ['Merge Balance', '잔액 병합', '合併餘額'],
+  confirmMergeDetail: [
+    'Move this wallet’s Gas Station balance into the main account.',
+    '이 지갑의 Gas Station 잔액을 메인 계정으로 옮깁니다.',
+    '將此錢包的 Gas Station 餘額轉入主帳戶。'
+  ],
+  mergingBalance: ['Merging…', '병합 중…', '合併中…'],
+  mergeFailed: [
+    'Unable to merge this balance.',
+    '이 잔액을 병합할 수 없습니다.',
+    '無法合併此餘額。'
+  ],
+  mergeFrozen: [
+    'Wait for pending Gas Station activity to finish, then merge again.',
+    '진행 중인 Gas Station 작업이 끝난 뒤 다시 병합하세요.',
+    '請等待進行中的 Gas Station 操作完成後再合併。'
+  ],
+  mergeDebt: [
+    'The merged balance cannot cover the debt. Deposit first.',
+    '병합 잔액으로 부채를 상환할 수 없습니다. 먼저 입금하세요.',
+    '合併後的餘額不足以抵扣欠款。請先存入。'
+  ],
+  closeMerge: ['Close balance merge', '잔액 병합 닫기', '關閉餘額合併'],
+  historyMergeIn: ['Balance Merge', '잔액 병합', '餘額合併'],
+  historyMergeOut: ['Balance Merge', '잔액 병합', '餘額合併'],
   priorityUse: ['Priority use', '우선 사용', '優先使用'],
   aboutPriorityUse: ['About priority use', '우선 사용 안내', '關於優先使用'],
   priorityUseHelp: [
@@ -106,12 +136,22 @@ export const gasStationMessages = {
     '此提領需要人工審核；審核期間餘額不會凍結。'
   ],
   withdrawalAsset: ['Withdrawal asset', '출금 자산', '提領資產'],
+  chooseWithdrawalToken: [
+    'Choose a token to withdraw',
+    '출금할 토큰을 선택하세요',
+    '請選擇要提領的代幣'
+  ],
   withdrawalAmount: [
     'Withdrawal amount in USD including fee',
     '수수료를 포함한 USD 출금 수량',
     '含手續費的美元提領數量'
   ],
   sendTo: ['Send to', '받는 곳', '發送到'],
+  withdrawalMemoWarning: [
+    'Check the address and network carefully. Transfers cannot be reversed. Memo and tag destinations are not supported.',
+    '주소와 네트워크를 다시 확인하세요. 전송은 되돌릴 수 없습니다. 메모와 태그가 필요한 주소는 지원하지 않습니다.',
+    '請仔細核對地址與網路。轉帳無法撤回。不支援需要 memo 或 tag 的地址。'
+  ],
   selectWithdrawalNetwork: ['Select withdrawal network', '출금 네트워크 선택', '選擇提領網路'],
   retrySameWithdrawal: ['Retry same withdrawal', '같은 출금 다시 시도', '重試同一筆提領'],
   reviewWithdrawal: ['Review gas withdrawal', '가스 출금 검토', '檢查 Gas 提領'],
@@ -139,6 +179,16 @@ export const gasStationMessages = {
     '이 체인에서는 Gas Station을 사용할 수 없습니다',
     '此鏈無法使用 Gas Station'
   ],
+  inactiveAccountPayer: [
+    'This NEAR account is not active yet. Only Gas Station can pay the network fee.',
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. Gas Station으로만 네트워크 수수료를 낼 수 있습니다.',
+    '此 NEAR 帳戶尚未啟用，只能由 Gas Station 支付網路費用。'
+  ],
+  inactiveAccountUnavailable: [
+    'This NEAR account is not active yet and Gas Station is unavailable. Receive NEAR to activate it.',
+    '이 NEAR 계정은 아직 활성화되지 않았고 Gas Station을 사용할 수 없습니다. NEAR를 받아 활성화하세요.',
+    '此 NEAR 帳戶尚未啟用，且 Gas Station 無法使用。請先收取 NEAR 以啟用帳戶。'
+  ],
   requestingGas: ['Requesting gas', '가스 요청 중', '正在請求 Gas'],
   sentWaiting: ['Sent, waiting for confirmation', '전송됨, 확인 대기 중', '已送出，等待確認'],
   depositActivity: ['Gas Station Deposit', 'Gas Station 입금', 'Gas Station 存入'],
@@ -156,7 +206,6 @@ export const gasStationMessages = {
   closeTokenSelection: ['Close token selection', '토큰 선택 닫기', '關閉代幣選擇'],
   loadingTokens: ['Loading tokens…', '토큰 불러오는 중…', '正在載入代幣…'],
   tokensUnavailable: ['Tokens unavailable.', '토큰을 사용할 수 없습니다.', '代幣無法使用。'],
-  tokensUnavailableShort: ['Tokens unavailable', '토큰을 사용할 수 없습니다', '代幣無法使用'],
   noTokensAvailable: ['No tokens available', '사용 가능한 토큰이 없습니다', '沒有可用的代幣'],
   balanceUnavailable: [
     'Gas Station balance is unavailable. Return to Home to refresh it.',
@@ -168,38 +217,62 @@ export const gasStationMessages = {
     '{notice}. Gas Station 잔액도 부족합니다.',
     '{notice}。Gas Station 餘額也不足。'
   ],
-  insufficientNativeAndStation: [
-    'Insufficient {symbol} and Gas Station balance.',
-    '{symbol} 및 Gas Station 잔액 부족.',
-    '{symbol} 與 Gas Station 餘額不足。'
-  ],
-  insufficientStation: [
-    'Insufficient Gas Station balance.',
-    'Gas Station 잔액 부족.',
-    'Gas Station 餘額不足。'
-  ],
   depositQuoteUnavailable: [
     'Deposit quote unavailable',
     '입금 견적을 확인할 수 없습니다',
     '無法取得存入報價'
   ],
-  quoteUnavailable: ['Quote unavailable', '견적을 확인할 수 없습니다', '無法取得報價'],
   withdrawalQuoteUnavailable: [
     'Withdrawal quote unavailable',
     '출금 견적을 확인할 수 없습니다',
     '無法取得提領報價'
   ],
   bindRefundAddress: [
-    'Unable to bind this refund address. Verify the active account and try again.',
-    '이 환불 주소를 연결할 수 없습니다. 활성 계정을 확인한 뒤 다시 시도하세요.',
-    '無法綁定此退款地址。請確認目前帳戶後再試一次。'
+    'Unable to bind this refund address. Verify the active account.',
+    '이 환불 주소를 연결할 수 없습니다. 활성 계정을 확인하세요.',
+    '無法綁定此退款地址。請確認目前帳戶。'
   ],
   bindAddress: [
-    'Unable to bind this address. Verify the active account and try again.',
-    '이 주소를 연결할 수 없습니다. 활성 계정을 확인한 뒤 다시 시도하세요.',
-    '無法綁定此地址。請確認目前帳戶後再試一次。'
+    'Unable to bind this address. Verify the active account.',
+    '이 주소를 연결할 수 없습니다. 활성 계정을 확인하세요.',
+    '無法綁定此地址。請確認目前帳戶。'
+  ],
+  bindNearAccountInactive: [
+    'This NEAR account is not active yet. Receive NEAR to activate it.',
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. NEAR를 받아 활성화하세요.',
+    '此 NEAR 帳戶尚未啟用。請先收取 NEAR 以啟用帳戶。'
+  ],
+  bindNearKeyUnavailable: [
+    'This wallet has no full-access key for the NEAR account. Add one.',
+    '이 지갑에는 해당 NEAR 계정의 전체 액세스 키가 없습니다. 키를 추가하세요.',
+    '此錢包沒有該 NEAR 帳戶的完整存取金鑰。請新增一把。'
+  ],
+  bindNearRpcUnavailable: [
+    'Unable to reach the NEAR network. Check your connection or RPC settings.',
+    'NEAR 네트워크에 연결할 수 없습니다. 연결 또는 RPC 설정을 확인하세요.',
+    '無法連線至 NEAR 網路。請檢查網路連線或 RPC 設定。'
+  ],
+  bindServiceUnavailable: [
+    'Gas Station is temporarily unavailable. Try again later.',
+    'Gas Station을 일시적으로 사용할 수 없습니다. 나중에 다시 시도하세요.',
+    'Gas Station 暫時無法使用。請稍後再試。'
+  ],
+  bindServiceRejected: [
+    'Gas Station rejected this address binding. Try again or contact support.',
+    'Gas Station이 이 주소 연결을 거부했습니다. 다시 시도하거나 지원팀에 문의하세요.',
+    'Gas Station 拒絕了此地址綁定。請再試一次或聯絡客服。'
   ],
   prepareDepositFailed: ['Unable to prepare deposit', '입금을 준비할 수 없습니다', '無法準備存入'],
+  insufficientZecDepositFee: [
+    'Insufficient ZEC balance for the deposit amount and network fee',
+    '입금 금액과 네트워크 수수료를 내기에 ZEC 잔액이 부족합니다',
+    'ZEC 餘額不足以支付存入金額與網路手續費'
+  ],
+  insufficientNativeDepositFee: [
+    'Insufficient balance for the deposit amount and network fee',
+    '입금 금액과 네트워크 수수료를 내기에 잔액이 부족합니다',
+    '餘額不足以支付存入金額與網路手續費'
+  ],
   awaitingBroadcast: [
     'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.',
     '전송이 서명 또는 브로드캐스트를 기다리고 있습니다. 다시 시도하기 전에 활동을 확인하고 다시 보내지 마세요.',
@@ -210,10 +283,10 @@ export const gasStationMessages = {
     '제출 결과를 확인할 수 없습니다. 다시 보내기 전에 활동을 확인하세요.',
     '提交結果不明。再次發送前請先查看活動紀錄。'
   ],
-  walletChangedReport: [
-    'Wallet changed; return to this account before reporting',
-    '지갑이 변경되었습니다. 보고하기 전에 이 계정으로 돌아가세요.',
-    '錢包已變更；回報前請返回此帳戶'
+  zcashDepositFailed: [
+    'Zcash deposit failed. Check activity before retrying.',
+    'Zcash 입금에 실패했습니다. 다시 시도하기 전에 활동 내역을 확인하세요.',
+    'Zcash 存入失敗。重試前請先查看活動紀錄。'
   ],
   addressUnavailable: [
     'Gas Station address is unavailable',
@@ -267,24 +340,14 @@ export const gasStationMessages = {
   ],
   withdrawalUnavailable: ['Withdrawal unavailable', '출금을 사용할 수 없습니다', '無法提領'],
   withdrawalReviewUnavailable: [
-    'Withdrawal review is unavailable. Reopen the withdrawal and try again.',
-    '출금 검토를 사용할 수 없습니다. 출금을 다시 열고 다시 시도하세요.',
-    '無法使用提領審核。請重新開啟提領後再試一次。'
+    'Withdrawal review is unavailable. Reopen the withdrawal.',
+    '출금 검토를 사용할 수 없습니다. 출금을 다시 여세요.',
+    '無法使用提領審核。請重新開啟提領。'
   ],
   verifyBindingsFailed: [
     'Unable to verify bound addresses',
     '연결된 주소를 확인할 수 없습니다',
     '無法驗證已綁定地址'
-  ],
-  authUnavailable: [
-    'Gas Station authentication is unavailable',
-    'Gas Station 인증을 사용할 수 없습니다',
-    '無法使用 Gas Station 驗證'
-  ],
-  requestInProgress: [
-    'Gas Station request is already in progress',
-    'Gas Station 요청이 이미 진행 중입니다',
-    'Gas Station 請求已在進行中'
   ],
   newAttemptRequired: [
     'A new Gas Station submission requires a new attempt.',
@@ -296,6 +359,11 @@ export const gasStationMessages = {
     '새 Gas Station 제출에는 새 시도가 필요합니다',
     '新的 Gas Station 提交需要重新嘗試'
   ],
+  gasSentNotArrived: [
+    'Gas was sent but has not arrived yet. The transaction was not signed.',
+    'Gas가 전송되었지만 아직 도착하지 않았습니다. 트랜잭션이 서명되지 않았습니다.',
+    'Gas 已送出但尚未到帳，交易尚未簽署。'
+  ],
   gasRequestReleased: [
     'The gas request was not completed and the reserved balance was released.',
     '가스 요청이 완료되지 않아 예약된 잔액이 해제되었습니다.',
@@ -306,10 +374,15 @@ export const gasStationMessages = {
     '가스 요청이 완료되지 않았습니다.',
     'Gas 請求未完成。'
   ],
-  bindBeforeGas: [
-    'Bind the sending address before requesting Gas.',
-    '가스를 요청하기 전에 보내는 주소를 연결하세요.',
-    '請求 Gas 前請先綁定發送地址。'
+  gasRequestSignatureInvalid: [
+    'The gas request signature is missing or invalid. Try again.',
+    '가스 요청 서명이 없거나 유효하지 않습니다.',
+    'Gas 請求簽名缺失或無效。'
+  ],
+  gasRequestSignatureExpired: [
+    'The gas request signature expired. Try again.',
+    '가스 요청 서명이 만료되었습니다.',
+    'Gas 請求簽名已過期。'
   ],
   gasAmountOutOfRange: [
     "The required Gas amount is outside this chain's funding limits.",
@@ -328,8 +401,8 @@ export const gasStationMessages = {
   ],
   gasRequestFailed: [
     'The gas request could not be submitted. Try again.',
-    '가스 요청을 제출할 수 없습니다. 다시 시도하세요.',
-    '無法提交 Gas 請求。請再試一次。'
+    '가스 요청을 제출할 수 없습니다.',
+    '無法提交 Gas 請求。'
   ],
   quoteRefresh: [
     'The transaction changed. Refresh the Gas Station quote.',
@@ -351,18 +424,7 @@ export const gasStationMessages = {
     'Gas Station 자금 작업을 사용할 수 없습니다',
     '無法使用 Gas Station 資金任務'
   ],
-  signInUnavailable: [
-    'Gas Station account sign-in unavailable',
-    'Gas Station 계정 로그인을 사용할 수 없습니다',
-    '無法登入 Gas Station 帳戶'
-  ],
-  walletChangedSignIn: [
-    'Wallet changed during Gas Station account sign-in',
-    'Gas Station 계정 로그인 중 지갑이 변경되었습니다',
-    'Gas Station 帳戶登入期間錢包已變更'
-  ],
   invalidWithdrawalAmount: ['Invalid withdrawal amount', '유효하지 않은 출금 수량', '提領數量無效'],
-  invalidWithdrawalIntent: ['Invalid withdrawal intent', '유효하지 않은 출금 요청', '提領請求無效'],
   invalidWithdrawalRecipient: [
     'Invalid withdrawal recipient',
     '유효하지 않은 출금 수신자',
@@ -398,11 +460,6 @@ export const gasStationMessages = {
     '활성 계정을 사용할 수 없습니다',
     '無法使用目前帳戶'
   ],
-  signingAccountRequired: [
-    'Gas Station signing account required',
-    'Gas Station 서명 계정이 필요합니다',
-    '需要 Gas Station 簽署帳戶'
-  ],
   finishPendingWithdrawal: [
     'Finish the pending withdrawal first',
     '먼저 대기 중인 출금을 완료하세요',
@@ -418,51 +475,10 @@ export const gasStationMessages = {
     '다른 출금이 확인을 기다리고 있습니다',
     '另一筆提領正在等待確認'
   ],
-  invalidWithdrawalAction: ['Invalid withdrawal action', '유효하지 않은 출금 작업', '提領操作無效'],
   withdrawalReviewExpired: [
     'Withdrawal review expired',
     '출금 검토가 만료되었습니다',
     '提領審核已過期'
-  ],
-  signingAccountRequiredBinding: [
-    'Gas Station signing account required for address binding',
-    '주소 연결에는 Gas Station 서명 계정이 필요합니다',
-    '綁定地址需要 Gas Station 簽署帳戶'
-  ],
-  importedAccountCannotBind: [
-    'Imported account cannot bind this address family',
-    '가져온 계정은 이 주소 계열을 연결할 수 없습니다',
-    '匯入帳戶無法綁定此地址類型'
-  ],
-  refundAddressEvmMismatch: [
-    'Refund address does not belong to active EVM account',
-    '환불 주소가 활성 EVM 계정에 속하지 않습니다',
-    '退款地址不屬於目前的 EVM 帳戶'
-  ],
-  refundAddressSolanaMismatch: [
-    'Refund address does not belong to active Solana account',
-    '환불 주소가 활성 Solana 계정에 속하지 않습니다',
-    '退款地址不屬於目前的 Solana 帳戶'
-  ],
-  solanaBindingSignatureUnavailable: [
-    'Solana address binding signature unavailable',
-    'Solana 주소 연결 서명을 사용할 수 없습니다',
-    '無法使用 Solana 地址綁定簽名'
-  ],
-  wrongSolanaBindingSigner: [
-    'Wrong Solana binding signer',
-    '잘못된 Solana 연결 서명자',
-    'Solana 綁定簽署者錯誤'
-  ],
-  nearBindingDomain: [
-    'NEAR address binding requires the configured 1Click wallet domain',
-    'NEAR 주소 연결에는 구성된 1Click 지갑 도메인이 필요합니다',
-    'NEAR 地址綁定需要已設定的 1Click 錢包網域'
-  ],
-  bindingUnavailable: [
-    'Address binding unavailable',
-    '주소 연결을 사용할 수 없습니다',
-    '無法綁定地址'
   ],
   activeAccountChanged: ['Active account changed', '활성 계정이 변경되었습니다', '目前帳戶已變更'],
   accountChangedDuringBinding: [
@@ -474,67 +490,5 @@ export const gasStationMessages = {
     'Address binding could not be verified',
     '주소 연결을 확인할 수 없습니다',
     '無法驗證地址綁定'
-  ],
-  accountChangedSigning: [
-    'Active account changed during Gas Station signing',
-    'Gas Station 서명 중 활성 계정이 변경되었습니다',
-    'Gas Station 簽署期間目前帳戶已變更'
-  ],
-  evmSignatureUnavailable: [
-    'EVM Gas Station signature unavailable',
-    'EVM Gas Station 서명을 사용할 수 없습니다',
-    '無法使用 EVM Gas Station 簽名'
-  ],
-  wrongEvmSigner: [
-    'Wrong EVM Gas Station signer',
-    '잘못된 EVM Gas Station 서명자',
-    'EVM Gas Station 簽署者錯誤'
-  ],
-  identityUnavailable: [
-    'Noir identity credential is unavailable',
-    'Noir 신원 자격 증명을 사용할 수 없습니다',
-    '無法使用 Noir 身分憑證'
-  ],
-  signingAccountUnavailable: [
-    'Gas Station signing account unavailable',
-    'Gas Station 서명 계정을 사용할 수 없습니다',
-    '無法使用 Gas Station 簽署帳戶'
-  ],
-  evmAddressUnavailable: [
-    'EVM Gas Station address unavailable',
-    'EVM Gas Station 주소를 사용할 수 없습니다',
-    '無法使用 EVM Gas Station 地址'
-  ],
-  walletUnavailable: [
-    'Noir Wallet is unavailable',
-    'Noir Wallet을 사용할 수 없습니다',
-    '無法使用 Noir Wallet'
-  ],
-  walletLocked: ['Wallet is locked', '지갑이 잠겨 있습니다', '錢包已鎖定'],
-  fundingRequestInvalid: [
-    'Gas Station funding request is invalid',
-    '유효하지 않은 Gas Station 자금 요청입니다',
-    'Gas Station 資金請求無效'
-  ],
-  invalidNativeAmount: [
-    'Invalid native asset amount',
-    '유효하지 않은 네이티브 자산 수량',
-    '原生資產數量無效'
-  ],
-  insufficientPrincipal: [
-    'Insufficient native balance for transaction principal',
-    '거래 원금을 위한 네이티브 잔액이 부족합니다',
-    '原生餘額不足以支付交易本金'
-  ],
-  httpsOriginRequired: [
-    'Account authentication requires an HTTPS origin',
-    '계정 인증에는 HTTPS 출처가 필요합니다',
-    '帳戶驗證需要 HTTPS 來源'
-  ],
-  authFailed: ['Account authentication failed', '계정 인증에 실패했습니다', '帳戶驗證失敗'],
-  invalidAuthResponse: [
-    'Invalid account authentication response',
-    '유효하지 않은 계정 인증 응답',
-    '帳戶驗證回應無效'
   ]
 } as const satisfies MessageCatalog

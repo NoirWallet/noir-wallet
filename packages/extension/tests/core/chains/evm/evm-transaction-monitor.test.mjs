@@ -5,8 +5,8 @@ import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../../src/core/transactions/domain/index.ts'
-import { EvmTransactionMonitor } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+import { EvmTransactionMonitor } from '../../../../src/services/chains/evm/evm-transaction-monitor.ts'
+import { InMemoryTransactionRepository } from '../../../helpers/in-memory-transaction-repository.ts'
 
 const chainId = 'eip155:1'
 const transactionHash = `0x${'a'.repeat(64)}`

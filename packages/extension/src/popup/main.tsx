@@ -2,11 +2,11 @@ import '@/lib/buffer-polyfill'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { addCollection } from '@iconify/react'
-import walletUiIcons from './lib/wallet-ui-icons.json'
-import walletPrivateIcon from './lib/wallet-private-icon.json'
-import walletDesignIcons from './lib/wallet-design-icons.json'
+import walletUiIcons from './assets/wallet-ui-icons.json'
+import walletPrivateIcon from './assets/wallet-private-icon.json'
+import walletDesignIcons from './assets/wallet-design-icons.json'
 import './index.css'
-import { initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { initializeRuntimeNetwork } from '@/infrastructure/chains/runtime-network'
 import { WalletStartupRetry } from './components/ui/wallet-initializing'
 import { LocaleProvider } from '@/i18n'
 import { getBrowserWalletLocale, readLocalePreference } from '@/i18n/locale'
@@ -22,7 +22,7 @@ if (new URLSearchParams(window.location.search).get('surface') === 'side-panel')
 
 async function loadApp() {
   await initializeRuntimeNetwork()
-  return (await import('./App')).default
+  return (await import('./app')).default
 }
 
 async function bootstrap() {

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { useSettingsStore } from '@/store/settings-store'
 import {
   getLendingMarket,
   loadLendingApr,
   readCachedLendingApr
-} from '@/popup/services/lending-market-rates'
+} from '@/services/chains/near/lending-market-rates'
 
 export function useLendingMarketRate(eligibleAssetId: string | undefined) {
   const market = eligibleAssetId ? getLendingMarket(eligibleAssetId) : undefined

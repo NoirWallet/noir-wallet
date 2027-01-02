@@ -6,12 +6,12 @@
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
 import {
   DAPP_RUNTIME_METHODS,
-  getOwnExtensionSenderContext,
   parseDAppRuntimeRequestMessage,
   parseNoirRuntimeEventMessage,
   type DAppRuntimeRequestMessage,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }
 let tokenBucket = RATE_LIMIT.burstCapacity
@@ -169,6 +169,30 @@ function setupMessageBridge() {
   window.addEventListener('message', async event => {
     if (!active || event.source !== window) return
     if (event.data?.target !== 'noir-content-script') return
+    if (event.data.type === 'NOIR_GET_NETWORK_MODE') {
+      if (!SOLANA_PROVIDER_ENABLED && !NEAR_PROVIDER_ENABLED) return
+      const { requestId } = event.data
+      if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 128) return
+      if (!consumeToken('multichain', 'getNetworkMode')) return
+      const requestPageGeneration = pageGeneration
+      const response = await chrome.runtime
+        .sendMessage({ type: 'GET_NETWORK_MODE' })
+        .catch(() => null)
+      if (requestPageGeneration !== pageGeneration) return
+      const { networkMode, restartRequired } = response?.result ?? {}
+      window.postMessage(
+        {
+          target: 'noir-provider',
+          requestId,
+          result:
+            restartRequired === false && (networkMode === 'mainnet' || networkMode === 'testnet')
+              ? networkMode
+              : null
+        },
+        window.location.origin
+      )
+      return
+    }
     if (
       EVM_PROVIDER_ENABLED &&
       (event.data.type === 'NOIR_EVM_WALLET_CONFIG' || event.data.type === 'NOIR_EVM_WALLET_CHOICE')

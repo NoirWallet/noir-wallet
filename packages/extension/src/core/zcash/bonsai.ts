@@ -1,15 +1,45 @@
-import manifest from '../../lib/wasm-pkg/wasm-integrity.json' with { type: 'json' }
 import type { Network, Transaction, TransactionDetail } from '../../types/wallet'
 import { ZEC_DECIMALS } from '../../config/wallet.ts'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '../../lib/number-format.ts'
 import { resolveMinedTransactionStatus } from '../../lib/transaction-status.ts'
-import { mapWithConcurrency } from '../../lib/zcash-node-rpc.ts'
-import type {
-  BonsaiDiscoveredReceiver,
-  BonsaiDiscovery
-} from '../../lib/wasm-pkg/zcash_wallet_wasm'
+import { mapWithConcurrency } from '../../lib/async-utils.ts'
 
-type BonsaiCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
+export interface BonsaiReceiverBalance {
+  totalBalance: string
+  spendableBalance: string
+  pendingBalance: string
+}
+
+interface BonsaiDiscoveredReceiver {
+  index: number
+  address: string
+  balance: BonsaiReceiverBalance
+  history: Array<{
+    txid: string
+    minedHeight: number
+    feeZats?: string
+    received: Array<{ outputIndex: number; valueZats: string }>
+    spent: Array<{ valueZats: string }>
+  }>
+}
+
+export interface BonsaiDiscoveryCheckpoint {
+  height: number
+  blockHash: string
+}
+
+export interface BonsaiDiscovery extends BonsaiDiscoveryCheckpoint {
+  receivers: BonsaiDiscoveredReceiver[]
+  nextReceiverIndex: number | undefined
+}
+
+export interface BonsaiTransferQuote {
+  amountZats: string
+  feeZats: string
+  quoteId: string
+}
+
+export type BonsaiStatus = 'inactive' | 'unknown' | 'pq_unavailable' | 'ready'
 
 export function bonsaiTransactionId(txHash: string, outputIndex?: number): string {
   return `wasm_bonsai_${txHash}${outputIndex === undefined ? '' : `:output:${outputIndex}`}`
@@ -103,10 +133,6 @@ export async function projectBonsaiHistory(
   return transactions
 }
 
-export function supportsBonsaiDiscovery(network: Network): boolean {
-  return manifest.capabilities.includes(`zcash.bonsai.${network}`)
-}
-
 type BonsaiBalance = {
   confirmedZats: string
   pendingZats: string
@@ -123,7 +149,7 @@ export function projectBonsaiBalance({
   totalBalance,
   spendableBalance,
   pendingBalance
-}: BonsaiDiscoveredReceiver['balance']): BonsaiBalance {
+}: BonsaiReceiverBalance): BonsaiBalance {
   if (
     ![totalBalance, spendableBalance, pendingBalance].every(
       value => typeof value === 'string' && /^(0|[1-9]\d{0,15})$/.test(value)
@@ -182,11 +208,11 @@ export function getBonsaiReceiverIndex(
 }
 
 export async function discoverBonsaiAccount(
-  getPage: (startIndex: number, checkpoint?: BonsaiCheckpoint) => Promise<BonsaiDiscovery>,
+  getPage: (startIndex: number, checkpoint?: BonsaiDiscoveryCheckpoint) => Promise<BonsaiDiscovery>,
   canApply: () => boolean
 ): Promise<BonsaiAccountProjection | undefined> {
   let startIndex = 0
-  let checkpoint: BonsaiCheckpoint | undefined
+  let checkpoint: BonsaiDiscoveryCheckpoint | undefined
   let defaultAddress: string | undefined
   let confirmedZats = 0n
   let pendingZats = 0n

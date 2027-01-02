@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { BITCOIN_NETWORKS, NEAR_NETWORKS, SOLANA_NETWORKS } from '../../../src/config/networks.ts'
-import { resolveLedgerSigningNetworkPresentation } from '../../../src/popup/services/ledger-signing-network.ts'
+import { resolveLedgerSigningNetworkPresentation } from '../../../src/services/hardware/ledger-signing-network.ts'
 
 const emptySettings = { schemaVersion: 1, customEvmNetworks: [], overrides: [] }
 

@@ -1,36 +1,46 @@
+import {
+  getWalletActivity,
+  pendingOriginChainKey,
+  recheckPendingActivity
+} from '@/services/activity/wallet-activity-client'
+import { getChainAdapter } from '@/services/chains'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
-import { getBitcoinNetworkConfig } from '@/config/networks'
 import { getZcashChainId } from '@/core/chains/registry'
-import { parseTransactionId } from '@/core/transactions/domain'
+import { displayedTransactionNetworkFee, parseTransactionId } from '@/core/transactions/domain'
 import { loadTransactions } from '@/lib/indexed-db'
 import { getTransactionRecoveryAction } from '@/lib/transaction-replacement'
 import { cn } from '@/lib/utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import type { Network, Transaction } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { bitcoinWalletClient } from '@/popup/services/bitcoin-wallet-client'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
+import { formatSortAddress } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey } from '@/store/account-data-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
-import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import { homeActivityPath } from '@/lib/wallet-entry'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import {
+  currentWalletRoute,
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/popup/lib/wallet-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { authorizeWalletOrderStatus } from '@/popup/lib/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import {
   canRetryConfidentialSubmission,
   needsConfidentialSubmissionCheck,
   type ConfidentialFundingPlan
-} from '@/core/services/confidential-funding'
+} from '@/services/shield'
 import { toast } from '@/store/toast-store'
 import { DetailRow } from '../common/DetailRow'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
@@ -39,9 +49,10 @@ import { Button } from '../ui/button'
 import {
   getActivityApprovalDetails,
   getActivityInteractionPresentation
-} from '@/popup/services/activity-interaction-adapters'
+} from '@/services/activity/activity-interaction-adapters'
+import { getActivityApprovalPresentation } from '@/services/hardware/activity-approval-presentation'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import { getActivityTransactionReferences } from '@/popup/services/activity-transaction-references'
+import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
@@ -54,18 +65,18 @@ import {
   getClusterSettledDestination,
   buildActivityExecutionAddressModes,
   isActivityRecoveryTransition
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
-import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
-import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
+import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
+import { resolveScopedZcashActivityTransaction } from '@/services/activity/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
 import { useTranslation } from '@/i18n'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { selectActivityObservation } from '@/popup/services/activity-observation'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
+import { selectActivityObservation } from '@/services/activity/activity-observation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
-import type { ActivityPerspective } from '@/popup/services/activity-action-label'
+import type { ActivityPerspective } from '@/services/activity/activity-action-label'
 
 interface MultichainActivityDetailProps {
   readonly item: ActivityItem
@@ -94,6 +105,8 @@ export function MultichainActivityDetail({
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
   const [privateFundingNeedsAuth, setPrivateFundingNeedsAuth] = useState(false)
+  const [orderToAuthorize, setOrderToAuthorize] = useState<string | null>(null)
+  const [authorizingOrder, setAuthorizingOrder] = useState(false)
   const [confidentialPlan, setConfidentialPlan] = useState<ConfidentialFundingPlan | null>(null)
   const [resumingPrivateFunding, setResumingPrivateFunding] = useState(false)
   const [checkingPrivateFunding, setCheckingPrivateFunding] = useState(false)
@@ -105,8 +118,9 @@ export function MultichainActivityDetail({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
   const currentNetwork = useWalletStore(state => state.currentNetwork)
@@ -228,8 +242,7 @@ export function MultichainActivityDetail({
         return
       }
 
-      void evmWalletClient
-        .getActivity('read')
+      void getWalletActivity('read')
         .then(model => {
           const next = model?.items.find(
             candidate => candidate.id === item.id && candidate.source === item.source
@@ -266,22 +279,18 @@ export function MultichainActivityDetail({
     network
   ])
 
-  const pendingEvmOrigin =
-    visibleItem.source === 'wallet-v2' &&
-    visibleItem.segments.some(
-      segment =>
-        segment.role === 'origin' &&
-        segment.target.kind === 'onchain' &&
-        segment.target.chainId.startsWith('eip155:') &&
-        (segment.status === 'signed' ||
-          segment.status === 'broadcast' ||
-          segment.status === 'confirming')
-    )
+  const pendingOrigin = pendingOriginChainKey(visibleItem)
   const pendingConfidentialActivity =
     getConfidentialFundingPlanId(visibleItem.id) !== null &&
     visibleItem.status !== 'final' &&
     visibleItem.status !== 'failed'
   const protocol = visibleItem.snapshot?.protocol
+  const pendingOrder = pendingHardwareRheaOrderId(
+    visibleItem,
+    activeSwapAccount,
+    currentNetwork,
+    network
+  )
   const pendingSameChainSwap =
     visibleItem.kind === 'swap' &&
     visibleItem.status !== 'final' &&
@@ -297,7 +306,8 @@ export function MultichainActivityDetail({
 
   useEffect(() => {
     if (
-      (!pendingEvmOrigin &&
+      (!pendingOrigin &&
+        !pendingOrder &&
         !pendingSameChainSwap &&
         !pendingConfidentialActivity &&
         !pendingZcashReceive) ||
@@ -310,13 +320,14 @@ export function MultichainActivityDetail({
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let recheckInFlight = false
+    let nextAuthorizationCheck = 0
     const refreshActivity = async () => {
       try {
         const model = pendingZcashReceive
-          ? await evmWalletClient.getActivity('refresh', 'all', {
+          ? await getWalletActivity('refresh', 'all', {
               chainIds: [getZcashChainId(network)]
             })
-          : await evmWalletClient.getActivity('read')
+          : await getWalletActivity('read')
         const next = model?.items.find(
           candidate => candidate.id === item.id && candidate.source === item.source
         )
@@ -328,6 +339,13 @@ export function MultichainActivityDetail({
           next.scope.accountId === item.scope.accountId
         ) {
           setVisibleItem(current => selectActivityObservation(current, next))
+          if (pendingOrder && !authorizingOrder && Date.now() >= nextAuthorizationCheck) {
+            nextAuthorizationCheck = Date.now() + 15_000
+            const required = await rheaSwapClient
+              .getOrderAuthorization(pendingOrder)
+              .catch(() => false)
+            if (active) setOrderToAuthorize(required ? pendingOrder : null)
+          }
         }
       } catch {
         // Retry while the transaction is still pending.
@@ -335,14 +353,11 @@ export function MultichainActivityDetail({
         if (active)
           timer = setTimeout(() => void refreshActivity(), pendingZcashReceive ? 15_000 : 3_000)
       }
-      if (active && pendingEvmOrigin && !recheckInFlight) {
+      if (active && pendingOrigin && !recheckInFlight) {
         recheckInFlight = true
-        void chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
-          .catch(() => {})
-          .finally(() => {
-            recheckInFlight = false
-          })
+        void recheckPendingActivity(pendingOrigin).finally(() => {
+          recheckInFlight = false
+        })
       }
     }
     void refreshActivity()
@@ -359,7 +374,9 @@ export function MultichainActivityDetail({
     item.scope.keyDomainId,
     item.source,
     network,
-    pendingEvmOrigin,
+    pendingOrigin,
+    pendingOrder,
+    authorizingOrder,
     pendingSameChainSwap,
     pendingConfidentialActivity,
     pendingZcashReceive
@@ -371,10 +388,19 @@ export function MultichainActivityDetail({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio
       }),
-    [endpointSettings, network, portfolio, userEvmAssets, detectedEvmAssets, catalogTokens]
+    [
+      endpointSettings,
+      network,
+      portfolio,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens
+    ]
   )
   const executionAddressModes = useMemo(
     () => buildActivityExecutionAddressModes(accountNetworks),
@@ -411,6 +437,13 @@ export function MultichainActivityDetail({
     : undefined
   const interaction = getActivityInteractionPresentation(visibleItem, primaryChainId)
   const approval = getActivityApprovalDetails(visibleItem, assetMetadata)
+  const approvalPresentation = getActivityApprovalPresentation(visibleItem, assetMetadata)
+  const approvalAmountLabel =
+    approvalPresentation?.amountRaw === undefined
+      ? undefined
+      : approvalPresentation.unlimited
+        ? `${t('dapp.unlimited')}${approvalPresentation.tokenSymbol ? ` ${approvalPresentation.tokenSymbol}` : ''}`
+        : `${approvalPresentation.formattedAmount}${approvalPresentation.tokenSymbol ? ` ${approvalPresentation.tokenSymbol}` : ''}`
   const title = swap
     ? activityActionLabel(getActivityRouteTitle(visibleItem, swap, perspective, true), t)
     : getActivityDetailTitle(
@@ -425,19 +458,9 @@ export function MultichainActivityDetail({
         },
         t
       )
-  const fee = visibleItem.snapshot?.feeLimit
+  const fee = displayedTransactionNetworkFee(visibleItem.snapshot)
   const feeAsset = fee ? assetMetadata.get(fee.assetId) : undefined
-  const recoveryAction = getActivityRecoveryAction(
-    visibleItem,
-    evmChainIds,
-    getBitcoinNetworkConfig(network).chainId
-  )
-  const isCrossChain = visibleItem.segments.length > 1
-  const transactionReferences = getActivityTransactionReferences(visibleItem)
-  const explorerReference = !isCrossChain ? transactionReferences[0] : undefined
-  const explorerUrl = explorerReference?.chainId
-    ? formatChainTransactionExplorerUrl(explorerReference.chainId, explorerReference.hash, network)
-    : ''
+  const recoveryFamily = getActivityRecoveryAction(visibleItem, chainMetadata)
   const needsSubmissionCheck =
     activeConfidentialPlan !== null && needsConfidentialSubmissionCheck(activeConfidentialPlan)
   const canCheckSubmission =
@@ -501,23 +524,15 @@ export function MultichainActivityDetail({
   ])
 
   const handleRetryBroadcast = async () => {
+    if (!recoveryFamily || retrying) return
     setRetrying(true)
     setRetryFailed(false)
     try {
       const transactionId = parseTransactionId(visibleItem.id)
       const submission =
-        recoveryAction === 'retry-bitcoin-broadcast'
-          ? await bitcoinWalletClient.resumeTransfer(transactionId)
-          : await evmWalletClient.resumeTransfer(transactionId)
+        await getChainAdapter(recoveryFamily).transaction.resumeBroadcast(transactionId)
       const nextItem = mapTransactionGraphToActivityItem(submission.graph)
-      if (
-        !isActivityRecoveryTransition(
-          visibleItem,
-          nextItem,
-          evmChainIds,
-          getBitcoinNetworkConfig(network).chainId
-        )
-      ) {
+      if (!isActivityRecoveryTransition(visibleItem, nextItem, chainMetadata)) {
         throw new Error('Invalid Activity recovery transition')
       }
       setVisibleItem(nextItem)
@@ -552,6 +567,27 @@ export function MultichainActivityDetail({
     }
   }
 
+  const handleAuthorizeOrder = async () => {
+    if (!pendingOrder || pendingOrder !== orderToAuthorize || authorizingOrder) return
+    setAuthorizingOrder(true)
+    try {
+      const authorized = await authorizeWalletOrderStatus(
+        usesWalletSigning(activeSwapAccount?.walletSource),
+        currentWalletRoute(),
+        () => rheaSwapClient.authorizeOrderStatus(pendingOrder)
+      )
+      if (authorized === 'handed-off') return
+      if (authorized !== false) {
+        throw new Error('1Click authorization unavailable')
+      }
+      setOrderToAuthorize(null)
+    } catch {
+      toast.error(t('activity.unavailable'))
+    } finally {
+      setAuthorizingOrder(false)
+    }
+  }
+
   const handleResumePrivateFunding = async () => {
     if (!privateFundingPlanId || resumingPrivateFunding) return
     setResumingPrivateFunding(true)
@@ -568,7 +604,10 @@ export function MultichainActivityDetail({
         await openShieldHardwareTab(homeActivityPath('shield', plan.transactionId))
         return
       }
-      const resumed = await confidentialFundingClient.confirm(plan.planId, plan.approvalFingerprint)
+      const resumed = await runWalletConfirm(
+        usesWalletSigning(activeSwapAccount?.walletSource),
+        () => confidentialFundingClient.confirm(plan.planId, plan.approvalFingerprint)
+      )
       setConfidentialPlan(resumed)
       setPrivateFundingNeedsAuth(resumed.phase === 'needs-auth')
       if (resumed.phase === 'needs-auth') return
@@ -622,6 +661,10 @@ export function MultichainActivityDetail({
     },
     t
   )
+  const explorerReference = sharedView.isCrossChain ? undefined : sharedView.references[0]
+  const explorerUrl = explorerReference?.chainId
+    ? formatExplorerUrl(explorerReference.chainId, explorerReference.hash, 'transaction', network)
+    : ''
 
   return (
     <article
@@ -656,6 +699,22 @@ export function MultichainActivityDetail({
               </span>
             </DetailRow>
           )}
+        {approvalPresentation?.spender && (
+          <DetailRow label={t('dapp.spender')}>
+            <span className="text-right text-sm" title={approvalPresentation.spender}>
+              {formatSortAddress(approvalPresentation.spender)}
+            </span>
+          </DetailRow>
+        )}
+        {approvalAmountLabel && (
+          <DetailRow label={t('send.amount')}>
+            <span
+              className={cn('text-right text-sm', approvalPresentation?.unlimited && 'text-danger')}
+            >
+              {approvalAmountLabel}
+            </span>
+          </DetailRow>
+        )}
         {visibleItem.failureCode && (
           <DetailRow label={t('send.failureReason')}>
             <span
@@ -668,7 +727,9 @@ export function MultichainActivityDetail({
                 visibleItem.failureCode,
                 primaryOnchainSegment?.evidence,
                 visibleItem.source,
-                scopedZcashRecord?.failureReason,
+                visibleItem.source === 'zcash-v1'
+                  ? scopedZcashRecord?.failureReason
+                  : visibleItem.snapshot,
                 t
               )}
             </span>
@@ -696,7 +757,7 @@ export function MultichainActivityDetail({
           <Icon icon="lucide:arrow-up-right" width={15} height={15} />
         </a>
       )}
-      {recoveryAction !== 'none' && (
+      {recoveryFamily && (
         <InlineError
           className="mt-4"
           message={t(retryFailed ? 'send.checkConnection' : 'send.signedSaved')}
@@ -729,6 +790,15 @@ export function MultichainActivityDetail({
             : undefined
         }
       />
+      {pendingOrder && orderToAuthorize === pendingOrder && (
+        <Button
+          className="mt-4 h-[45px] w-full"
+          isLoading={authorizingOrder}
+          onClick={handleAuthorizeOrder}
+        >
+          {t('activity.check')}
+        </Button>
+      )}
       {privateFundingNeedsAuth && (
         <Button
           className="mt-4 h-[45px] w-full"

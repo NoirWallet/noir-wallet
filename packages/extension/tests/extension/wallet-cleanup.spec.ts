@@ -1,5 +1,54 @@
 import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
 
+test('only one extension page can initialize and a missing catalog cannot enable a second import', async ({
+  popup,
+  context,
+  extensionId
+}) => {
+  test.setTimeout(120_000)
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${extensionId}/index.html?surface=side-panel`)
+  await waitForBackgroundWalletInitialization(popup)
+  const provision = () =>
+    chrome.runtime.sendMessage({
+      type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+      mode: 'import',
+      mnemonic: `${'abandon '.repeat(11)}about`,
+      password: 'TestWallet123!',
+      accountName: 'Account 1',
+      birthdayHeight: 3000000
+    })
+  const results = await Promise.all([popup.evaluate(provision), panel.evaluate(provision)])
+  expect(results.filter(result => result.success)).toHaveLength(1)
+  expect(results.find(result => !result.success)?.error).toMatch(/existing wallet data/)
+  const saved = await popup.evaluate(
+    async () => (await chrome.storage.local.get('wallet_state')).wallet_state
+  )
+  expect(saved.state.wallets).toHaveLength(1)
+  expect(
+    await popup.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get(null)).filter(key => key.startsWith('seed_'))
+    )
+  ).toEqual([])
+  await popup.evaluate(async () => {
+    await chrome.storage.local.remove('wallet_state')
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('noir-wallet-storage-v2-db')
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+    })
+  })
+  await expect(
+    panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_ACTIVE_WALLET_PRESENCE' }))
+  ).resolves.toMatchObject({ error: 'Wallet status unavailable' })
+  await expect(panel.evaluate(provision)).resolves.toMatchObject({
+    error: expect.stringMatching(/existing wallet data/)
+  })
+  expect(
+    await popup.evaluate(async () => (await chrome.storage.local.get('wallet_state')).wallet_state)
+  ).toBeUndefined()
+})
+
 test('removes one account logically and rejects unverified wallet deletion', async ({ popup }) => {
   const walletId = `cleanup-${crypto.randomUUID()}`
   const accountId = 'account-1'
@@ -443,7 +492,8 @@ test('removes one account logically and rejects unverified wallet deletion', asy
       const accountRemoval = await chrome.runtime.sendMessage({
         type: 'REMOVE_ACCOUNT',
         walletId,
-        accountId
+        accountId,
+        derivationIndex: 0
       })
 
       const afterAccountStorage = await chrome.storage.local.get(null)
@@ -526,9 +576,16 @@ test('removes one account logically and rejects unverified wallet deletion', asy
         ...afterAccount
       }
 
+      const lastAccountRemoval = await chrome.runtime.sendMessage({
+        type: 'REMOVE_ACCOUNT',
+        walletId,
+        accountId: remainingAccountId,
+        derivationIndex: 1
+      })
       const walletRemoval = await chrome.runtime.sendMessage({
         type: 'REMOVE_WALLET',
-        walletId
+        walletId,
+        accountIds: [remainingAccountId]
       })
       const afterWalletStorage = await chrome.storage.local.get(null)
       const finalWalletState =
@@ -578,6 +635,7 @@ test('removes one account logically and rejects unverified wallet deletion', asy
 
       return {
         logicalRemoval,
+        lastAccountRemoval,
         physicalRemoval: {
           response: walletRemoval,
           wallets: finalWalletState?.state?.wallets,
@@ -649,6 +707,7 @@ test('removes one account logically and rejects unverified wallet deletion', asy
     })
   ])
 
+  expect(result.lastAccountRemoval.error).toMatch(/last account/i)
   expect(result.physicalRemoval).toMatchObject({
     response: { error: 'Unable to verify this wallet backup. Unlock and view your secret phrase.' },
     wallets: [expect.objectContaining({ id: walletId })],

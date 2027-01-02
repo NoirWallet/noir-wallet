@@ -8,15 +8,16 @@ import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
-} from '../../../src/core/wallet/spendability-recovery.ts'
+} from '../../../src/background/chains/zcash/spendability-recovery.ts'
 import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { lightwalletd } from '../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
-import { getZcashRpcPoolKey } from '../../../src/lib/runtime-network.ts'
+import { getZcashRpcPoolKey } from '../../../src/infrastructure/chains/runtime-network.ts'
 import { bonsaiQueryFailure } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 import { ZcashSyncRequiredError } from '../../../src/core/zcash/transfer-result.ts'
 import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
+import { isSyncOccupyingWallet } from '../../../src/background/sync/sync-status-policy.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -51,7 +52,7 @@ function createRuntime(overrides = {}) {
   }
   const events = []
   const source = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -63,10 +64,10 @@ function createRuntime(overrides = {}) {
   const dependencies = {
     '@/store/wallet-store': {
       useWalletStore: { getState: () => walletState },
-      async prepareWalletStoreForUse() {},
+      async waitForHydration() {},
       async flushWalletStore() {}
     },
-    '@/core/wallet/secure-storage': {
+    '@/infrastructure/keyring/secure-storage': {
       SecureStorage: {
         async getLoginAttempts() {
           return { isLocked: false }
@@ -87,7 +88,7 @@ function createRuntime(overrides = {}) {
       },
       buildAccountKey: (network, walletId, accountId) => `${network}_${walletId}_${accountId}`
     },
-    '@/lib/runtime-network': {
+    '@/infrastructure/chains/runtime-network': {
       DEFAULT_NETWORK: network,
       getNetworkConfig:
         overrides.getNetworkConfig ?? (() => ({ rpcUrl: 'https://example.invalid' })),
@@ -102,8 +103,8 @@ function createRuntime(overrides = {}) {
       ensureBonsaiEnabled: async () => true,
       isBonsaiEnabled: () => true
     },
-    './credential-session': { credentialSession: overrides.credentialSession },
-    '@/core/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
+    '../../wallet/credential-session': { credentialSession: overrides.credentialSession },
+    '@/infrastructure/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
       lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
     },
@@ -116,7 +117,7 @@ function createRuntime(overrides = {}) {
       }
     },
     '@/core/wallet/balance-summary': { mapWasmAccountBalanceToZcashBalance },
-    '@/core/wallet/spendability-recovery': {
+    './spendability-recovery': {
       runSpendabilitySnapshotRefresh,
       runWithSpendabilityRecovery
     },
@@ -129,11 +130,8 @@ function createRuntime(overrides = {}) {
       writeLocalActivity: async () => ({ transactions: [] })
     },
     './zcash-mempool-activity': { reconcileMempoolReceives: async () => [] },
-    './sync-status-policy': {
-      isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
-        operationActive || persistedSyncing || preflight
-    },
-    './transaction-recipient-recovery': {
+    '../../sync/sync-status-policy': { isSyncOccupyingWallet },
+    '../../transactions/transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }
   }
@@ -422,7 +420,7 @@ function withSummary(fixture) {
 
 function createAccountCore(client) {
   const source = readFileSync(
-    new URL('../../../src/core/zcash/wallet-core.ts', import.meta.url),
+    new URL('../../../src/infrastructure/zcash/wallet-core.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {

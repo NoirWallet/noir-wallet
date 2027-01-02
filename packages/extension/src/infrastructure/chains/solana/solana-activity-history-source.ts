@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 
@@ -129,24 +130,6 @@ function mapActivityItem(
   })
 }
 
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  operation: (value: T) => Promise<R>
-): Promise<readonly R[]> {
-  const results = new Array<R>(values.length)
-  let nextIndex = 0
-  const worker = async (): Promise<void> => {
-    while (nextIndex < values.length) {
-      const index = nextIndex++
-      results[index] = await operation(values[index])
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(TRANSACTION_CONCURRENCY, values.length) }, () => worker())
-  )
-  return Object.freeze(results)
-}
-
 export function createSolanaActivityHistorySource(
   config: SolanaActivityHistorySourceConfig
 ): SolanaActivityHistorySource {
@@ -171,8 +154,11 @@ export function createSolanaActivityHistorySource(
         .slice(0, MAXIMUM_TOKEN_ADDRESSES)
         .map(account => account.accountAddress)
       const historyAddresses = Object.freeze([input.address, ...new Set(tokenAddresses)])
-      const signatureResults = await mapWithConcurrency(historyAddresses, address =>
-        config.rpc.getSignaturesForAddress(address, SIGNATURES_PER_ADDRESS, input.untilSignature)
+      const signatureResults = await mapWithConcurrency(
+        historyAddresses,
+        TRANSACTION_CONCURRENCY,
+        address =>
+          config.rpc.getSignaturesForAddress(address, SIGNATURES_PER_ADDRESS, input.untilSignature)
       )
       const signatures = [
         ...new Map(
@@ -185,8 +171,10 @@ export function createSolanaActivityHistorySource(
       const unseenSignatures = signatures.filter(
         signature => !knownFinalizedSignatures.has(signature.signature)
       )
-      const summaries = await mapWithConcurrency(unseenSignatures, signature =>
-        config.rpc.getTransactionSummary(signature.signature, input.address)
+      const summaries = await mapWithConcurrency(
+        unseenSignatures,
+        TRANSACTION_CONCURRENCY,
+        signature => config.rpc.getTransactionSummary(signature.signature, input.address)
       )
       return Object.freeze(
         summaries.flatMap((summary, index) =>

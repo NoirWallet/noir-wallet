@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 const BINARY_FIELD = '$noirWalletBytes'
 const MAX_BINARY_BYTES = 4 * 1024 * 1024
 const MAX_DEPTH = 32
@@ -5,12 +6,6 @@ const MAX_NODES = 4_096
 
 interface CodecState {
   nodes: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

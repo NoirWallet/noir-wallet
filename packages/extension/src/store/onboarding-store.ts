@@ -2,19 +2,15 @@ import { create } from 'zustand'
 import { WALLET_CONFIG, type MnemonicWordCount } from '@/config/wallet'
 import { getNewPasswordValidationError } from '@/core/wallet/password-policy'
 import { LatestAttempt } from '@/lib/async-utils'
-import { classifyError } from '@/lib/errors'
-import {
-  generateAddWalletMnemonic,
-  provisionAdditionalSoftwareWallet
-} from '@/core/wallet/software-wallet-provisioning-client'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { rehydrateWalletStore } from '@/store/wallet-store'
+import type { SoftwareWalletAddressPreviewResult } from '@/core/wallet/software-wallet-preview'
 import {
   selectDifferentVerificationIndices,
   type VerificationWordOption
 } from '@/core/wallet/recovery-phrase-confirmation'
-import { DEFAULT_ACCOUNT_NAME, normalizeAccountName } from '@/core/wallet/account-name'
-import type { ImportZcashHistorySelection } from '@/popup/services/import-zcash-history-selection'
+import { DEFAULT_ACCOUNT_NAME } from '@/core/wallet/account-name'
+import type { NearMnemonicAccountKind } from '@/core/chains/near/mnemonic-create'
+import type { NearImportIntent } from '@/core/chains/near/mnemonic-import'
+import type { ZcashHistorySelection } from '@/core/wallet/zcash-history-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 export type FlowMode = 'onboarding' | 'addWallet'
@@ -23,14 +19,16 @@ export interface OnboardingState {
   flowMode: FlowMode
   mode: 'create' | 'import'
   mnemonicWordCount: MnemonicWordCount
+  nearAccountKind: NearMnemonicAccountKind
+  nearImportIntent: NearImportIntent | null
+  nearImportPreview: Extract<SoftwareWalletAddressPreviewResult, { status: 'ready' }> | null
   accountName: string
   password: string
   confirmPassword: string
   seedPhrase: string[]
   importedSeedPhrase: string
   selectedNetworkFamilies: readonly AccountNetworkFamily[] | null
-  birthdayHeight?: number
-  importZcashHistorySelection: ImportZcashHistorySelection | null
+  importZcashHistorySelection: ZcashHistorySelection | null
   agreedToTerms: boolean
   acknowledgedWarning: boolean
   selectedVerificationWords: VerificationWordOption[]
@@ -44,31 +42,32 @@ export interface OnboardingState {
   setFlowMode: (mode: FlowMode) => void
   setMode: (mode: 'create' | 'import') => void
   setMnemonicWordCount: (wordCount: MnemonicWordCount) => void
+  setNearAccountKind: (kind: NearMnemonicAccountKind) => void
+  setNearImportIntent: (intent: NearImportIntent | null) => void
+  setNearImportPreview: (
+    preview: Extract<SoftwareWalletAddressPreviewResult, { status: 'ready' }> | null
+  ) => void
   setAccountName: (accountName: string) => void
   setPassword: (password: string) => void
   setConfirmPassword: (password: string) => void
   setSeedPhrase: (phrase: string[]) => void
   setImportedSeedPhrase: (phrase: string) => void
   setSelectedNetworkFamilies: (families: readonly AccountNetworkFamily[] | null) => void
-  setBirthdayHeight: (height?: number) => void
-  setImportZcashHistorySelection: (selection: ImportZcashHistorySelection | null) => void
+  setImportZcashHistorySelection: (selection: ZcashHistorySelection) => void
   setAgreedToTerms: (agreed: boolean) => void
   setAcknowledgedWarning: (acknowledged: boolean) => void
   setDappRequestId: (requestId: string | null) => void
   selectVerificationWord: (option: VerificationWordOption) => void
   refreshVerificationChallenge: () => void
-  generateSeedPhrase: () => Promise<void>
   verifySeedPhrase: () => boolean
-  createWallet: () => Promise<boolean>
-  importWallet: () => Promise<boolean>
+  clearError: () => void
+  clearSensitiveState: () => void
   reset: () => void
   validatePassword: () => boolean
-  addWallet: () => Promise<boolean>
-  addImportedWallet: () => Promise<boolean>
 }
 
-const importAttempts = new LatestAttempt()
-const generationAttempts = new LatestAttempt()
+export const onboardingImportAttempts = new LatestAttempt()
+export const onboardingGenerationAttempts = new LatestAttempt()
 
 function clearedSensitiveOnboardingState(): Pick<
   OnboardingState,
@@ -77,7 +76,8 @@ function clearedSensitiveOnboardingState(): Pick<
   | 'seedPhrase'
   | 'importedSeedPhrase'
   | 'selectedNetworkFamilies'
-  | 'birthdayHeight'
+  | 'nearImportIntent'
+  | 'nearImportPreview'
   | 'importZcashHistorySelection'
   | 'acknowledgedWarning'
   | 'selectedVerificationWords'
@@ -92,7 +92,8 @@ function clearedSensitiveOnboardingState(): Pick<
     seedPhrase: [],
     importedSeedPhrase: '',
     selectedNetworkFamilies: null,
-    birthdayHeight: undefined,
+    nearImportIntent: null,
+    nearImportPreview: null,
     importZcashHistorySelection: null,
     acknowledgedWarning: false,
     selectedVerificationWords: [],
@@ -107,13 +108,15 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   flowMode: 'onboarding',
   mode: 'create',
   mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+  nearAccountKind: 'named',
+  nearImportIntent: null,
+  nearImportPreview: null,
   accountName: DEFAULT_ACCOUNT_NAME,
   password: '',
   confirmPassword: '',
   seedPhrase: [],
   importedSeedPhrase: '',
   selectedNetworkFamilies: null,
-  birthdayHeight: undefined,
   importZcashHistorySelection: null,
   agreedToTerms: false,
   acknowledgedWarning: false,
@@ -125,52 +128,69 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   dappRequestId: null,
 
   setFlowMode: flowMode => {
-    generationAttempts.invalidate()
+    onboardingGenerationAttempts.invalidate()
     set({
       flowMode,
       seedPhrase: [],
       verificationPassed: false,
       selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null,
       importZcashHistorySelection: null
     })
   },
   setMode: mode => {
-    generationAttempts.invalidate()
-    set({ mode, seedPhrase: [], verificationPassed: false, selectedNetworkFamilies: null })
+    onboardingGenerationAttempts.invalidate()
+    set({
+      mode,
+      seedPhrase: [],
+      verificationPassed: false,
+      selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null
+    })
   },
   setMnemonicWordCount: mnemonicWordCount => {
-    importAttempts.invalidate()
-    generationAttempts.invalidate()
+    onboardingImportAttempts.invalidate()
+    onboardingGenerationAttempts.invalidate()
     set({
       mnemonicWordCount,
       seedPhrase: [],
       importedSeedPhrase: '',
       selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null,
       selectedVerificationWords: [],
       verificationIndices: [],
       verificationPassed: false,
-      birthdayHeight: undefined,
       importZcashHistorySelection: null,
       isLoading: false,
       error: null
     })
   },
+  setNearAccountKind: nearAccountKind => set({ nearAccountKind }),
+  setNearImportIntent: nearImportIntent => set({ nearImportIntent }),
+  setNearImportPreview: nearImportPreview => set({ nearImportPreview }),
   setAccountName: accountName => set({ accountName, error: null }),
   setPassword: password => set({ password, error: null }),
   setConfirmPassword: confirmPassword => set({ confirmPassword, error: null }),
   setSeedPhrase: seedPhrase => set({ seedPhrase, verificationPassed: false }),
   setImportedSeedPhrase: importedSeedPhrase => {
-    importAttempts.invalidate()
+    onboardingImportAttempts.invalidate()
+    const phraseChanged = importedSeedPhrase !== get().importedSeedPhrase
     set({
       importedSeedPhrase,
-      selectedNetworkFamilies:
-        importedSeedPhrase === get().importedSeedPhrase ? get().selectedNetworkFamilies : null,
+      importZcashHistorySelection: null,
+      ...(phraseChanged ? { nearImportIntent: null, nearImportPreview: null } : {}),
       error: null,
       isLoading: false
     })
   },
-  setSelectedNetworkFamilies: selectedNetworkFamilies => set({ selectedNetworkFamilies }),
-  setBirthdayHeight: birthdayHeight => set({ birthdayHeight }),
+  setSelectedNetworkFamilies: selectedNetworkFamilies =>
+    set({
+      selectedNetworkFamilies,
+      ...(!selectedNetworkFamilies?.includes('zcash') ? { importZcashHistorySelection: null } : {})
+    }),
   setImportZcashHistorySelection: importZcashHistorySelection =>
     set({ importZcashHistorySelection }),
   setAgreedToTerms: agreedToTerms => set({ agreedToTerms, error: null }),
@@ -212,33 +232,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       error: null
     })),
 
-  generateSeedPhrase: async () => {
-    if (get().isLoading) return
-    const attempt = generationAttempts.begin()
-    set({ isLoading: true, error: null })
-    try {
-      const { flowMode, mnemonicWordCount, password } = get()
-      const words =
-        flowMode === 'addWallet'
-          ? await generateAddWalletMnemonic(mnemonicWordCount)
-          : await zcashWalletRuntimeClient.generatePrimaryMnemonic(mnemonicWordCount, password)
-      if (words.length !== mnemonicWordCount) {
-        throw new Error('Secure module returned an unexpected recovery phrase length')
-      }
-      if (!generationAttempts.isCurrent(attempt)) return
-      set({
-        seedPhrase: words,
-        acknowledgedWarning: false,
-        verificationIndices: [],
-        selectedVerificationWords: [],
-        verificationPassed: false,
-        isLoading: false
-      })
-    } catch (err) {
-      if (!generationAttempts.isCurrent(attempt)) return
-      set({ isLoading: false, error: (err as Error).message || 'Failed to generate seed phrase' })
-    }
-  },
+  clearError: () => set({ error: null }),
+  clearSensitiveState: () => set(clearedSensitiveOnboardingState()),
 
   verifySeedPhrase: () => {
     const { verificationIndices, seedPhrase, selectedVerificationWords } = get()
@@ -255,77 +250,12 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       set({
         selectedVerificationWords: [],
         verificationPassed: false,
-        error: 'Selected words do not match. Please try again.'
+        error: null
       })
       return false
     }
     set({ verificationPassed: true, error: null })
     return true
-  },
-
-  createWallet: async () => {
-    set({ isLoading: true, error: null })
-    try {
-      const {
-        seedPhrase,
-        password,
-        accountName,
-        verificationPassed,
-        mnemonicWordCount,
-        selectedNetworkFamilies
-      } = get()
-      if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
-        throw new Error('Confirm your recovery phrase before creating the wallet')
-      }
-      if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
-        mode: 'create',
-        mnemonic: seedPhrase.join(' '),
-        password,
-        accountName: normalizeAccountName(accountName),
-        selectedNetworkFamilies
-      })
-      await rehydrateWalletStore()
-
-      set(clearedSensitiveOnboardingState())
-      return true
-    } catch (err) {
-      const { userMessage } = classifyError(err)
-      set({ isLoading: false, error: userMessage })
-      return false
-    }
-  },
-
-  importWallet: async () => {
-    const importAttemptId = importAttempts.begin()
-    set({ isLoading: true, error: null })
-    try {
-      const { importedSeedPhrase, password, birthdayHeight, accountName, selectedNetworkFamilies } =
-        get()
-      await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
-        mode: 'import',
-        mnemonic: importedSeedPhrase,
-        password,
-        accountName: normalizeAccountName(accountName),
-        ...(birthdayHeight === undefined ? {} : { birthdayHeight }),
-        ...(selectedNetworkFamilies === null ? {} : { selectedNetworkFamilies })
-      })
-      await rehydrateWalletStore()
-
-      if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
-      }
-
-      set(clearedSensitiveOnboardingState())
-      return true
-    } catch (err) {
-      if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
-      }
-      const { userMessage } = classifyError(err)
-      set({ isLoading: false, error: userMessage })
-      return false
-    }
   },
 
   validatePassword: () => {
@@ -349,19 +279,21 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   reset: () => {
     // Preserve dappRequestId when resetting - it's set before onboarding and needed after
     const currentDappRequestId = get().dappRequestId
-    importAttempts.invalidate()
-    generationAttempts.invalidate()
+    onboardingImportAttempts.invalidate()
+    onboardingGenerationAttempts.invalidate()
     set({
       flowMode: 'onboarding',
       mode: 'create',
       mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+      nearAccountKind: 'named',
+      nearImportIntent: null,
+      nearImportPreview: null,
       accountName: DEFAULT_ACCOUNT_NAME,
       password: '',
       confirmPassword: '',
       seedPhrase: [],
       importedSeedPhrase: '',
       selectedNetworkFamilies: null,
-      birthdayHeight: undefined,
       importZcashHistorySelection: null,
       agreedToTerms: false,
       acknowledgedWarning: false,
@@ -372,66 +304,5 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       error: null,
       dappRequestId: currentDappRequestId // Keep dappRequestId
     })
-  },
-
-  addWallet: async () => {
-    set({ isLoading: true, error: null })
-    try {
-      const {
-        seedPhrase,
-        accountName,
-        verificationPassed,
-        mnemonicWordCount,
-        selectedNetworkFamilies
-      } = get()
-      if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
-        throw new Error('Confirm your recovery phrase before creating the wallet')
-      }
-      if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await provisionAdditionalSoftwareWallet({
-        mode: 'create',
-        mnemonic: seedPhrase.join(' '),
-        accountName: normalizeAccountName(accountName),
-        selectedNetworkFamilies
-      })
-      await rehydrateWalletStore()
-
-      set(clearedSensitiveOnboardingState())
-      return true
-    } catch (err) {
-      const { userMessage } = classifyError(err)
-      set({ isLoading: false, error: userMessage })
-      return false
-    }
-  },
-
-  addImportedWallet: async () => {
-    const importAttemptId = importAttempts.begin()
-    set({ isLoading: true, error: null })
-    try {
-      const { importedSeedPhrase, birthdayHeight, accountName, selectedNetworkFamilies } = get()
-      await provisionAdditionalSoftwareWallet({
-        mode: 'import',
-        mnemonic: importedSeedPhrase,
-        accountName: normalizeAccountName(accountName),
-        ...(birthdayHeight === undefined ? {} : { birthdayHeight }),
-        ...(selectedNetworkFamilies === null ? {} : { selectedNetworkFamilies })
-      })
-      await rehydrateWalletStore()
-
-      if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
-      }
-
-      set(clearedSensitiveOnboardingState())
-      return true
-    } catch (err) {
-      if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
-      }
-      const { userMessage } = classifyError(err)
-      set({ isLoading: false, error: userMessage })
-      return false
-    }
   }
 }))

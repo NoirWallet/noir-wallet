@@ -8,13 +8,11 @@ import {
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
   connectionHasEvmAuthorization,
-  connectionHasEvmAuthorizationForAccount,
   parseStoredDAppConnections,
   pruneDAppChainAuthorizations,
   pruneDAppAccountReferences,
   replaceDAppAuthorization,
-  replaceDAppChainAuthorization,
-  summarizeDAppPrivateExecutionSupport
+  replaceDAppChainAuthorization
 } from '../../../src/core/dapp/dapp-manager.ts'
 
 const connectedAt = 1_700_000_000_000
@@ -82,30 +80,6 @@ test.describe('dApp account reference cleanup', () => {
         active
       )
     ).toBe(false)
-  })
-
-  test('summarizes all connected dApps while limiting Private support to EVM origins', () => {
-    const active = { walletId: 'wallet-1', accountId: 'account-1' }
-    const another = { walletId: 'wallet-2', accountId: 'account-2' }
-    const evm = {
-      ...connection('https://evm.example', [], undefined),
-      chainAuthorizations: [
-        { chainId: 'eip155:1', accounts: [active], binding: active },
-        { chainId: 'bip122:000000000019d6689c085ae165831e93', accounts: [active], binding: active }
-      ]
-    }
-    const bitcoin = {
-      ...connection('https://bitcoin.example', [], undefined),
-      chainAuthorizations: [
-        { chainId: 'bip122:000000000019d6689c085ae165831e93', accounts: [active], binding: active }
-      ]
-    }
-    const zcash = connection('https://zcash.example', [active])
-    const otherAccount = connection('https://other.example', [another])
-
-    expect(
-      summarizeDAppPrivateExecutionSupport([evm, bitcoin, zcash, otherAccount], active)
-    ).toEqual({ connected: 3, privateCapable: 1, mainOnly: 2 })
   })
 
   test('replaces the Account selection and binding as one authorization record', () => {
@@ -330,6 +304,9 @@ test.describe('dApp account reference cleanup', () => {
     expect(() => getConnectionChainAuthorization(withBitcoin, 'bip122:0000')).toThrow(
       /released provider chain/
     )
+    expect(() =>
+      getConnectionChainAuthorization(withBitcoin, 'solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z')
+    ).toThrow(/released provider chain/)
     const withSolana = replaceDAppChainAuthorization(withBitcoin, {
       origin: withBitcoin.origin,
       id: 'unused-for-existing',
@@ -546,17 +523,8 @@ test.describe('dApp account reference cleanup', () => {
     expect(connectionHasEvmAuthorization(evm)).toBe(true)
     expect(connectionHasEvmAuthorization(bitcoin)).toBe(false)
     expect(connectionHasEvmAuthorization({ ...evm, chainAuthorizations: [{}] })).toBe(false)
-    expect(connectionHasEvmAuthorizationForAccount(evm, account)).toBe(true)
-    expect(
-      connectionHasEvmAuthorizationForAccount(evm, {
-        walletId: 'wallet-1',
-        accountId: 'account-2'
-      })
-    ).toBe(false)
-    expect(connectionHasEvmAuthorizationForAccount(bitcoin, account)).toBe(false)
-    expect(
-      connectionHasEvmAuthorizationForAccount({ ...evm, chainAuthorizations: [{}] }, account)
-    ).toBe(false)
+    expect(getConnectionChainAuthorization(evm, 'eip155:1')?.accounts).toEqual([account])
+    expect(getConnectionChainAuthorization(bitcoin, 'eip155:1')).toBeNull()
   })
 
   test('serializes concurrent chain grants without losing either authorization', async () => {
@@ -651,47 +619,39 @@ test.describe('dApp account reference cleanup', () => {
     }
     const manager = new DAppManager(storage)
     const origin = 'https://connected.example'
+    const legacy = 'https://other.example'
     const account = { walletId: 'wallet-1', accountId: 'account-1' }
     const otherAccount = { walletId: 'wallet-2', accountId: 'account-2' }
-    await manager.setChainAuthorizedAccounts(origin, {}, 'eip155:1', [account], account)
-    await manager.setChainAuthorizedAccounts(origin, {}, 'eip155:10', [otherAccount], otherAccount)
-    await manager.setChainAuthorizedAccounts(
-      'https://other.example',
-      {},
-      'eip155:1',
-      [otherAccount],
-      otherAccount
-    )
+    await manager.setEvmAuthorizedAccounts(origin, {}, [account], account, 0, 'eip155:1')
+    await manager.setChainAuthorizedAccounts(legacy, {}, 'eip155:1', [account], account)
+    await manager.setChainAuthorizedAccounts(legacy, {}, 'eip155:137', [otherAccount], otherAccount)
 
-    await manager.carryEvmAuthorizationToChain(origin, 'eip155:1', 'eip155:56')
+    await manager.setEvmActiveChain(origin, 'eip155:56', { approve: true, account })
     const reloaded = new DAppManager(storage)
+    await expect(reloaded.getEvmNetworkState(origin)).resolves.toMatchObject({
+      activeChainId: 'eip155:56'
+    })
     await expect(reloaded.getChainAuthorization(origin, 'eip155:56')).resolves.toEqual({
       chainId: 'eip155:56',
       accounts: [account],
       binding: account
     })
+    await expect(reloaded.getChainAuthorization(legacy, 'eip155:56')).resolves.toBeNull()
+    await reloaded.setEvmActiveChain(legacy, 'eip155:1', { approve: false })
     await expect(
-      reloaded.getChainAuthorization('https://other.example', 'eip155:56')
-    ).resolves.toBeNull()
-
-    await reloaded.setChainAuthorizedAccounts(
-      origin,
-      {},
-      'eip155:137',
-      [otherAccount],
-      otherAccount
-    )
-    await reloaded.carryEvmAuthorizationToChain(origin, 'eip155:1', 'eip155:137')
-    await expect(reloaded.getChainAuthorization(origin, 'eip155:137')).resolves.toEqual({
+      reloaded.setEvmActiveChain(legacy, 'eip155:137', { approve: true, account })
+    ).rejects.toThrow(/not authorized/)
+    await expect(reloaded.getChainAuthorization(legacy, 'eip155:137')).resolves.toEqual({
       chainId: 'eip155:137',
       accounts: [otherAccount],
       binding: otherAccount
     })
-    await reloaded.carryEvmAuthorizationToChain(
-      'https://unconnected.example',
-      'eip155:1',
-      'eip155:56'
-    )
+    await expect(
+      reloaded.setEvmActiveChain('https://unconnected.example', 'eip155:56', {
+        approve: true,
+        account
+      })
+    ).rejects.toThrow(/Reconnect/)
     await expect(reloaded.getConnection('https://unconnected.example')).resolves.toBeNull()
   })
 
@@ -731,6 +691,63 @@ test.describe('dApp account reference cleanup', () => {
     await expect(
       reloaded.addEvmAuthorizedAccount(origin, 'bip122:000000000019d6689c085ae165831e93', active)
     ).rejects.toThrow('Wallet-side account connection requires an EVM network')
+  })
+
+  test('adds a wallet-side account only to an existing non-EVM chain grant', async () => {
+    let stored
+    const storage = {
+      get: async () => ({ connectedDApps: stored }),
+      set: async items => {
+        stored = structuredClone(items.connectedDApps)
+      }
+    }
+    const manager = new DAppManager(storage)
+    const origin = 'https://near-connect.example'
+    const previous = { walletId: 'wallet-1', accountId: 'account-1' }
+    const active = { walletId: 'wallet-1', accountId: 'account-2' }
+    await manager.setChainAuthorizedAccounts(origin, {}, 'near:mainnet', [previous], previous)
+
+    await manager.addChainAuthorizedAccount(origin, 'near:mainnet', active)
+    const reloaded = new DAppManager(storage)
+    await expect(reloaded.getChainAuthorization(origin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous, active],
+      binding: active
+    })
+    await reloaded.addChainAuthorizedAccount(origin, 'near:mainnet', active)
+    await expect(reloaded.getChainAuthorization(origin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous, active],
+      binding: active
+    })
+    await expect(
+      reloaded.addChainAuthorizedAccount(origin, 'near:testnet', active)
+    ).rejects.toThrow('Reconnect from the site to update this network permission')
+    await expect(reloaded.getChainAuthorization(origin, 'near:testnet')).resolves.toBeNull()
+
+    const sessionOrigin = 'https://near-session.example'
+    await reloaded.setCaip25Session(
+      sessionOrigin,
+      {},
+      [{ chainId: 'near:mainnet', accounts: [previous], binding: previous }],
+      {
+        scopes: [
+          {
+            chainId: 'near:mainnet',
+            methods: ['getAccounts'],
+            notifications: ['accountsChanged']
+          }
+        ]
+      }
+    )
+    await expect(
+      reloaded.addChainAuthorizedAccount(sessionOrigin, 'near:mainnet', active)
+    ).rejects.toThrow('Reconnect from the site to update this network permission')
+    await expect(reloaded.getChainAuthorization(sessionOrigin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous],
+      binding: previous
+    })
   })
 
   test('removes only legacy Zcash authorization and preserves chain-scoped permissions', async () => {

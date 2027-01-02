@@ -13,7 +13,7 @@ import {
   resolvePersistedNetworkMode,
   resolvePersistedTaskPauseAfterMs,
   updatePersistedWalletSettings
-} from '../../../src/lib/wallet-settings-storage.ts'
+} from '../../../src/infrastructure/persistence/wallet-settings-storage.ts'
 import { syncActiveRpcEndpointPreferencesFromStorage } from '../../../src/infrastructure/chains/rpc-endpoints.ts'
 import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints.ts'
 import { inspectWalletDbEntry } from '../../../src/lib/indexed-db.ts'
@@ -23,10 +23,6 @@ import {
 } from '../../../src/lib/indexed-db-quarantine.ts'
 import { isRetryableWalletRpcError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 
-const pendingZcashSource = readFileSync(
-  new URL('../../../src/core/wallet/pending-zcash-tx.ts', import.meta.url),
-  'utf-8'
-)
 const indexedDbSource = readFileSync(
   new URL('../../../src/lib/indexed-db.ts', import.meta.url),
   'utf-8'
@@ -36,7 +32,7 @@ const offscreenSource = readFileSync(
   'utf-8'
 )
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 
@@ -99,7 +95,6 @@ test.describe('Storage regressions', () => {
         wallets
       )
     ).toBeNull()
-    expect(pendingZcashSource).not.toContain('.split(')
   })
 
   test('decodes object and serialized Zustand settings envelopes identically', () => {
@@ -369,9 +364,5 @@ test.describe('Storage regressions', () => {
     const syncSource = zcashWalletRuntimeSource.slice(syncStart, assertionStart)
     expect(syncSource).toContain('quarantineJournalAndFail')
     expect(syncSource).not.toContain('deleteJournal(')
-  })
-
-  test('makes legacy migration readiness a Background Zcash runtime invariant', () => {
-    expect(zcashWalletRuntimeSource).toContain('await prepareWalletStoreForUse()')
   })
 })

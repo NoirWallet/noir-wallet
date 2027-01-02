@@ -1,11 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  getIntentsProgressPresentation,
-  getLegacyIntentsProgressPresentation
-} from '../../../src/popup/services/transaction-progress.ts'
-import { getZcashIntentsOriginStatus } from '../../../src/lib/cross-chain-transaction.ts'
-import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { getIntentsProgressPresentation } from '../../../src/core/swap/transaction-progress.ts'
+import { getZcashIntentsOriginStatus } from '../../../src/core/transactions/cross-chain-transaction.ts'
+import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 test('an origin hash alone does not claim on-chain success', () => {
   const progress = getIntentsProgressPresentation({
@@ -264,18 +261,17 @@ test('a finished Shield receive no longer presents its relay step as processing'
   ])
 })
 
-test('legacy Withdraw keeps destination Zcash confirmations separate from source status', () => {
-  const presentation = getLegacyIntentsProgressPresentation(
-    {
-      type: 'withdraw',
-      status: 'relay_confirmed',
-      txHash: 'near-origin',
-      destinationTxHash: 'zcash-destination',
-      confirmations: 2,
-      requiredConfirmations: 10
-    },
-    { actionName: 'Withdraw', status: 'SUCCESS' }
-  )
+test('Withdraw keeps destination Zcash confirmations separate from source status', () => {
+  const presentation = getIntentsProgressPresentation({
+    actionName: 'Withdraw',
+    status: 'SUCCESS',
+    originStatus: 'final',
+    originTxHash: 'near-origin',
+    destinationTxHash: 'zcash-destination',
+    waitsForDestinationConfirmations: true,
+    destinationConfirmations: 2,
+    requiredConfirmations: 10
+  })
   expect(presentation.title).toBe('Withdraw Confirming (2/10)')
   expect(presentation.steps.map(step => step.state)).toEqual(['complete', 'complete', 'active'])
   expect(presentation.steps[0].detail).toBeUndefined()

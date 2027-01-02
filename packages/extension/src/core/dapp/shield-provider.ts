@@ -21,8 +21,6 @@ export const SHIELD_DAPP_RUNTIME_METHODS = Object.freeze([
   'shield_getFourMemeMcaSetupStatus'
 ] as const)
 
-export type ShieldDAppRuntimeMethod = (typeof SHIELD_DAPP_RUNTIME_METHODS)[number]
-
 export type ShieldProviderErrorCode = 4001 | 4100 | 4200 | 4900 | -32602 | -32603
 
 const GENERIC_SHIELD_MESSAGE = 'Noir Wallet could not complete the Shield request.'
@@ -51,6 +49,15 @@ function safePublicMessage(message: string): string | null {
     return null
   }
   return text
+}
+
+export function publicShieldRpcMessage(message: string): string | null {
+  const text = message.trim()
+  return /^execution reverted: (?:invalid fee|BEP20: transfer amount exceeds allowance)$/i.test(
+    text
+  )
+    ? text
+    : null
 }
 
 function errorStatus(error: Error): number | null {
@@ -138,16 +145,10 @@ export function toShieldProviderErrorShape(
         'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
     })
   }
-  const nodeMessage = rpcMessage.trim()
-  if (
-    nodeMessage.length > 0 &&
-    !/bearer\s+|eyJ[A-Za-z0-9_-]{12,}|secp256k1:|accessToken|refreshToken|private key|seed phrase|mnemonic/i.test(
-      nodeMessage
-    )
-  ) {
+  if (rpcMessage) {
     return Object.freeze({
       code: 4900,
-      message: nodeMessage.length > 240 ? nodeMessage.slice(0, 240) : nodeMessage
+      message: publicShieldRpcMessage(rpcMessage) ?? GENERIC_SHIELD_MESSAGE
     })
   }
   return Object.freeze({ code: -32603, message })

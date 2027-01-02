@@ -43,9 +43,8 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
   }
 }
 
-export const BUILD_DEFAULT_NETWORK: Network = (
-  typeof __NETWORK_MODE__ === 'string' && __NETWORK_MODE__ === 'testnet' ? 'testnet' : 'mainnet'
-) as Network
+export const BUILD_DEFAULT_NETWORK: Network =
+  typeof __BUILD_DEFAULT_NETWORK__ !== 'undefined' ? __BUILD_DEFAULT_NETWORK__ : 'mainnet'
 
 export interface BitcoinNetworkConfig {
   readonly networkMode: Network
@@ -173,10 +172,13 @@ export function getNearNetworkConfigs(): readonly NearNetworkConfig[] {
   return Object.freeze([NEAR_NETWORKS.mainnet, NEAR_NETWORKS.testnet])
 }
 
+export type EvmFeeModel = 'standard' | 'op-stack'
+
 export interface EvmNetworkConfig {
   readonly networkMode: Network
   readonly chainId: `eip155:${string}`
   readonly numericChainId: number
+  readonly feeModel?: EvmFeeModel
   readonly networkName: string
   readonly displayName: string
   readonly iconChain: string
@@ -204,9 +206,10 @@ interface DefaultEvmNetworkConfig extends EvmNetworkConfig {
 
 function defineNetwork<const T extends Omit<EvmNetworkConfig, 'rpcUrl'>>(
   config: T
-): Readonly<T & { rpcUrl: string }> {
+): Readonly<T & { rpcUrl: string; feeModel: EvmFeeModel }> {
   return Object.freeze({
     ...config,
+    feeModel: config.feeModel ?? 'standard',
     nativeCurrency: Object.freeze({ ...config.nativeCurrency }),
     rpcUrl: getDefaultEvmRpcEndpoint(config.networkMode, config.chainId).url
   })
@@ -287,6 +290,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
       networkMode: 'mainnet',
       chainId: 'eip155:8453',
       numericChainId: 8_453,
+      feeModel: 'op-stack',
       networkName: 'base-mainnet',
       displayName: 'Base',
       iconChain: 'base',
@@ -377,6 +381,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
       networkMode: 'testnet',
       chainId: 'eip155:84532',
       numericChainId: 84_532,
+      feeModel: 'op-stack',
       networkName: 'base-sepolia',
       displayName: 'Base Sepolia',
       iconChain: 'base',
@@ -408,7 +413,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
   ] as const)
 } as const satisfies Record<Network, readonly EvmNetworkConfig[]>)
 
-export function getRetiredEvmNetworkIdentities(network: Network) {
+export function getRetiredEvmNetworkIdentities<Mode extends Network>(network: Mode) {
   return RETIRED_EVM_NETWORK_IDENTITIES[network]
 }
 
@@ -423,6 +428,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:10',
       displayName: 'Optimism',
       networkName: 'op-mainnet',
+      explorerUrl: 'https://optimistic.etherscan.io',
       iconChain: 'optimism',
       slip44Reference: '60'
     },
@@ -430,6 +436,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:43114',
       displayName: 'Avalanche',
       networkName: 'avalanche-c-chain',
+      explorerUrl: 'https://snowtrace.io',
       iconChain: 'avax',
       slip44Reference: '9000'
     },
@@ -437,6 +444,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:143',
       displayName: 'Monad',
       networkName: 'monad-mainnet',
+      explorerUrl: 'https://monadscan.com',
       iconChain: 'monad',
       slip44Reference: '268435779'
     },
@@ -444,6 +452,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:100',
       displayName: 'Gnosis',
       networkName: 'gnosis-mainnet',
+      explorerUrl: 'https://gnosisscan.io',
       iconChain: 'gnosis',
       slip44Reference: '700'
     },
@@ -451,6 +460,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:9745',
       displayName: 'Plasma',
       networkName: 'plasma-mainnet',
+      explorerUrl: 'https://plasmascan.to',
       iconChain: 'plasma',
       slip44Reference: '60'
     },
@@ -458,6 +468,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:196',
       displayName: 'X Layer',
       networkName: 'xlayer-mainnet',
+      explorerUrl: 'https://www.okx.com/web3/explorer/xlayer',
       iconChain: 'xlayer',
       slip44Reference: '60'
     },
@@ -465,6 +476,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:80094',
       displayName: 'Berachain',
       networkName: 'berachain-mainnet',
+      explorerUrl: 'https://berascan.com',
       iconChain: 'bera',
       slip44Reference: '8008'
     }
@@ -516,6 +528,13 @@ export function findBuiltinEvmNetworkConfig(
   chainId: string
 ): EvmNetworkConfig | undefined {
   return BUILTIN_EVM_NETWORKS[network].find(config => config.chainId === chainId)
+}
+
+export function getEvmFeeModel(chainId: string): EvmFeeModel {
+  const config =
+    findBuiltinEvmNetworkConfig('mainnet', chainId) ??
+    findBuiltinEvmNetworkConfig('testnet', chainId)
+  return config?.feeModel ?? 'standard'
 }
 
 export function getEvmNetworkConfig(network: Network): DefaultEvmNetworkConfig {

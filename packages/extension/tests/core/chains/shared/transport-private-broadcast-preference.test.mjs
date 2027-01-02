@@ -15,7 +15,7 @@ const {
   transportSendTimeout,
   writeTransportPrivateBroadcastEnabled,
   writeTransportRouteGroup
-} = await import('../../../../src/core/transport/preferences.ts')
+} = await import('../../../../src/infrastructure/transport/preferences.ts')
 const { PRIVATE_TRANSPORT } = await import('../../../../src/config/private-transport.ts')
 const { broadcastTransaction } =
   await import('../../../../src/infrastructure/chains/transaction-broadcast.ts')
@@ -23,7 +23,7 @@ const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-
 const { isTrustedRuntimeMessageSender, parseTrustedExtensionRuntimeMessage } =
   await import('../../../../src/lib/runtime-message-security.ts')
 const { createTransportRoutingSettings } =
-  await import('../../../../src/background/transport-routing-settings.ts')
+  await import('../../../../src/background/settings/transport-routing-settings.ts')
 
 const SETTINGS_KEY = 'wallet_settings'
 

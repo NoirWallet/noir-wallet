@@ -1,18 +1,58 @@
 import { formatInsufficientBalance } from '@/lib/format'
 import { english, type Translator } from '@/i18n/translator'
-import { exceedsGasStationBalance } from './fee-display'
+import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
+
+export interface GasPayerBalanceInput {
+  readonly payer: 'token' | 'station'
+  readonly nativeSymbol: string
+  readonly nativeAvailableRaw: string | null
+  readonly feeRaw: string | null
+  readonly l1FeeWei?: string | null
+  readonly stationAvailable: string | null
+  readonly stationFreezeUsd: string | null
+}
+
+function totalFeeRaw(feeRaw: string | null, l1FeeWei?: string | null): bigint | null {
+  if (!feeRaw || !/^\d+$/.test(feeRaw)) return null
+  return l1FeeWei && /^\d+$/.test(l1FeeWei) ? BigInt(feeRaw) + BigInt(l1FeeWei) : BigInt(feeRaw)
+}
+
+function nativeFeeInsufficient(
+  nativeAvailableRaw: string | null,
+  feeRaw: string | null,
+  l1FeeWei?: string | null
+): boolean {
+  const total = totalFeeRaw(feeRaw, l1FeeWei)
+  return total !== null && nativeAvailableRaw !== null && BigInt(nativeAvailableRaw) < total
+}
+
+function stationFeeInsufficient(
+  stationAvailable: string | null,
+  stationFreezeUsd: string | null
+): boolean {
+  if (stationAvailable === '0') return true
+  return (
+    stationAvailable !== null &&
+    stationFreezeUsd !== null &&
+    exceedsGasStationBalance(stationFreezeUsd, stationAvailable)
+  )
+}
+
+function stationFeeSufficient(
+  stationAvailable: string | null,
+  stationFreezeUsd: string | null
+): boolean {
+  return (
+    stationAvailable !== null &&
+    stationAvailable !== '0' &&
+    stationFreezeUsd !== null &&
+    !exceedsGasStationBalance(stationFreezeUsd, stationAvailable)
+  )
+}
 
 /** Fee-only balance notice; transfer principal is checked by the owning form. */
 export function resolveGasPayerBalanceNotice(
-  input: {
-    readonly payer: 'token' | 'station'
-    readonly nativeSymbol: string
-    readonly nativeAvailableRaw: string | null
-    readonly feeRaw: string | null
-    readonly l1FeeWei?: string | null
-    readonly stationAvailable: string | null
-    readonly stationFreezeUsd: string | null
-  },
+  input: GasPayerBalanceInput,
   t: Translator = english
 ): string | null {
   const {
@@ -24,27 +64,38 @@ export function resolveGasPayerBalanceNotice(
     stationAvailable,
     stationFreezeUsd
   } = input
-  if (!feeRaw || !/^\d+$/.test(feeRaw)) return null
-  const totalFeeRaw =
-    l1FeeWei && /^\d+$/.test(l1FeeWei) ? BigInt(feeRaw) + BigInt(l1FeeWei) : BigInt(feeRaw)
-  const nativeInsufficient = nativeAvailableRaw !== null && BigInt(nativeAvailableRaw) < totalFeeRaw
+  if (!totalFeeRaw(feeRaw, l1FeeWei)) return null
   if (payer === 'station') {
     if (stationAvailable === '0') return t('gasStation.noStationBalance')
-    if (
-      stationAvailable !== null &&
-      stationFreezeUsd !== null &&
-      exceedsGasStationBalance(stationFreezeUsd, stationAvailable)
-    )
+    if (stationFeeInsufficient(stationAvailable, stationFreezeUsd))
       return t('gasStation.insufficientStationBalance')
     return null
   }
-  if (!nativeInsufficient) return null
+  if (!nativeFeeInsufficient(nativeAvailableRaw, feeRaw, l1FeeWei)) return null
   const nativeNotice = formatInsufficientBalance(nativeSymbol)
-  if (
-    stationAvailable !== null &&
-    (stationAvailable === '0' ||
-      (stationFreezeUsd !== null && exceedsGasStationBalance(stationFreezeUsd, stationAvailable)))
-  )
+  if (stationFeeInsufficient(stationAvailable, stationFreezeUsd))
     return t('gasStation.nativeAndStationInsufficient', { notice: nativeNotice })
   return nativeNotice
+}
+
+/** Keep an explicit choice so its balance notice stays visible; otherwise use a payer with funds. */
+export function resolveContinueGasPayer(input: {
+  readonly supported: boolean
+  readonly userSelected?: boolean
+  readonly payer: 'token' | 'station'
+  readonly nativeAvailableRaw: string | null
+  readonly feeRaw: string | null
+  readonly l1FeeWei?: string | null
+  readonly stationAvailable: string | null
+  readonly stationFreezeUsd: string | null
+}): 'token' | 'station' {
+  if (!input.supported) return 'token'
+  if (input.userSelected) return input.payer
+  const nativeOk = !nativeFeeInsufficient(input.nativeAvailableRaw, input.feeRaw, input.l1FeeWei)
+  const stationOk = stationFeeSufficient(input.stationAvailable, input.stationFreezeUsd)
+  if (input.payer === 'station' && (stationOk || !nativeOk)) return 'station'
+  if (input.payer === 'token' && (nativeOk || !stationOk)) return 'token'
+  if (nativeOk) return 'token'
+  if (stationOk) return 'station'
+  return input.payer
 }

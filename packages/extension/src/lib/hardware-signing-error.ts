@@ -1,5 +1,33 @@
 import { getDiagnosticErrorDetails, sanitizeDiagnosticMessage } from './logger'
 
+export function isEvmMessageSigningRejected(error: unknown): boolean {
+  const pending = [error]
+  const seen = new Set<object>()
+  let rejected = false
+  while (pending.length) {
+    const value = pending.pop()
+    if (!value || (typeof value === 'object' && seen.has(value))) continue
+    const record = typeof value === 'object' ? (value as Record<string, unknown>) : null
+    const message = typeof value === 'string' ? value : record?.message
+    const text = typeof message === 'string' ? message : ''
+    const codes = `${record?.errorCode ?? ''} ${text}`
+    if (/\b6985\b/.test(codes)) return false
+    rejected ||=
+      /\b(?:6982|5501)\b/.test(codes) ||
+      record?.name === 'AbortError' ||
+      record?._tag === 'ActionRefusedError' ||
+      record?._tag === 'ConditionOfUseNotSatisfiedError' ||
+      /\b(user rejected|cancelled by user|canceled by user|action refused on device|request was rejected|(?:request|operation|signing) was cancelled|signing tab was closed|action was cancelled on your Ledger)\b/i.test(
+        text
+      )
+    if (record) {
+      seen.add(record)
+      pending.push(record.cause, record.originalError, record.err)
+    }
+  }
+  return rejected
+}
+
 function errorMessages(details: unknown): string[] {
   if (typeof details === 'string') return [details]
   if (!details || typeof details !== 'object') return []

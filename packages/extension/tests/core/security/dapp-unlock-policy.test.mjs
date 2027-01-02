@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { isExplicitMultichainConnectRequest } from '../../../src/background/dapp-unlock-policy.ts'
+import { isExplicitMultichainConnectRequest } from '../../../src/background/dapp/dapp-unlock-policy.ts'
 
 function request(chainId, method) {
   return { type: 'DAPP_REQUEST', requestId: 'request-1', chainId, request: { method } }

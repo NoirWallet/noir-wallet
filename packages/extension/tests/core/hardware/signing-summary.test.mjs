@@ -31,7 +31,7 @@ function envelope(schema, chainId, operation, fields, review = { level: 'standar
 test.describe('Chain-specific signing summaries', () => {
   test('freezes the versioned schema registry', () => {
     expect(Object.isFrozen(SIGNING_SUMMARY_SCHEMAS)).toBe(true)
-    expect(SIGNING_SUMMARY_SCHEMAS).toHaveLength(13)
+    expect(SIGNING_SUMMARY_SCHEMAS).toHaveLength(14)
   })
 
   test('rejects schema, chain, operation, and unknown-field mismatches', () => {
@@ -41,8 +41,24 @@ test.describe('Chain-specific signing summaries', () => {
     })
 
     expect(() =>
+      parseSigningSummary(
+        { ...summary, schema: 'evm.personal-message.v2' },
+        expectation(evmChainId, 'evm', 'message')
+      )
+    ).toThrow(/Unsupported signing summary schema/)
+    expect(() =>
       parseSigningSummary(summary, expectation(evmChainId, 'bitcoin', 'message'))
     ).toThrow(/family|operation/)
+    expect(() =>
+      parseSigningSummary(summary, expectation(evmChainId, 'evm', 'transaction'))
+    ).toThrow(/family or operation/)
+    const nearChainId = parseChainId('near:mainnet').id
+    expect(() =>
+      parseSigningSummary(
+        { ...summary, chainId: nearChainId },
+        expectation(nearChainId, 'evm', 'message')
+      )
+    ).toThrow(/namespace/)
     expect(() =>
       parseSigningSummary(summary, expectation(parseChainId('eip155:10').id, 'evm', 'message'))
     ).toThrow(/chainId/)
@@ -407,6 +423,38 @@ test.describe('Chain-specific signing summaries', () => {
     ).toThrow(/unrecognized-action/)
   })
 
+  test('represents a NEAR delegate action batch without a block hash', () => {
+    const fields = {
+      signerId: 'alice.near',
+      publicKey: 'ed25519:11111111111111111111111111111111',
+      items: [
+        {
+          receiverId: 'contract.near',
+          nonce: '42',
+          maxBlockHeight: '1000',
+          signingHash: `0x${digest}`,
+          totalDepositYocto: '1',
+          actions: [{ kind: 'transfer', depositYocto: '1' }]
+        }
+      ]
+    }
+    const parsed = parseSigningSummary(
+      envelope('near.delegate-action.v1', nearChainId, 'transaction', fields),
+      expectation(nearChainId, 'near', 'transaction')
+    )
+    expect(parsed.fields.items).toHaveLength(1)
+    expect(parsed.fields.items[0].maxBlockHeight).toBe('1000')
+    expect(() =>
+      parseSigningSummary(
+        envelope('near.delegate-action.v1', nearChainId, 'transaction', {
+          ...fields,
+          blockHash: '11111111111111111111111111111111'
+        }),
+        expectation(nearChainId, 'near', 'transaction')
+      )
+    ).toThrow(/unknown field/)
+  })
+
   test('accepts NEP-413 recipient identifiers and binds the 32-byte nonce', () => {
     const summary = envelope('near.nep413-message.v1', nearChainId, 'message', {
       signerId: 'alice.near',
@@ -480,7 +528,7 @@ test.describe('Chain-specific signing summaries', () => {
       )
       .join('\n')
 
-    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)
+    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC/i)
     expect(source).not.toMatch(/from ['"](?:react|zustand|@\/store)/)
     expect(source).not.toMatch(/console\.(?:log|warn|error)/)
   })

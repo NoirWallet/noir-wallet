@@ -3,6 +3,8 @@ import { accountMessages } from './messages/account'
 import { activityMessages } from './messages/activity'
 import { dappMessages } from './messages/dapp'
 import { hardwareMessages } from './messages/hardware'
+import { ledgerApprovalMessages } from './messages/ledger-approval'
+import { nearAccessKeyMessages } from './messages/near-access-key'
 import { networksMessages } from './messages/networks'
 import { swapMessages } from './messages/swap'
 import { transportMessages } from './messages/transport'
@@ -17,6 +19,7 @@ import { transactionMessages } from './messages/transaction'
 import { votingMessages } from './messages/voting'
 import { gasStationMessages } from './messages/gasStation'
 import { commonMessages } from './messages/common'
+import { errorMessages } from './messages/errors'
 
 export type MessageCatalog = Readonly<Record<string, readonly [string, string, string]>>
 type MessageValues = Readonly<Record<string, string | number>>
@@ -29,6 +32,9 @@ const catalogs = {
   networks: networksMessages,
   swap: swapMessages,
   common: commonMessages,
+  errors: errorMessages,
+  ledgerApproval: ledgerApprovalMessages,
+  nearAccessKey: nearAccessKeyMessages,
   transport: transportMessages,
   onboarding: onboardingMessages,
   portfolio: portfolioMessages,

@@ -7,6 +7,7 @@ import {
 } from '@/config/networks'
 import {
   getDefaultEvmRpcEndpoint,
+  RPC_BUNDLED_ENDPOINT_POOLS,
   RPC_DEFAULT_ENDPOINTS,
   type RpcEndpointOption
 } from '@/config/rpc-endpoints'
@@ -65,5 +66,10 @@ export function resolveSolanaRpcEndpointOptions(
 
 export function resolveNearRpcEndpointOptions(network: NearNetwork): readonly RpcEndpointOption[] {
   const managed = getManagedRpcEndpointOptions(`near:${network}`, network, 'near-json-rpc')
-  return managedOrDefault(managed, RPC_DEFAULT_ENDPOINTS.near[network])
+  if (managed.length > 0) return managed
+  return RPC_BUNDLED_ENDPOINT_POOLS.near[network].map(endpoint => ({
+    id: endpoint.id,
+    label: endpoint.label,
+    url: new URL(endpoint.url).toString()
+  }))
 }

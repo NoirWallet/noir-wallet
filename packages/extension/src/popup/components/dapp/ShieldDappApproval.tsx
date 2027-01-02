@@ -1,9 +1,9 @@
+import { isRecord } from '@/lib/record'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
-import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
-import type { DAppSite } from '@/popup/services/dapp-site'
-import { ApprovalWindowLayout } from './ApprovalWindowLayout'
+import type { DAppSite } from '@/services/dapp/dapp-site'
+import { DecisionWindow } from './ApprovalWindowLayout'
 import { QuoteFeeAmount } from '../transaction/QuoteFeeAmount'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { ApprovalDetailCard, DAppRequestHeader } from './ApprovalRequestPresentation'
@@ -27,11 +27,7 @@ function readText(record: Record<string, unknown>, key: string): string {
 
 export function ShieldDappApproval(props: ShieldDappApprovalProps) {
   const { t } = useTranslation()
-  const record =
-    typeof props.data === 'object' && props.data !== null && !Array.isArray(props.data)
-      ? (props.data as Record<string, unknown>)
-      : {}
-
+  const record = isRecord(props.data) ? props.data : {}
   const amount = readText(record, 'amount')
   const symbol = readText(record, 'symbol')
   const sourceAddress = readText(record, 'sourceAddress')
@@ -82,29 +78,11 @@ export function ShieldDappApproval(props: ShieldDappApprovalProps) {
           : chainName.length > 0)
 
   return (
-    <ApprovalWindowLayout
-      footer={
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={() => props.onDecision(false)}
-            disabled={props.isLoading}
-            size="lg"
-          >
-            {t('dapp.reject')}
-          </Button>
-          <Button
-            className="flex-1 bg-primary hover:bg-primary/90"
-            onClick={() => props.onDecision(true)}
-            isLoading={props.isLoading}
-            disabled={props.isLoading || !ready}
-            size="lg"
-          >
-            {t('common.confirm')}
-          </Button>
-        </div>
-      }
+    <DecisionWindow
+      isLoading={props.isLoading}
+      onDecision={props.onDecision}
+      ready={ready}
+      confirmLabel={t('common.confirm')}
     >
       <div className="space-y-4">
         <DAppRequestHeader
@@ -288,6 +266,6 @@ export function ShieldDappApproval(props: ShieldDappApprovalProps) {
           </WarningBox>
         )}
       </div>
-    </ApprovalWindowLayout>
+    </DecisionWindow>
   )
 }

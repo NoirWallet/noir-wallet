@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { loadHasTasks } from '@/popup/services/task-authorizations'
+import { loadHasTasks } from '@/services/task/task-authorizations'
 import { useWalletStore } from '@/store/wallet-store'
 
 // Each account's last answer while the wallet stays open, so returning to Settings does not move

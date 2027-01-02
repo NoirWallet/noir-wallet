@@ -1,5 +1,5 @@
 import { isNativeHardwareWalletId } from '@/core/wallet/native-hardware-identity'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { V1MetadataDiscovery } from './v1-metadata-discovery'
 
 export function excludeNativeV2HardwareShadows(

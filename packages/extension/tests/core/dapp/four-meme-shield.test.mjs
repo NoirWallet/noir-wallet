@@ -12,35 +12,36 @@ import {
   readFourMemeQuote,
   readFourMemeStatusUpdate,
   hasFourMemeQuoteScope
-} from '../../../src/background/four-meme/params.ts'
+} from '../../../src/core/dapp/four-meme/params.ts'
 import {
   fourMemeApprovalSessionKey,
   hasFourMemeApproval,
   writeFourMemeApproval
-} from '../../../src/background/four-meme/session.ts'
-import { fourMemeGasIdempotencyKey } from '../../../src/background/four-meme/gas-key.ts'
+} from '../../../src/background/dapp/four-meme/session.ts'
+import { fourMemeGasIdempotencyKey } from '../../../src/services/dapp/four-meme/gas-key.ts'
 import {
   estimateFourMemeReceivingGasFee,
+  estimateFourMemeReceivingNativeCost,
+  ensureFourMemeSignedGas,
   estimateFourMemeTransactionGasLimit,
   fourMemeFundedNativeCost,
   fourMemeGasShortfall,
   fourMemePublicRpcMessage,
   fourMemeShieldFailure,
-  fourMemeSignedNativeCost,
   fourMemeTransactionValue,
   isFourMemeInsufficientNativeFunds
-} from '../../../src/background/four-meme/gas-estimate.ts'
+} from '../../../src/services/dapp/four-meme/gas-estimate.ts'
 import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
-import { fourMemeBuildDigest } from '../../../src/background/four-meme/digest.ts'
-import { isBlockingFourMemeRequest } from '../../../src/background/four-meme/store.ts'
+import { fourMemeBuildDigest } from '../../../src/core/dapp/four-meme/digest.ts'
+import { isBlockingFourMemeRequest } from '../../../src/background/dapp/four-meme/store.ts'
 import {
   FOUR_MEME_OMNI_TRADE_REPORT_PATH,
   fourMemeOmniTradeReportBody,
   isFourMemeOmniTradeFailed,
   readFourMemeOmniTradeHistoryRecordId,
   readFourMemeOmniTradeReportRecordId
-} from '../../../src/background/four-meme/order-status.ts'
-import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../src/services/dapp/four-meme/order-status.ts'
+import { normalizeOrderStatus } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { FeeQuoteRegistry } from '../../../src/core/zcash/fee-quotes.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
@@ -51,8 +52,8 @@ import {
   signFourMemeTransaction
 } from '../../../src/infrastructure/keyring/multichain/four-meme-key.ts'
 import { encodeFunctionData, parseAbi } from 'viem'
-import { fourMemeTokenAmountRaw } from '../../../src/background/four-meme/bsc.ts'
-import { readFinalizedFourMemeExecution } from '../../../src/background/four-meme/finalize-parse.ts'
+import { fourMemeTokenAmountRaw } from '../../../src/services/dapp/four-meme/bsc.ts'
+import { readFinalizedFourMemeExecution } from '../../../src/services/dapp/four-meme/finalize-parse.ts'
 
 const fourMeme = {
   chain: 56,
@@ -83,10 +84,7 @@ test('four.meme queries reject mixed scopes', () => {
     readFourMemeQuery('shield_getFourMemePayer', { unshield: fourMeme }).direction,
     'unshield'
   )
-  assert.equal(
-    readFourMemeQuery('shield_getFourMemeMcaFunding', { fourMeme }).direction,
-    'shield'
-  )
+  assert.equal(readFourMemeQuery('shield_getFourMemeMcaFunding', { fourMeme }).direction, 'shield')
 })
 
 test('Gas Station idempotency keys stay within 64 characters', async () => {
@@ -229,9 +227,31 @@ test('Gas Station native cost includes the Omni Bridge relayer fee', () => {
   assert.equal(isFourMemeInsufficientNativeFunds(outOfFunds), true)
 })
 
+test('signed gas funding covers the shortfall and includes bridge value once', async () => {
+  let balance = 50n
+  const amounts = []
+  await ensureFourMemeSignedGas({
+    rpc: { getNativeBalance: async () => balance.toString() },
+    address: '0x1111111111111111111111111111111111111111',
+    transaction: { value: '0x19' },
+    gasLimit: 100n,
+    gasPrice: 2n,
+    fund: async amount => {
+      amounts.push(amount)
+      balance += BigInt(amount)
+    },
+    onStatus: async () => undefined
+  })
+  assert.deepEqual(amounts, ['215'])
+})
+
 test('funding and signing use the larger of estimateGas and sequential gas', async () => {
   const from = '0x1111111111111111111111111111111111111111'
-  const approve = { to: '0x2222222222222222222222222222222222222222', data: '0x095ea7b3', value: '0' }
+  const approve = {
+    to: '0x2222222222222222222222222222222222222222',
+    data: '0x095ea7b3',
+    value: '0'
+  }
   const bridge = {
     to: '0x3333333333333333333333333333333333333333',
     data: '0xdeb915b8',
@@ -243,7 +263,7 @@ test('funding and signing use the larger of estimateGas and sequential gas', asy
     estimateGas: async call => (call.data === '0xdeb915b8' ? '150539' : '51235'),
     estimateGasAfterCall: async () => '165654'
   }
-  const approveLimit = ((51235n * 12n + 9n) / 10n * 11n + 9n) / 10n
+  const approveLimit = (((51235n * 12n + 9n) / 10n) * 11n + 9n) / 10n
   const estimatedBridge = (150539n * 12n + 9n) / 10n
   const bridgeLimit = ((estimatedBridge > 165654n ? estimatedBridge : 165654n) * 11n + 9n) / 10n
   assert.equal(await estimateFourMemeTransactionGasLimit(rpc, from, bridge, approve), bridgeLimit)
@@ -251,7 +271,10 @@ test('funding and signing use the larger of estimateGas and sequential gas', asy
     await estimateFourMemeReceivingGasFee(rpc, from, [approve, bridge]),
     (approveLimit + bridgeLimit) * 2n
   )
-  assert.equal(fourMemeSignedNativeCost(bridgeLimit, 2n, 5n), bridgeLimit * 2n + 5n)
+  assert.equal(
+    await estimateFourMemeReceivingNativeCost(rpc, from, [approve, bridge]),
+    (approveLimit + bridgeLimit) * 2n + 5n
+  )
 
   const sequentialWins = {
     ...rpc,
@@ -260,7 +283,7 @@ test('funding and signing use the larger of estimateGas and sequential gas', asy
   }
   assert.equal(
     await estimateFourMemeTransactionGasLimit(sequentialWins, from, bridge, approve),
-    ((132000n * 11n + 9n) / 10n)
+    (132000n * 11n + 9n) / 10n
   )
 
   const allowancePending = {
@@ -279,11 +302,11 @@ test('funding and signing use the larger of estimateGas and sequential gas', asy
   }
   assert.equal(
     await estimateFourMemeTransactionGasLimit(allowancePending, from, bridge, approve),
-    ((165654n * 11n + 9n) / 10n)
+    (165654n * 11n + 9n) / 10n
   )
   assert.equal(
     await estimateFourMemeReceivingGasFee(allowancePending, from, [approve, bridge]),
-    (approveLimit + ((165654n * 11n + 9n) / 10n)) * 2n
+    (approveLimit + (165654n * 11n + 9n) / 10n) * 2n
   )
 })
 
@@ -328,9 +351,7 @@ test('pre-funding gas estimates use a temporary native balance before the fixed 
     { to: '0x2222222222222222222222222222222222222222', data: '0x', value: '5' }
   ])
   assert.equal(fee, ((25200n * 11n + 9n) / 10n) * 2n)
-  assert.deepEqual(estimates, [
-    { address: from, balanceRaw: (100n * 10n ** 18n + 5n).toString() }
-  ])
+  assert.deepEqual(estimates, [{ address: from, balanceRaw: (100n * 10n ** 18n + 5n).toString() }])
 
   const fallbacks = []
   const unsupported = {
@@ -625,23 +646,14 @@ test('Shield amount raw units use Binance-Peg ZEC decimals', () => {
 })
 
 test('Privacy Mode finalize keeps a signed bridge transaction', () => {
-  const abi = parseAbi([
-    'function initTransfer(address,uint128,uint128,uint128,string,string)'
-  ])
+  const abi = parseAbi(['function initTransfer(address,uint128,uint128,uint128,string,string)'])
   const unsignedBridge = JSON.stringify({ b: { s: [{ nonce: '4' }, ''] } })
   const signedBridge = JSON.stringify({ b: { s: [{ nonce: '4' }, 'ab'.repeat(65)] } })
   const encodeBridge = message =>
     encodeFunctionData({
       abi,
       functionName: 'initTransfer',
-      args: [
-        '0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb',
-        1n,
-        0n,
-        1n,
-        'near:mca.near',
-        message
-      ]
+      args: ['0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb', 1n, 0n, 1n, 'near:mca.near', message]
     })
   const finalized = readFinalizedFourMemeExecution(
     {
@@ -727,7 +739,8 @@ test('Privacy Mode unshield finalize keeps the Zcash deposit', () => {
       data: {
         chainType: 'utxo',
         fromChain: 'zcash',
-        sender: 'u12vgw888ehtj3y42epkehdxwf5m39g2laejtnld0gc2czn8d8q6jsfrdqv38er7lg7h0aq0wdj6rv0rhewwa2gy9565ww79ctdgqh4nrz3vnvzqjuyt74p7whacmxf8fgcze0ug4fc4mh44mnkx46utjvwy4588wc87jzgpfmwsdng77w',
+        sender:
+          'u12vgw888ehtj3y42epkehdxwf5m39g2laejtnld0gc2czn8d8q6jsfrdqv38er7lg7h0aq0wdj6rv0rhewwa2gy9565ww79ctdgqh4nrz3vnvzqjuyt74p7whacmxf8fgcze0ug4fc4mh44mnkx46utjvwy4588wc87jzgpfmwsdng77w',
         tx: {
           kind: 'utxo_transfer',
           amount: '138000',

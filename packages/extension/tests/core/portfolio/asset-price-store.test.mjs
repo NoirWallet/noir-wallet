@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AssetPriceStore, resolveAssetPriceSnapshot } from '../../../src/store/price/background.ts'
+import { AssetPriceStore } from '../../../src/background/portfolio/asset-price-host.ts'
 import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
 import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import {
@@ -17,12 +17,28 @@ import {
 } from '../../../src/core/prices/asset-price.ts'
 import {
   ChromeAssetPriceCacheScope,
+  clearUserAssetPriceCaches,
   getAssetPriceCacheStorageKey
 } from '../../../src/store/price/chrome-asset-price-cache-scope.ts'
-import { AssetPriceClient } from '../../../src/store/price/index.ts'
-import { readDefiLlamaSwapPrice } from '../../../src/store/price/defi-llama-swap-price.ts'
+import { AssetPriceClient } from '../../../src/services/market/index.ts'
+import { readDefiLlamaSwapPrice } from '../../../src/services/market/defi-llama-swap-price.ts'
+import { resolveAssetPriceSnapshot } from '../../../src/core/prices/asset-price-snapshot.ts'
+import { createAssetPriceRuntime } from '../../../src/background/portfolio/asset-price-runtime.ts'
 
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+
+function createStore(network, { createSources, ...options } = {}) {
+  const createRuntime = createAssetPriceRuntime(network)
+  return new AssetPriceStore(network, {
+    ...options,
+    createRuntime(configuration, scope, poolCache, isCurrent, readBatch) {
+      const runtime = createRuntime(configuration, scope, poolCache, isCurrent, readBatch)
+      return createSources
+        ? { ...runtime, prices: createSources(configuration, isCurrent) }
+        : runtime
+    }
+  })
+}
 
 const NOW = Date.parse('2026-11-26T00:00:00Z')
 const BASE_ETH = 'eip155:8453/slip44:60'
@@ -129,7 +145,7 @@ test('bounds catalog quotes by newest observation and marks expired or omitted p
 test('coalesces selected-token lookups, preserves primary prices, and expires the fallback', async () => {
   let now = NOW
   let requests = 0
-  const store = new AssetPriceStore('mainnet', {
+  const store = createStore('mainnet', {
     now: () => now,
     createSources: () => ({
       readCached: async () => market('200'),
@@ -191,7 +207,7 @@ test('hydrates a new generation while an obsolete refresh is still pending', asy
   let resolveOld
   let oldGeneration
   let refreshStarts = 0
-  const store = new AssetPriceStore('mainnet', {
+  const store = createStore('mainnet', {
     createSources: ({ protocolAssets }, isCurrent) => {
       if (protocolAssets) {
         return { readCached: async () => market('220'), refresh: async () => market('220') }
@@ -231,7 +247,7 @@ test('runs one explicit custom asset refresh if a pending full refresh leaves th
     quotes: [...full.quotes, { ...full.quotes[0], assetId: customAssetId, priceUsd: '25' }]
   }
   const calls = []
-  const store = new AssetPriceStore('mainnet', {
+  const store = createStore('mainnet', {
     createSources: () => ({
       readCached: async () => full,
       refresh: async assetId => {
@@ -257,8 +273,8 @@ test('keeps history availability scoped to the store network', async t => {
     globalThis.chrome = savedChrome
   })
   globalThis.chrome = { storage: { local: { get: async () => ({}) } } }
-  const mainnet = new AssetPriceStore('mainnet')
-  const testnet = new AssetPriceStore('testnet')
+  const mainnet = createStore('mainnet')
+  const testnet = createStore('testnet')
   expect(await mainnet.getMarketHistory(ETH, '1d', 'read')).toEqual({
     result: null,
     availableRanges: ['1d', '1w', '1m', '3m', '1y', 'all']
@@ -287,7 +303,7 @@ test('prices only configured known native assets and retries missing quotes acro
       rpc: { protocol: 'evm-json-rpc', label: 'RPC', url: 'https://rpc.example' }
     }))
   }).filter(network => network.source === 'custom')
-  const store = new AssetPriceStore('mainnet')
+  const store = createStore('mainnet')
   const assetId = 'eip155:100/slip44:700'
   const holding = {
     asset: { id: assetId, kind: 'native' },
@@ -380,7 +396,7 @@ test('clears legacy and both network user caches without letting old scopes rest
   }
   const oldScope = new ChromeAssetPriceCacheScope('mainnet')
   const oldWrite = oldScope.write(userKeys[0], 'pending')
-  const reset = AssetPriceStore.clearUserAssetCaches()
+  const reset = clearUserAssetPriceCaches()
   const interimScope = new ChromeAssetPriceCacheScope('testnet')
   delayed.resolve()
   await oldWrite
@@ -423,7 +439,7 @@ test('shares visible refresh across multiple extension windows and stops when al
   const refresh = t.mock.fn(async () => market('190'))
   const requests = []
   let finishRequest
-  const store = new AssetPriceStore('mainnet', {
+  const store = createStore('mainnet', {
     createSources: () => ({ readCached: async () => market('190'), refresh }),
     readBatchPrices: ids => {
       requests.push(ids)
@@ -488,7 +504,7 @@ test('shares one fast timer across Assets and the current supported Swap pair', 
   }
   const refresh = t.mock.fn(async () => market('190'))
   const readBatchPrices = t.mock.fn(async () => [])
-  const store = new AssetPriceStore('mainnet', {
+  const store = createStore('mainnet', {
     createSources: () => ({ readCached: async () => market('190'), refresh }),
     readBatchPrices,
     now: () => NOW

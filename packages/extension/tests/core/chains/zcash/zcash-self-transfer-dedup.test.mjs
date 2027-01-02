@@ -8,7 +8,7 @@ import {
 } from '../../../../src/core/wallet/transparent-history.ts'
 import { buildActivityReadModel } from '../../../../src/core/activity/index.ts'
 import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { filterActivityItems } from '../../../../src/popup/services/activity-list-model.ts'
+import { filterActivityItems } from '../../../../src/services/activity/activity-list-model.ts'
 
 function transaction(overrides) {
   return {

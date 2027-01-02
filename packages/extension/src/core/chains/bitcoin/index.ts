@@ -1,10 +1,8 @@
 export {
   BITCOIN_ADDRESS_POLICY,
-  resolveBitcoinImportDiscoverySupport,
   type BitcoinAddressTarget,
   type BitcoinAddressType,
-  type BitcoinDerivationScheme,
-  type BitcoinImportDiscoverySupport
+  type BitcoinDerivationScheme
 } from './address-policy'
 export {
   BITCOIN_DEFAULT_GAP_LIMIT,

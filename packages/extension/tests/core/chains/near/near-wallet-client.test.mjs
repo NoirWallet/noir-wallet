@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { mapTransactionGraphToActivityItem } from '../../../../src/core/activity/index.ts'
 
 import {
   createAssetRegistry,
@@ -10,7 +11,7 @@ import { createNearTransferGraph } from '../../../../src/infrastructure/chains/n
 import {
   createNearWalletClient,
   NearWalletClientError
-} from '../../../../src/popup/services/near-wallet-client.ts'
+} from '../../../../src/services/chains/near/near-wallet-client.ts'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)
@@ -30,6 +31,7 @@ const graph = createNearTransferGraph({
     receiverId: recipient,
     depositYocto: amountRaw,
     estimatedFeeYocto: '44636512500000000000',
+    expectedFeeYocto: '44636512500000000000',
     maximumFeeYocto: '446365125000000000000',
     storageReserveYocto: '1000000000000000000000',
     totalRequiredYocto: '2001446365125000000000000',
@@ -56,7 +58,8 @@ function review(receiverId = recipient) {
     graph,
     debit: {
       maximumFeeRaw: '446365125000000000000',
-      storageReserveRaw: '1000000000000000000000'
+      storageReserveRaw: '1000000000000000000000',
+      attachedDepositsRaw: '0'
     },
     review: {
       chainId,
@@ -93,7 +96,8 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
     graph: { root: { id: transactionId, status: 'prepared' } },
     debit: {
       maximumFeeRaw: '446365125000000000000',
-      storageReserveRaw: '1000000000000000000000'
+      storageReserveRaw: '1000000000000000000000',
+      attachedDepositsRaw: '0'
     },
     review: { chainId, summary: { schema: 'near.transaction.v1' } }
   })
@@ -117,6 +121,80 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
   ).rejects.toMatchObject({ code: 'invalid-response' })
 })
 
+test('accepts a NEAR Intents protocol graph for a Gas Station deposit review', async () => {
+  const protocolGraph = createNearTransferGraph({
+    prepared: {
+      chainId,
+      accountIndex: 0,
+      signerId,
+      publicKey,
+      receiverId: recipient,
+      depositYocto: amountRaw,
+      estimatedFeeYocto: '44636512500000000000',
+      expectedFeeYocto: '44636512500000000000',
+      maximumFeeYocto: '446365125000000000000',
+      storageReserveYocto: '1000000000000000000000',
+      totalRequiredYocto: '2001446365125000000000000',
+      transaction: {
+        chainId,
+        accountIndex: 0,
+        signerId,
+        receiverId: recipient,
+        nonce: '42',
+        blockHash,
+        actions: [{ type: 'transfer', depositYocto: amountRaw }]
+      }
+    },
+    scope: { keyDomainId: 'key-domain:near', accountId: 'account:near:0' },
+    transactionId,
+    segmentId: 'segment:near:client',
+    assets,
+    createdAt: 1_000,
+    chainAccountId: 'chain-account:near:0',
+    nearIntents: {
+      binding: {
+        schemaVersion: 1,
+        provider: 'near-intents',
+        kind: 'swap',
+        userAction: 'gas-station-deposit',
+        depositAddress: recipient,
+        refundAddress: signerId,
+        expiresAt: 10_000,
+        origin: {
+          chainId,
+          assetId: `${chainId}/slip44:397`,
+          protocolAssetId: 'nep141:near'
+        },
+        destination: {
+          chainId: 'eip155:1',
+          assetId: 'eip155:1/slip44:60',
+          protocolAssetId: 'nep141:eth.omft.near',
+          recipient: '0x1111111111111111111111111111111111111111',
+          expectedAmountRaw: '1',
+          minimumAmountRaw: '1'
+        }
+      },
+      segmentIds: {
+        relay: 'segment:near:client:relay',
+        destination: 'segment:near:client:destination',
+        refund: 'segment:near:client:refund'
+      }
+    }
+  })
+  const client = createNearWalletClient(async () => ({
+    result: { ...review(), graph: protocolGraph }
+  }))
+
+  await expect(
+    client.prepareTransfer(
+      { assetId: `${chainId}/slip44:397`, recipient, amountRaw },
+      { nearIntentsBinding: protocolGraph.root.intent.protocol }
+    )
+  ).resolves.toMatchObject({
+    graph: { root: { kind: 'swap', status: 'prepared' } }
+  })
+})
+
 test('rejects malformed input and non-canonical runtime errors before UI use', async () => {
   let calls = 0
   const client = createNearWalletClient(async () => {
@@ -138,34 +216,19 @@ test('rejects malformed input and non-canonical runtime errors before UI use', a
 
 test('accepts a finalized NEAR activity item with a canonical Base58 transaction hash', async () => {
   const transactionHash = '8y5sRDBzJd2UtsvgRgG3TsJgFx6rMoHzRyaDVhmqhF5g'
+  const updatedAt = graph.root.createdAt + 1
+  const item = mapTransactionGraphToActivityItem({
+    root: { ...graph.root, status: 'final', updatedAt },
+    segments: graph.segments.map(segment => ({
+      ...segment,
+      status: 'final',
+      updatedAt,
+      evidence: { transactionHash, confirmations: 1, requiredConfirmations: 1 }
+    }))
+  })
   const client = createNearWalletClient(async message => {
     expect(message).toEqual({ type: 'GET_ACTIVITY', action: 'read' })
-    return {
-      result: {
-        scope: graph.root.scope,
-        items: [
-          {
-            id: graph.root.id,
-            source: 'wallet-v2',
-            scope: graph.root.scope,
-            kind: graph.root.kind,
-            status: 'final',
-            snapshot: graph.root.intent,
-            segments: graph.segments.map(segment => ({
-              id: segment.id,
-              role: segment.role,
-              target: segment.target,
-              status: 'final',
-              evidence: { transactionHash, confirmations: 1, requiredConfirmations: 1 }
-            })),
-            completeness: 'complete',
-            createdAt: graph.root.createdAt,
-            updatedAt: graph.root.createdAt + 1
-          }
-        ],
-        partialItemCount: 0
-      }
-    }
+    return { result: { scope: item.scope, items: [item], partialItemCount: 0, hasMore: false } }
   })
 
   await expect(client.getTransferActivity(graph)).resolves.toEqual({

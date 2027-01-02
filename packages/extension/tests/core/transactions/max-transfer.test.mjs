@@ -1,14 +1,16 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
-import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
+import { MaxTransferEstimateCache } from '../../../src/services/send/max-transfer-estimate-cache.ts'
 import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
 import {
-  estimateNativeTransferMaximum,
   getNu8PaymentDestinationIssue,
-  Nu8NativeQuoteRegistry,
-  quoteNativeTransferMaximum
+  Nu8NativeQuoteRegistry
 } from '../../../src/core/zcash/nu8-payment.ts'
+import {
+  estimateNativeTransferMaximum,
+  quoteNativeTransferMaximum
+} from '../../../src/infrastructure/zcash/native-transfer-maximum.ts'
 
 const describe = it.describe
 
@@ -271,7 +273,7 @@ describe('dynamic maximum transfer regressions', () => {
     }
     const cache = new MaxTransferEstimateCache(maxContext(), undefined, client)
     assert.equal(await cache.get('recipient-a', 'standard'), null)
-    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'Try again in a moment.')
+    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'Could not reach the network.')
     assert.equal(await cache.get('recipient-a', 'standard'), null)
     assert.equal(calls, 1)
     assert.ok(await cache.get('recipient-a', 'standard', true))

@@ -1,77 +1,12 @@
-import { english } from '@/i18n/translator'
-import { addEvmL1FeeWei, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
-import { gasStationWalletScope } from '@/store/gas-station-store'
-import type { GasStationChain } from '../api/endpoints'
-import { calculateGasFunding } from './requirement'
-import { createGasStationOperation, createGasStationQuote } from './operation'
+import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
+import { createGasStationQuote } from '@/services/gas-station/operation'
 import type { GasStationFeeView } from './panel'
 import type { GasStationPanelPreviewModel } from './preview'
-
-export interface GasStationReview {
-  readonly intentKey: string
-  readonly chainId: string
-  readonly chain: string
-  readonly sourceAddress: string
-  readonly feeRaw: string
-  readonly feeKey: string
-}
-
-export function openEvmGasStationReview(input: {
-  readonly intentKey: string
-  readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly l1FeeWei?: string | null
-  readonly scope: string
-  readonly chainId: string
-  readonly feeKey: string
-  readonly chains?: readonly GasStationChain[] | null
-}): { ok: true; review: GasStationReview } | { ok: false; error: string } {
-  const maximumNetworkFee = addEvmL1FeeWei(input.maximumNetworkFee, input.l1FeeWei)
-  let funded = maximumNetworkFee
-  try {
-    funded = calculateGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee
-    })
-  } catch (cause) {
-    return {
-      ok: false,
-      error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
-    }
-  }
-  const operation = createGasStationOperation(
-    {
-      scope: input.scope,
-      chainId: input.chainId,
-      sourceAddress: input.sourceAddress,
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee,
-      feeLoading: false,
-      feeKey: input.feeKey
-    },
-    input.chains
-  )
-  if (!operation.supported || funded === '0') {
-    return { ok: false, error: english('gasStation.unavailableOnChain') }
-  }
-  return {
-    ok: true,
-    review: {
-      intentKey: input.intentKey,
-      chainId: input.chainId,
-      chain: operation.chain,
-      sourceAddress: input.sourceAddress,
-      feeRaw: funded,
-      feeKey: input.feeKey
-    }
-  }
-}
 
 export function createEvmGasStationPreview(input: {
   readonly walletId: string | null
@@ -89,6 +24,8 @@ export function createEvmGasStationPreview(input: {
           readonly l1FeeWei?: string | null
         })
       | null
+    /** Combined swap totals for USD; details.tierMaximumFeeWei stays the rate basis. */
+    readonly tierMaximumFeeWei?: Partial<Record<'low' | 'standard' | 'fast', string>> | null
   }
   readonly nativeDecimals: number
   readonly nativeSymbol: string
@@ -98,7 +35,8 @@ export function createEvmGasStationPreview(input: {
   readonly onFeeSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationPanelPreviewModel {
-  const tiers = input.feePreview.details?.tierMaximumFeeWei
+  const rateTiers = input.feePreview.details?.tierMaximumFeeWei
+  const tiers = input.feePreview.tierMaximumFeeWei ?? rateTiers
   const l1FeeWei = input.feePreview.details?.l1FeeWei ?? null
   const previewFee = input.feePreview.amountRaw
     ? formatBaseUnitAmount(
@@ -120,15 +58,17 @@ export function createEvmGasStationPreview(input: {
     },
     balanceScope:
       input.walletId && input.networkMode === 'mainnet'
-        ? gasStationWalletScope(input.networkMode, input.walletId)
+        ? gasStationNetworkScope(input.networkMode)
         : null,
     payer: input.payer,
     onPayerChange: input.onPayerChange,
     fee: {
       selectedSpeed: input.feeSelection.kind === 'tier' ? input.feeSelection.tier : 'custom',
       tierAmounts: tiers ?? {},
+      tierRateAmounts: rateTiers,
       gasLimit: input.feePreview.details?.gasLimit ?? null,
-      selectedFeePerGasWei: input.feePreview.details?.maxFeePerGasWei ?? null,
+      selectedFeePerGasWei:
+        input.feePreview.details?.maxFeePerGasWei ?? input.feePreview.details?.gasPriceWei ?? null,
       nativeDecimals: input.nativeDecimals,
       customFee: input.feeSelection.kind !== 'tier',
       canEditCustom: input.feePreview.details != null || input.feeSelection.kind !== 'tier',

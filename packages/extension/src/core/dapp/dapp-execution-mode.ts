@@ -1,3 +1,6 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
+import { privateIdentityPolicy, type ExecutionAccount } from '@/core/accounts/execution-identity'
+import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import type { Network } from '@/types'
 
 export const DAPP_EXECUTION_MODES = Object.freeze(['main', 'private'] as const)
@@ -24,6 +27,11 @@ export interface DAppExecutionModeChangeImpact {
 export interface PersistedDAppExecutionModes {
   readonly schemaVersion: 1
   readonly privateScopes: readonly DAppExecutionModeScope[]
+  /**
+   * One confirmation per account, shared by every Incognito chain. Production
+   * stored this for EVM first, so an existing scope already enables NEAR and
+   * any later chain. Do not add a chain id or a second setup record.
+   */
   readonly privateSetupScopes: readonly DAppExecutionModeScope[]
 }
 
@@ -44,12 +52,6 @@ const EMPTY_PERSISTED_MODES: PersistedDAppExecutionModes = Object.freeze({
   privateScopes: Object.freeze([]),
   privateSetupScopes: Object.freeze([])
 })
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function isScopeId(value: unknown): value is string {
   return (
@@ -96,6 +98,23 @@ function addPrivateSetupScope(
 
 export function parseDAppExecutionModeScope(value: unknown): DAppExecutionModeScope {
   return parseScope(value)
+}
+
+export interface IncognitoSetupAccount extends ExecutionAccount {
+  readonly networks: readonly Readonly<{ readonly chainId: string }>[]
+}
+
+export function accountCanCompleteIncognitoSetup(
+  account: IncognitoSetupAccount | null | undefined,
+  network: Network = 'mainnet',
+  chains = createInitialProductChainRegistry(network).list()
+): boolean {
+  if (!account) return false
+  return chains.some(
+    chain =>
+      account.networks.some(item => item.chainId === chain.id) &&
+      privateIdentityPolicy(chain)?.canSetup(account, network)
+  )
 }
 
 export function decodePersistedDAppExecutionModes(value: unknown): PersistedDAppExecutionModes {

@@ -7,7 +7,7 @@ import {
 } from '@/core/keyring/ports'
 import type { MnemonicWordCount } from '@/config/wallet'
 import { ChromeRuntimeMultichainTransport } from './chrome-runtime-transport'
-import { parseRawCreatedWallet } from './raw-wallet-engine'
+import { parseRawCreatedWallet } from '@/core/keyring/protocol/raw-wallet-engine'
 
 /** Generates the canonical recovery phrase inside the pinned Multichain WASM. */
 export async function generateCanonicalMnemonic(

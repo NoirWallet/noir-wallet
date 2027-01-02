@@ -1,18 +1,21 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { resolveSavedWalletSwapToken } from '../../../src/services/swap/swap-token-selector-catalog.ts'
 import { filterTokenPickerRows, mergeTokenSearchRows } from '../../../src/core/tokens/search.ts'
-import {
-  parseSwapSearchResults,
-  resolveSwapSearchResults,
-  tokenNameQuery
-} from '../../../src/core/tokens/swap-search.ts'
+import { resolveSwapSearchResults, tokenNameQuery } from '../../../src/core/tokens/swap-search.ts'
+import { parseSwapSearchResults } from '../../../src/services/tokens/swap-search.ts'
+import { normalizeSavedSwapTokenSelection } from '../../../src/store/saved-swap-selection.ts'
 import {
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,
   findSavedSwapToken,
+  getSwapDestinationTokens,
+  isSameSwapHolding,
+  presentSharedSwapPair,
   resolveSharedSwapPair,
-  resolveSwapTokenSelection
-} from '../../../src/popup/services/swap-token-selection.ts'
+  resolveSwapTokenSelection,
+  selectSwapCatalogCandidates
+} from '../../../src/services/swap/swap-token-selection.ts'
 
 function token(assetId, blockchain, symbol, contractAddress) {
   return {
@@ -26,6 +29,38 @@ function token(assetId, blockchain, symbol, contractAddress) {
   }
 }
 
+test('clears a private NEAR and wNEAR pair down to one confidential side', () => {
+  const pair = {
+    tokenInId: 'nep141:wrap.near',
+    tokenOutId: 'nep141:wrap.near',
+    tokenInSymbol: 'NEAR',
+    tokenOutSymbol: 'wNEAR',
+    tokenInNative: true,
+    tokenOutNative: false
+  }
+  expect(presentSharedSwapPair(pair, true)).toMatchObject({
+    tokenInId: 'nep141:wrap.near',
+    tokenInSymbol: 'NEAR',
+    tokenOutId: null
+  })
+  expect(presentSharedSwapPair(pair, true).tokenOutSymbol).toBeUndefined()
+  expect(presentSharedSwapPair(pair, false).tokenOutId).toBe('nep141:wrap.near')
+  expect(
+    presentSharedSwapPair(
+      {
+        tokenInId: 'nep141:usdt.tether-token.near',
+        tokenOutId: 'nep141:wrap.near',
+        tokenInSymbol: 'USDC',
+        tokenOutSymbol: 'NEAR',
+        tokenOutNative: true
+      },
+      true
+    ).tokenOutId
+  ).toBe('nep141:wrap.near')
+})
+
+const NEAR = token('nep141:wrap.near', 'near', 'NEAR')
+const NEAR_USDT = token('nep141:usdt.tether-token.near', 'near', 'USDT', 'usdt.tether-token.near')
 const ZEC = token('nep141:zec.omft.near', 'zec', 'ZEC')
 const ETH = token('nep141:eth.omft.near', 'eth', 'ETH')
 const ETH_USDC = token(
@@ -48,6 +83,35 @@ const bitcoinChain = {
   family: 'bitcoin',
   network: { kind: 'mainnet' }
 }
+
+test('shows a chain catalog without search and keeps All on the curated list', () => {
+  const tokens = [NEAR, NEAR_USDT, ETH]
+  const defaultTokens = [NEAR, ETH]
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'all',
+      searching: false
+    })
+  ).toEqual(defaultTokens)
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'near',
+      searching: false
+    })
+  ).toEqual(tokens)
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'all',
+      searching: true
+    })
+  ).toEqual(tokens)
+})
 
 test('manual hiding excludes only the exact Swap chain and contract', () => {
   function rheaToken(assetId, chainId, address, symbol, isNative = false) {
@@ -179,9 +243,9 @@ test.describe('account-scoped Swap token selection', () => {
       })
     expect(search('')).toEqual(rows)
     expect(search('sDc')).toEqual(rows)
+    expect(search('0xa0b86991')).toEqual([])
     expect(search('USD Coin')).toEqual([local])
     expect(search('ethereum')).toEqual([])
-    expect(search('0xa0b86991')).toEqual([])
     expect(search(local.contractAddress.toLowerCase())).toEqual([local])
     const matches = search('  usdc  ')
     expect(matches).toEqual([local, fuzzy])
@@ -227,6 +291,27 @@ test.describe('account-scoped Swap token selection', () => {
     expect(
       findSavedSwapToken([sameSymbolOnAnotherChain, walletRepresentation], choice.tokenInId)
     ).toBe(walletRepresentation)
+  })
+
+  test('restores a missing BNB Chain source by wallet identity rather than another USDC route', () => {
+    const chainId = 'eip155:56'
+    const reference = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
+    const assetId = `${chainId}/erc20:${reference}`
+    const rows = [{ assetId, chainId, reference, metadata: { symbol: 'USDC', decimals: 18 } }]
+    const restore = hiddenAssetIds =>
+      resolveSwapTokenSelection({
+        tokens: TOKENS,
+        walletSourceTokens: [ZEC, ETH_USDC],
+        enabledChains: [zcashChain, ethereumChain, { ...ethereumChain, id: chainId }],
+        savedSelection: { tokenInId: assetId, tokenOutId: ZEC.assetId },
+        preserveSavedSelection: true,
+        savedWalletSource: resolveSavedWalletSwapToken(assetId, null, { rows, hiddenAssetIds })
+      })
+    expect(restore(new Set())).toMatchObject({
+      tokenIn: { assetId, rheaChainId: '56', decimals: 18 },
+      tokenOut: ZEC
+    })
+    expect(restore(new Set([assetId]))).toEqual({ tokenIn: null, tokenOut: null })
   })
 
   test('ignores source history that is not available to the current account', () => {
@@ -342,4 +427,107 @@ test.describe('account-scoped Swap token selection', () => {
       })
     ).toMatchObject({ tokenIn: ETH, tokenOut: ETH_USDC })
   })
+
+  test('matches the saved wNEAR holding when native NEAR shares the asset id', () => {
+    const native = { ...NEAR, isNative: true, contractAddress: null }
+    const wrapped = { ...WNEAR, isNative: false, contractAddress: 'wrap.near' }
+    expect(findSavedSwapToken([native, wrapped], native.assetId, false)).toEqual(wrapped)
+    expect(findSavedSwapToken([native, wrapped], native.assetId, true)).toEqual(native)
+    expect(findSavedSwapToken([native, wrapped], native.assetId)).toEqual(native)
+    expect(isSameSwapHolding(native, wrapped)).toBe(false)
+    expect(
+      resolveSwapTokenSelection({
+        tokens: [native, wrapped],
+        sourceTokens: [native, wrapped],
+        sameChainDestinationTokens: [native, wrapped],
+        walletSourceTokens: [native],
+        savedSelection: {
+          tokenInId: native.assetId,
+          tokenInNative: true,
+          tokenOutId: wrapped.assetId,
+          tokenOutNative: false
+        },
+        preserveSavedSelection: true,
+        allowUnownedDefaultSource: true,
+        enabledChains: [{ id: 'near:mainnet', family: 'near', network: { kind: 'mainnet' } }]
+      })
+    ).toMatchObject({ tokenIn: native, tokenOut: wrapped })
+  })
+})
+
+test('keeps destination native NEAR beside source wNEAR that shares the wrap asset id', () => {
+  const wrappedNear = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    decimals: 24,
+    isNative: false,
+    symbol: 'wNEAR'
+  }
+  const nativeNear = {
+    ...wrappedNear,
+    contractAddress: null,
+    isNative: true,
+    symbol: 'NEAR'
+  }
+  const ethUsdc = {
+    assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near',
+    blockchain: 'eth',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    decimals: 6,
+    isNative: false,
+    symbol: 'USDC'
+  }
+
+  expect(
+    getSwapDestinationTokens(wrappedNear, [wrappedNear], [nativeNear]).map(row => row.symbol)
+  ).toEqual(['wNEAR', 'NEAR'])
+  expect(
+    getSwapDestinationTokens(ethUsdc, [ethUsdc], [nativeNear, wrappedNear]).map(row => row.symbol)
+  ).toEqual(['USDC', 'NEAR', 'wNEAR'])
+})
+
+test('restores the saved official rNEAR contract instead of the other rNEAR token', () => {
+  const official = {
+    assetId: 'nep141:lst.rhealab.near',
+    blockchain: 'near',
+    contractAddress: 'lst.rhealab.near',
+    decimals: 24,
+    isNative: false,
+    symbol: 'rNEAR'
+  }
+  const other = {
+    ...official,
+    assetId: 'nep141:lst100.ref-dev-team.near',
+    contractAddress: 'lst100.ref-dev-team.near'
+  }
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    blockchain: 'near',
+    contractAddress: 'usdt.tether-token.near',
+    decimals: 6,
+    isNative: false,
+    symbol: 'USDT'
+  }
+  const saved = normalizeSavedSwapTokenSelection({
+    tokenInId: 'lst.rhealab.near',
+    tokenInSymbol: 'rNEAR',
+    tokenOutId: usdt.assetId,
+    tokenOutSymbol: 'USDT'
+  })
+
+  expect(saved.tokenInId).toBe('nep141:lst.rhealab.near')
+  expect(
+    resolveSwapTokenSelection({
+      tokens: [other, official, usdt],
+      sourceTokens: [other, official, usdt],
+      sameChainDestinationTokens: [other, official, usdt],
+      crossChainDestinationTokens: [],
+      walletSourceTokens: [official],
+      savedSelection: saved,
+      preserveSavedSelection: true,
+      allowUnownedDefaultSource: true,
+      enabledChains: [{ id: 'near:mainnet', family: 'near', network: { kind: 'mainnet' } }]
+    })
+  ).toMatchObject({ tokenIn: official, tokenOut: usdt })
 })

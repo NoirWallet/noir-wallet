@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { QuoteDepositMaximum } from '@/popup/services/quote-deposit-transfer-client'
+import type { TransferMaximum } from '@/services/send/transfer-maximum'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { TransferMaximumEstimateCache } from '@/popup/services/transfer-maximum-cache'
+import { TransferMaximumEstimateCache } from '@/services/send/transfer-maximum-cache'
 
-export interface MaximumEstimateOptions {
+export interface MaximumEstimateOptions<Result extends TransferMaximum = TransferMaximum> {
   readonly enabled: boolean
   readonly requestKey: string
-  readonly estimate: () => Promise<QuoteDepositMaximum>
-  readonly fallback?: () => QuoteDepositMaximum
+  readonly estimate: () => Promise<Result>
+  readonly fallback?: () => Result
   readonly autoRequest?: boolean
   readonly prefetch?: boolean
   readonly refreshOnExpiry?: boolean
 }
 
-export function useTransferMaximumEstimate(options?: MaximumEstimateOptions) {
+export function useTransferMaximumEstimate<Result extends TransferMaximum = TransferMaximum>(
+  options?: MaximumEstimateOptions<Result>
+) {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
@@ -27,11 +29,11 @@ export function useTransferMaximumEstimate(options?: MaximumEstimateOptions) {
   const latest = useRef({ ...options, key: requestKey })
   latest.current = { ...options, key: requestKey }
   const sequence = useRef(0)
-  const cache = useRef<TransferMaximumEstimateCache | null>(null)
-  if (!cache.current) cache.current = new TransferMaximumEstimateCache()
+  const cache = useRef<TransferMaximumEstimateCache<Result> | null>(null)
+  if (!cache.current) cache.current = new TransferMaximumEstimateCache<Result>()
   const [state, setState] = useState<{
     key: string
-    value: QuoteDepositMaximum | null
+    value: Result | null
     loading: boolean
     fallbackUsed: boolean
     error: unknown
@@ -73,7 +75,7 @@ export function useTransferMaximumEstimate(options?: MaximumEstimateOptions) {
         })
     } catch (error) {
       if (current === sequence.current) {
-        let value: QuoteDepositMaximum | null = null
+        let value: Result | null = null
         let failure = error
         try {
           value = fallback?.() ?? null
@@ -127,7 +129,7 @@ export function useTransferMaximumEstimate(options?: MaximumEstimateOptions) {
     loading: current && state.loading,
     fallbackUsed: current && state.fallbackUsed,
     error: current ? state.error : null,
-    update: (value: QuoteDepositMaximum) => {
+    update: (value: Result) => {
       if (!latest.current.enabled || latest.current.key !== requestKey) return
       sequence.current += 1
       const currentValue = cache.current!.update(requestKey, value)

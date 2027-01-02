@@ -1,3 +1,4 @@
+import { presentError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
@@ -11,8 +12,7 @@ export function InlineEditableName({
   onSave,
   onEditingChange,
   className,
-  endContent,
-  disabled = false
+  endContent
 }: {
   value: string
   kind: 'wallet' | 'account'
@@ -20,7 +20,6 @@ export function InlineEditableName({
   onEditingChange?: (editing: boolean) => void
   className?: string
   endContent?: ReactNode
-  disabled?: boolean
 }) {
   const { t } = useTranslation()
   const [displayName, setDisplayName] = useState(value)
@@ -75,12 +74,11 @@ export function InlineEditableName({
       setDisplayName(name)
       finishEditing()
     } catch (reason) {
-      const message =
-        reason instanceof Error
-          ? reason.message
-          : kind === 'wallet'
-            ? t('account.renameWalletFailed')
-            : t('account.renameAccountFailed')
+      const message = presentError(
+        reason,
+        t,
+        t(kind === 'wallet' ? 'account.renameWalletFailed' : 'account.renameAccountFailed')
+      )
       if (mountedRef.current) setError(message)
       else toast.error(message)
     } finally {
@@ -144,7 +142,6 @@ export function InlineEditableName({
             kind === 'wallet' ? 'account.renameNamedWallet' : 'account.renameNamedAccount',
             { name: displayName }
           )}
-          disabled={disabled}
           onClick={() => {
             setDraft(displayName)
             setError(null)
@@ -152,7 +149,7 @@ export function InlineEditableName({
             setEditing(true)
             onEditingChange?.(true)
           }}
-          className="flex max-w-full min-w-0 items-center gap-1.5 rounded text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed"
+          className="flex max-w-full min-w-0 items-center gap-1.5 rounded text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
         >
           <span className="truncate">{displayName}</span>
           {endContent}

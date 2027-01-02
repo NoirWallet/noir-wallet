@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { discoverNearAccounts } from '../../../../src/infrastructure/chains/near/near-account-discovery.ts'
+import {
+  applyNearNamedAccountDiscovery,
+  discoverNearAccounts
+} from '../../../../src/infrastructure/chains/near/near-account-discovery.ts'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const implicitAccountId = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'
@@ -15,6 +18,33 @@ function response(accountIds, responsePublicKey = publicKey) {
     { status: 200, headers: { 'content-type': 'application/json' } }
   )
 }
+
+test('import metadata uses a verified named account and stays retryable after lookup failure', () => {
+  expect(applyNearNamedAccountDiscovery({ address: implicitAccountId }, null)).toEqual({
+    address: implicitAccountId,
+    namedAccountDiscovery: 'unavailable'
+  })
+  const discovered = {
+    implicitAccountId,
+    primaryAccountId: 'alice.near',
+    accountIds: ['alice.near', implicitAccountId]
+  }
+  expect(
+    applyNearNamedAccountDiscovery({ address: implicitAccountId, publicKey }, discovered)
+  ).toEqual({
+    address: 'alice.near',
+    publicKey,
+    implicitAddress: implicitAccountId,
+    accountIds: ['alice.near', implicitAccountId],
+    namedAccountDiscovery: 'resolved'
+  })
+  expect(() =>
+    applyNearNamedAccountDiscovery({ address: implicitAccountId, publicKey }, {
+      ...discovered,
+      implicitAccountId: 'ab'.repeat(32)
+    })
+  ).toThrow('NEAR named account discovery does not match the derived implicit account')
+})
 
 test.describe('NEAR named Account discovery', () => {
   test('verifies FullAccess ownership and selects the funded named Account automatically', async () => {

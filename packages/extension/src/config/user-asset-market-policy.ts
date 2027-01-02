@@ -39,7 +39,7 @@ function policy(
   })
 }
 
-const MAINNET_USER_ASSET_DEX_POLICIES = Object.freeze([
+export const MAINNET_USER_ASSET_DEX_POLICIES = Object.freeze([
   policy({
     chainId: 'eip155:1',
     dexScreenerChainId: 'ethereum',
@@ -113,10 +113,6 @@ export function getUserAssetDexPoolDiscoveryPolicy(
   chainId: string
 ): UserAssetDexPoolDiscoveryPolicy | null {
   return POLICY_BY_CHAIN_ID.get(chainId as `eip155:${string}`) ?? null
-}
-
-export function listUserAssetDexPoolDiscoveryPolicies(): readonly UserAssetDexPoolDiscoveryPolicy[] {
-  return MAINNET_USER_ASSET_DEX_POLICIES
 }
 
 export const ONE_CLICK_BLOCKCHAIN_BY_CHAIN_ID: Readonly<Record<string, string>> = Object.freeze({

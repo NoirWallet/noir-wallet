@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import type { EvmAddNetworkApprovalSummary } from '@/popup/services/dapp-approval-summary'
+import type { EvmAddNetworkApprovalSummary } from '@/services/dapp/dapp-approval-summary'
 import { ApprovalDetailCard } from './ApprovalRequestPresentation'
 
 export function EvmAddNetworkDetails({

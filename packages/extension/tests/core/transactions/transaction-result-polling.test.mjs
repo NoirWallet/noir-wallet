@@ -4,10 +4,11 @@ import { expect } from '@playwright/test'
 import {
   buildLiveSwapQuoteRequest,
   isSwapSourceAmountInsufficient,
-  resolveSwapExecutionSourceMode,
+  nearNativeSwapShortageMessage,
+  nearSwapWalletFeeRaw,
   resolveSwapStatusPollingProvider,
   resolveWalletSwapSourceAvailableRaw
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 
 test('compares Swap input with the active source availability', () => {
   const input = {
@@ -29,6 +30,73 @@ test('compares Swap input with the active source availability', () => {
       zcashAvailable: '0.8'
     })
   ).toBe(true)
+  expect(
+    isSwapSourceAmountInsufficient({
+      ...input,
+      amount: '0.148',
+      amountRaw: '148',
+      sourceAvailableRaw: '590',
+      sourceSpendableRaw: '385'
+    })
+  ).toBe(false)
+  expect(
+    isSwapSourceAmountInsufficient({
+      ...input,
+      amount: '0.400',
+      amountRaw: '400',
+      sourceAvailableRaw: '590',
+      sourceSpendableRaw: '385'
+    })
+  ).toBe(true)
+})
+
+test('reports native NEAR swap shortage with available and required amounts', () => {
+  const availableRaw = '645500000000000000000000'
+  const amountRaw = '100000000000000000000000'
+  const holdRaw = '560000000000000000000000'
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw
+    })
+  ).toBe('Not enough NEAR. Available 0.6455 NEAR. Required 0.66 NEAR.')
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw: '700000000000000000000000',
+      holdRaw: null
+    })
+  ).toBe('Not enough NEAR. Available 0.6455 NEAR. Required 0.7 NEAR.')
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw: null
+    })
+  ).toBe(null)
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw: '100000000000000000000000'
+    })
+  ).toBe(null)
+})
+
+test('NEAR swap wallet fee includes prepaid gas, storage, and attached deposits', () => {
+  expect(
+    nearSwapWalletFeeRaw({
+      maximumFeeYocto: '50',
+      storageReserveYocto: '20',
+      attachedDepositsYocto: '30'
+    })
+  ).toBe('100')
+  expect(
+    nearSwapWalletFeeRaw({
+      maximumFeeYocto: '50'
+    })
+  ).toBe('50')
 })
 
 const quoteToken = Object.freeze({
@@ -95,33 +163,6 @@ test('keeps the canonical available balance for non-EVM swap sources', () => {
   }
 
   expect(resolveWalletSwapSourceAvailableRaw(source, 'private')).toBe('42')
-})
-
-test('applies Private execution only to an EVM source that has a Private account', () => {
-  expect(
-    resolveSwapExecutionSourceMode({
-      requestedMode: 'private',
-      isPrivateFunding: false,
-      sourceFamily: 'evm',
-      privateSourceAvailable: true
-    })
-  ).toBe('private')
-  expect(
-    resolveSwapExecutionSourceMode({
-      requestedMode: 'private',
-      isPrivateFunding: false,
-      sourceFamily: 'solana',
-      privateSourceAvailable: false
-    })
-  ).toBe('main')
-  expect(
-    resolveSwapExecutionSourceMode({
-      requestedMode: 'private',
-      isPrivateFunding: true,
-      sourceFamily: 'evm',
-      privateSourceAvailable: true
-    })
-  ).toBe('main')
 })
 
 test('binds Private execution confidentiality into the live quote identity', () => {

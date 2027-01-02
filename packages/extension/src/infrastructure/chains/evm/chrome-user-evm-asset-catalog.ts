@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseUserEvmAssetRecord, type UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { Network } from '@/types'
@@ -21,12 +22,6 @@ export interface UserEvmAssetCatalogRepository {
 interface UserEvmAssetCatalogSnapshot {
   readonly version: typeof CATALOG_VERSION
   readonly assets: readonly UserEvmAssetRecord[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function emptySnapshot(): UserEvmAssetCatalogSnapshot {

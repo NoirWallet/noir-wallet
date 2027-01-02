@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import { parseAccountId, parseChainAccountId } from '@/core/accounts/domain'
 import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
 import { parseAssetId } from '@/core/chains/registry'
@@ -28,17 +29,6 @@ const CHAIN_VIEW_STATUSES = new Set<Exclude<PortfolioViewStatus, 'empty'>>([
   'error'
 ])
 const ERROR_CODES = new Set<PortfolioReadErrorCode>(PORTFOLIO_READ_ERROR_CODES)
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
-}
 
 function assertExactKeys(
   value: Record<string, unknown>,
@@ -202,6 +192,23 @@ function parseConfidentialView(value: unknown): ConfidentialPortfolioView {
         ? undefined
         : readBoundedString(item.iconUrl, 'Confidential icon URL', 2048)
     if (iconUrl && !iconUrl.startsWith('https://')) throw new Error('Invalid Confidential icon URL')
+    const priceUsd =
+      item.priceUsd === undefined
+        ? undefined
+        : readBoundedString(item.priceUsd, 'Confidential USD price', 128)
+    if (priceUsd && (!/^(0|[1-9]\d*)(\.\d+)?$/.test(priceUsd) || Number(priceUsd) <= 0)) {
+      throw new Error('Invalid Confidential USD price')
+    }
+    const priceUpdatedAt =
+      item.priceUpdatedAt === undefined
+        ? undefined
+        : readBoundedString(item.priceUpdatedAt, 'Confidential price timestamp', 64)
+    if (
+      (priceUsd === undefined) !== (priceUpdatedAt === undefined) ||
+      (priceUpdatedAt && !Number.isFinite(Date.parse(priceUpdatedAt)))
+    ) {
+      throw new Error('Invalid Confidential price timestamp')
+    }
     return Object.freeze({
       tokenId,
       protocolAssetId,
@@ -222,7 +229,9 @@ function parseConfidentialView(value: unknown): ConfidentialPortfolioView {
       ...(iconUrl === undefined ? {} : { iconUrl }),
       ...(item.coingeckoId === undefined
         ? {}
-        : { coingeckoId: readBoundedString(item.coingeckoId, 'Confidential CoinGecko ID', 128) })
+        : { coingeckoId: readBoundedString(item.coingeckoId, 'Confidential CoinGecko ID', 128) }),
+      ...(priceUsd === undefined ? {} : { priceUsd }),
+      ...(priceUpdatedAt === undefined ? {} : { priceUpdatedAt })
     })
   })
   return Object.freeze({

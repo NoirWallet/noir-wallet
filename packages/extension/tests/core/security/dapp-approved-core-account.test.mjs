@@ -9,7 +9,7 @@ const typescript = require('typescript')
 
 function loadWalletCore(client) {
   const source = readFileSync(
-    new URL('../../../src/core/zcash/wallet-core.ts', import.meta.url),
+    new URL('../../../src/infrastructure/zcash/wallet-core.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -21,7 +21,9 @@ function loadWalletCore(client) {
   const module = { exports: {} }
   const dependencies = {
     '../worker/client': { getWorkerClient: () => client },
-    '@/lib/runtime-network': { getNetworkConfig: () => ({ rpcUrl: 'http://localhost' }) },
+    '@/infrastructure/chains/runtime-network': {
+      getNetworkConfig: () => ({ rpcUrl: 'http://localhost' })
+    },
     '@/lib/big': {
       safeBig: value => ({
         times: multiplier => ({ toFixed: () => String(Number(value) * multiplier) }),
@@ -29,7 +31,7 @@ function loadWalletCore(client) {
       })
     },
     '@/lib/logger': { logger: { log() {}, warn() {}, error() {} } },
-    './shielding': {
+    '@/core/zcash/shielding': {
       getShieldableTransparentBalance: balance => balance.shieldable,
       getShieldInputAmountFromHistory: () => null
     }

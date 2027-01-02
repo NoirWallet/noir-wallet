@@ -5,14 +5,15 @@ import {
   listShieldTokenPickerNetworks,
   shieldTokenPickerBalance,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/shield/transfer'
 import { TokenPicker, type TokenPickerAdapter, type TokenSelectionItem } from './TokenPicker'
-import { formatSymbol } from '@/lib/format'
+import { formatShieldSymbol, formatSymbol } from '@/lib/format'
+import { NEAR_MAINNET_WRAPPED_ASSET_ID } from '@/core/chains/near/near-portfolio-assets'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TokenIcon } from './TokenIcon'
 import { TokenBalanceDisplay } from './TokenBalanceDisplay'
-import type { TokenPickerPolicy } from '@/popup/services/token-selector-visibility'
+import type { TokenPickerPolicy } from '@/services/tokens/token-selector-visibility'
 import type { Network } from '@/types'
 import { getZcashChainId } from '@/core/chains/registry'
 
@@ -25,7 +26,10 @@ export function shieldTokenSelectionItem(
     (item.availableRaw === undefined
       ? undefined
       : formatBaseUnitDecimalAmount(item.availableRaw, item.decimals))
-  const symbol = formatSymbol(item.symbol)
+  const symbol =
+    item.assetId === NEAR_MAINNET_WRAPPED_ASSET_ID
+      ? formatSymbol(item.symbol)
+      : formatShieldSymbol(item.symbol)
   return {
     key: item.key,
     symbol,
@@ -88,7 +92,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   initialNetwork = 'all',
   networks: suppliedNetworks,
   toolbar,
-  policy,
+  policy = 'all',
   spotPriceNetwork,
   emptyMessage
 }: {
@@ -131,7 +135,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
       initialNetwork={initialNetwork}
       toItem={toItem}
       isDisabled={row => Boolean(row.disabledReason)}
-      visibility={policy ? { policy, balance: shieldTokenPickerBalance } : undefined}
+      visibility={{ policy, balance: shieldTokenPickerBalance }}
       selectedKey={selectedKey}
       onSelect={onSelect}
       loading={!ready || loading}

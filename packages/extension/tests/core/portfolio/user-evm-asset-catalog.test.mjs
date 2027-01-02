@@ -481,15 +481,10 @@ test('enables an Intents Token with one on-chain inspection and reuses the store
   })
 
   await expect(
-    coordinator.ensure({ chainId: 'eip155:1', contractAddress: CONTRACT, iconUrl })
-  ).resolves.toMatchObject({ assetId: ASSET_ID })
-  expect(metadataRpc.readCount).toBe(3)
-
-  await expect(
     coordinator.ensure({
       chainId: 'eip155:1',
       contractAddress: CONTRACT,
-      expectedSymbol: 'USDC',
+      iconUrl,
       expectedDecimals: 6
     })
   ).resolves.toMatchObject({
@@ -497,12 +492,12 @@ test('enables an Intents Token with one on-chain inspection and reuses the store
     source: 'intents-catalog',
     metadata: { symbol: 'USDT', decimals: 6 }
   })
+  expect(metadataRpc.readCount).toBe(3)
 
   await expect(
     coordinator.ensure({
       chainId: 'eip155:1',
       contractAddress: CONTRACT,
-      expectedSymbol: 'USDT',
       expectedDecimals: 18
     })
   ).rejects.toThrow('Token decimals do not match the Intents catalog')
@@ -536,7 +531,6 @@ test('keeps a manually added Token visible when Intents activates it', async () 
     coordinator.ensure({
       chainId: 'eip155:1',
       contractAddress: CONTRACT,
-      expectedSymbol: 'USDT',
       expectedDecimals: 6
     })
   ).resolves.toBe(manualRecord)

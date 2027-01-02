@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { parseAccountId, parseChainAccountId, type ChainAccountId } from '@/core/accounts/domain'
 import type { AssetId, ChainId } from '@/core/chains/domain'
 import type { AssetRegistry, AssetRegistryEntry, ChainRegistry } from '@/core/chains/registry'
@@ -33,26 +34,6 @@ interface NormalizedSource {
   readonly errorCode?: PortfolioReadErrorCode
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
-
 function addRaw(left: string, right: string): string {
   return (BigInt(left) + BigInt(right)).toString()
 }
@@ -69,6 +50,8 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
     if (amount !== undefined) facets[field] = amount
   }
   const hasAccountBreakdown = first.balance.mainRaw !== undefined
+  let privateOnchainRaw = first.balance.privateOnchainRaw
+  let confidentialRaw = first.balance.confidentialRaw
   let updatedAt = first.balance.updatedAt
   let stale = first.sourceStatus !== 'ready'
   const chainAccountIds = new Set<ChainAccountId>([first.chainAccountId])
@@ -87,6 +70,22 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
         facets[field] = addRaw(facets[field] ?? '0', amount)
       }
     }
+    const hasConfidentialBreakdown =
+      privateOnchainRaw !== undefined && confidentialRaw !== undefined
+    const itemHasConfidentialBreakdown =
+      item.balance.privateOnchainRaw !== undefined && item.balance.confidentialRaw !== undefined
+    if (hasConfidentialBreakdown !== itemHasConfidentialBreakdown) {
+      throw new Error('Portfolio asset confidential balance breakdown is inconsistent')
+    }
+    if (
+      privateOnchainRaw !== undefined &&
+      confidentialRaw !== undefined &&
+      item.balance.privateOnchainRaw !== undefined &&
+      item.balance.confidentialRaw !== undefined
+    ) {
+      privateOnchainRaw = addRaw(privateOnchainRaw, item.balance.privateOnchainRaw)
+      confidentialRaw = addRaw(confidentialRaw, item.balance.confidentialRaw)
+    }
     updatedAt = Math.max(updatedAt, item.balance.updatedAt)
     stale ||= item.sourceStatus !== 'ready'
     chainAccountIds.add(item.chainAccountId)
@@ -101,7 +100,9 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
       spendableRaw,
       availableRaw,
       pendingRaw,
-      ...facets
+      ...facets,
+      ...(privateOnchainRaw === undefined ? {} : { privateOnchainRaw }),
+      ...(confidentialRaw === undefined ? {} : { confidentialRaw })
     }),
     chainAccountIds: Object.freeze([...chainAccountIds]),
     freshness: stale ? 'stale' : 'fresh',

@@ -1,12 +1,18 @@
-import { parseNearAccountId, parseNearBase58, parseNearPublicKey } from '@/core/chains/near'
+import {
+  parseNearAccessKeyListPublicKey,
+  parseNearAccountId,
+  parseNearBase58
+} from '@/core/chains/near'
 
 import {
   NearRpcError,
   type NearAccessKeyPermission,
   type NearAccountSnapshot,
+  type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
   type NearFinalBlockSnapshot,
   type NearFungibleTokenBalanceSnapshot,
+  type NearAccessKeyFeeConfig,
   type NearGasCostComponents,
   type NearNativeTransferCostConfig
 } from './near-rpc-types'
@@ -42,14 +48,6 @@ function invalid(label: string): NearRpcError {
 export function readNearAccountId(value: unknown, label: string): string {
   try {
     return parseNearAccountId(value, label)
-  } catch {
-    throw invalid(label)
-  }
-}
-
-export function readNearPublicKey(value: unknown, label: string): string {
-  try {
-    return parseNearPublicKey(value, label)
   } catch {
     throw invalid(label)
   }
@@ -205,6 +203,60 @@ export function parseNearAccessKeySnapshot(
   })
 }
 
+export const MAXIMUM_NEAR_ACCESS_KEYS = 1024
+export const NEAR_ACCESS_KEY_LIST_PAGE_LIMIT = 100
+
+export function parseNearAccessKeyList(
+  value: unknown,
+  accountId: string
+): NearAccessKeyListSnapshot {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['block_hash', 'block_height', 'keys'], ['last_key']) ||
+    !Array.isArray(value.keys) ||
+    value.keys.length > MAXIMUM_NEAR_ACCESS_KEYS
+  ) {
+    throw invalid('NEAR access key list response')
+  }
+  const keys = value.keys.map(entry => {
+    if (!isRecord(entry) || !hasExactKeys(entry, ['access_key', 'public_key'])) {
+      throw invalid('NEAR access key list entry')
+    }
+    const accessKey = entry.access_key
+    if (!isRecord(accessKey) || !hasExactKeys(accessKey, ['nonce', 'permission'])) {
+      throw invalid('NEAR access key list entry')
+    }
+    if (typeof entry.public_key !== 'string') throw invalid('NEAR access key list public key')
+    let publicKey: string
+    try {
+      publicKey = parseNearAccessKeyListPublicKey(entry.public_key)
+    } catch {
+      throw invalid('NEAR access key list public key')
+    }
+    return Object.freeze({
+      publicKey,
+      nonce: readU64String(accessKey.nonce, 'NEAR access key nonce'),
+      permission: parseNearAccessKeyPermission(accessKey.permission)
+    })
+  })
+  let lastKey: string | undefined
+  if (value.last_key !== undefined) {
+    if (typeof value.last_key !== 'string') throw invalid('NEAR access key list cursor')
+    try {
+      lastKey = parseNearAccessKeyListPublicKey(value.last_key)
+    } catch {
+      throw invalid('NEAR access key list cursor')
+    }
+  }
+  return Object.freeze({
+    accountId,
+    keys: Object.freeze(keys),
+    blockHash: readNearHash(value.block_hash, 'NEAR access key list block hash'),
+    blockHeight: readSafeUnsignedInteger(value.block_height, 'NEAR access key list block height'),
+    ...(lastKey === undefined ? {} : { lastKey })
+  })
+}
+
 export function parseNearFinalBlock(value: unknown): NearFinalBlockSnapshot {
   if (!isRecord(value) || !isRecord(value.header)) throw invalid('NEAR final block response')
   const header = value.header
@@ -228,6 +280,11 @@ function parseGasCostComponents(value: unknown, label: string): NearGasCostCompo
     sendNotSirGas: readU64String(value.send_not_sir, `${label} non-self send gas`),
     sendSirGas: readU64String(value.send_sir, `${label} self send gas`)
   })
+}
+
+function parseFullAccessKeyCost(value: unknown): NearGasCostComponents {
+  if (!isRecord(value)) throw invalid('NEAR add key cost')
+  return parseGasCostComponents(value.full_access_cost, 'NEAR full access key cost')
 }
 
 export function parseNearNativeTransferCostConfig(
@@ -257,6 +314,10 @@ export function parseNearNativeTransferCostConfig(
       value.runtime_config.min_gas_purchase_price,
       'NEAR minimum gas purchase price'
     ),
+    accountCreationChargeRaw: readU128(
+      value.runtime_config.account_creation_charge,
+      'NEAR account creation charge'
+    ),
     storageAmountPerByteRaw: readU128(
       value.runtime_config.storage_amount_per_byte,
       'NEAR storage amount per byte'
@@ -268,7 +329,54 @@ export function parseNearNativeTransferCostConfig(
     transfer: parseGasCostComponents(
       actionCreationConfig.transfer_cost,
       'NEAR transfer action cost'
+    ),
+    createAccount: parseGasCostComponents(
+      actionCreationConfig.create_account_cost,
+      'NEAR create account cost'
+    ),
+    addFullAccessKey: parseFullAccessKeyCost(actionCreationConfig.add_key_cost),
+    functionCall: parseGasCostComponents(
+      actionCreationConfig.function_call_cost,
+      'NEAR function call cost'
+    ),
+    functionCallPerByte: parseGasCostComponents(
+      actionCreationConfig.function_call_cost_per_byte,
+      'NEAR function call cost per byte'
     )
+  })
+}
+
+export function parseNearAccessKeyFeeConfig(
+  value: unknown,
+  expectedChainId: string
+): NearAccessKeyFeeConfig {
+  if (
+    !isRecord(value) ||
+    typeof value.chain_id !== 'string' ||
+    !isRecord(value.runtime_config) ||
+    !isRecord(value.runtime_config.transaction_costs) ||
+    !isRecord(value.runtime_config.transaction_costs.action_creation_config)
+  ) {
+    throw invalid('NEAR protocol configuration response')
+  }
+  if (value.chain_id !== expectedChainId) {
+    throw new NearRpcError('chain-mismatch', 'NEAR RPC endpoint returned the wrong chain')
+  }
+  const transactionCosts = value.runtime_config.transaction_costs
+  const actionCreationConfig = transactionCosts.action_creation_config
+  if (!isRecord(actionCreationConfig)) throw invalid('NEAR action creation configuration')
+  return Object.freeze({
+    chainId: expectedChainId,
+    minGasPurchasePriceRaw: readU128(
+      value.runtime_config.min_gas_purchase_price,
+      'NEAR minimum gas purchase price'
+    ),
+    actionReceiptCreation: parseGasCostComponents(
+      transactionCosts.action_receipt_creation_config,
+      'NEAR action receipt creation cost'
+    ),
+    addFullAccessKey: parseFullAccessKeyCost(actionCreationConfig.add_key_cost),
+    deleteKey: parseGasCostComponents(actionCreationConfig.delete_key_cost, 'NEAR delete key cost')
   })
 }
 
@@ -305,12 +413,24 @@ export function parseNearFunctionCallResult(
   blockHash: string
   blockHeight: number
 } {
-  if (!isRecord(value) || !hasExactKeys(value, ['block_hash', 'block_height', 'logs', 'result'])) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['block_hash', 'block_height', 'logs'], ['result', 'error'])
+  ) {
     throw invalid('NEAR contract view response')
   }
   readLogs(value.logs, 'NEAR contract view logs')
   const blockHash = readNearHash(value.block_hash, 'NEAR contract view block hash')
   const blockHeight = readSafeUnsignedInteger(value.block_height, 'NEAR contract view block height')
+  if (value.error !== undefined) {
+    if (typeof value.error !== 'string' || value.error.length === 0 || value.error.length > 4_096) {
+      throw invalid('NEAR contract view error')
+    }
+    throw new NearRpcError('rpc-error', 'NEAR contract view failed')
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, 'result')) {
+    throw invalid('NEAR contract view response')
+  }
   const decoded = decodeViewResult(value.result, maximumResultBytes)
   try {
     return { value: JSON.parse(decoded), blockHash, blockHeight }

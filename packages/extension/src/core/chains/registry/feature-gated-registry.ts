@@ -92,24 +92,19 @@ export function createAddressGatedChainRegistry(
   })
 }
 
+function registryBuildFlags(registry: ChainRegistry) {
+  const allowedFlags = [...new Set(registry.list().map(chain => chain.featureFlag))]
+  return parseEnabledChainFeatureFlags(__ENABLED_CHAIN_FEATURE_FLAGS__.join(','), allowedFlags)
+}
+
 export function createBuildFeatureGatedChainRegistry(
   registry: ChainRegistry
 ): ReleaseGatedChainRegistry {
-  const allowedFlags = [...new Set(registry.list().map(chain => chain.featureFlag))]
-  const enabledFlags = parseEnabledChainFeatureFlags(
-    __ENABLED_CHAIN_FEATURE_FLAGS__.join(','),
-    allowedFlags
-  )
-  return createFeatureGatedChainRegistry(registry, enabledFlags)
+  return createFeatureGatedChainRegistry(registry, registryBuildFlags(registry))
 }
 
 export function createBuildAddressGatedChainRegistry(
   registry: ChainRegistry
 ): AddressGatedChainRegistry {
-  const allowedFlags = [...new Set(registry.list().map(chain => chain.featureFlag))]
-  const enabledFlags = parseEnabledChainFeatureFlags(
-    __ENABLED_CHAIN_FEATURE_FLAGS__.join(','),
-    allowedFlags
-  )
-  return createAddressGatedChainRegistry(registry, enabledFlags)
+  return createAddressGatedChainRegistry(registry, registryBuildFlags(registry))
 }

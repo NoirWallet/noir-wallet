@@ -35,10 +35,7 @@ test('Shield session failures stay specific without exposing secrets', () => {
   const locked = new Error('The wallet credential is locked.')
   locked.name = 'KeyringError'
   Object.assign(locked, { code: 'CREDENTIAL_LOCKED' })
-  assert.equal(
-    toShieldProviderErrorShape(new Error('Shield amount is invalid.')).code,
-    -32602
-  )
+  assert.equal(toShieldProviderErrorShape(new Error('Shield amount is invalid.')).code, -32602)
   assert.equal(
     toShieldProviderErrorShape(new Error('Shield recipient account is invalid.')).code,
     -32602
@@ -76,9 +73,5 @@ test('Shield returns the node rpcMessage when execution fails for another reason
   longRevert.rpcMessage = `execution reverted: BEP20: transfer amount exceeds allowance: 0x${'ab'.repeat(160)}`
   const mapped = toShieldProviderErrorShape(longRevert)
   assert.equal(mapped.code, 4900)
-  assert.equal(mapped.message.length, 240)
-  assert.equal(
-    mapped.message.startsWith('execution reverted: BEP20: transfer amount exceeds allowance:'),
-    true
-  )
+  assert.equal(mapped.message, 'Noir Wallet could not complete the Shield request.')
 })

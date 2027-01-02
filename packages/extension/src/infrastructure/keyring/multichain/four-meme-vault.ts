@@ -1,7 +1,7 @@
 import { xchacha20poly1305 } from '@noble/ciphers/chacha'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import { argon2id } from 'hash-wasm'
-import type { RawEncryptedVault } from './raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder('utf-8', { fatal: true })

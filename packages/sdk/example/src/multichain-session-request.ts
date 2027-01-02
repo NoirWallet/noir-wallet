@@ -106,7 +106,14 @@ export function buildExampleMultichainSessionRequest(
       ...(wallet.near
         ? {
             [nearChainId]: {
-              methods: ['getAccounts', 'signTransaction', 'requestSignTransactions', 'signMessage'],
+              methods: [
+                'getAccounts',
+                'getNetwork',
+                'signTransaction',
+                'requestSignTransactions',
+                'signAndSendTransaction',
+                'signMessage'
+              ],
               notifications: ['wallet_sessionChanged', 'accountsChanged']
             }
           }

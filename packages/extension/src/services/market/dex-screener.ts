@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import Big from 'big.js'
 import type { TrustedDexScreenerPool } from '@/config/asset-market-sources'
 import { request } from '@/lib/fetch'
@@ -19,12 +20,6 @@ interface RequestOptions {
 type PoolOutcome =
   | { readonly status: 'available'; readonly percent24h: string; readonly priceUsd: string }
   | { readonly status: 'unavailable' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function normalizeRemoteId(value: string): string {
   return /^0x[0-9a-fA-F]+$/.test(value) ? value.toLowerCase() : value

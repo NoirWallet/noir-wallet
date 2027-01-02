@@ -9,18 +9,6 @@ export function normalizeTxHash(hash: string | null | undefined): string {
   return (hash ?? '').trim().toLowerCase()
 }
 
-export function isMultiStepZcashSend(
-  tx: Pick<Transaction, 'type' | 'txHash' | 'chainHashes'>
-): boolean {
-  const chainHashes = tx.chainHashes ?? []
-  return (
-    tx.type === 'send' &&
-    chainHashes.length > 1 &&
-    chainHashes.every(chainHash => chainHash.chain.trim().toLowerCase() === 'zcash') &&
-    normalizeTxHash(chainHashes.at(-1)?.hash) === normalizeTxHash(tx.txHash)
-  )
-}
-
 /**
  * Transparent receives describe the credit side even when a local send shares the txid.
  */

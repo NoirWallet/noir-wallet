@@ -1,12 +1,21 @@
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
-import type { SwapToken } from '@/core/services/intents-api'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { AssetDisplayMetadata } from '@/core/chains/domain'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  decodeNearContractId,
+  isNearBridgeFungibleContract,
+  NEAR_MAINNET_CHAIN_ID,
+  nearOperationProtocolAssetId
+} from '@/core/chains/near/near-portfolio-assets'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { type RheaSwapToken } from '@/services/swap/rhea'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { readPancakeSwapTokens } from '@/services/tokens/pancakeswap'
 import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
 
 export interface InspectedTokenAddress {
   readonly candidate: UserEvmAssetCandidate
@@ -125,6 +134,55 @@ export async function addTokenAddressMatch(match: TokenAddressMatch, signal: Abo
     throw new Error('Token addition returned a different asset')
   }
   return inspected
+}
+
+/** NEP-141 row for the NEAR swap catalog. Native NEAR stays on the display seed. */
+export function toWalletNearQuoteToken(input: {
+  readonly chainId: string
+  readonly reference: string
+  readonly metadata: AssetDisplayMetadata
+  readonly catalogProtocolAssetId?: string | null
+}): RheaSwapToken | null {
+  const chain = RHEA_SWAP_CHAIN_CATALOG.find(
+    candidate => candidate.walletFamily === 'near' && candidate.apiChainId === 'near'
+  )
+  if (
+    !chain ||
+    input.chainId !== NEAR_MAINNET_CHAIN_ID ||
+    !Number.isInteger(input.metadata.decimals) ||
+    input.metadata.decimals < 0 ||
+    input.metadata.decimals > 255 ||
+    !input.metadata.symbol
+  ) {
+    return null
+  }
+  let contractId: string
+  try {
+    contractId = parseNearAccountId(decodeNearContractId(input.reference))
+  } catch {
+    return null
+  }
+  const protocolAssetId = nearOperationProtocolAssetId({
+    contractId,
+    catalogProtocolAssetId: input.catalogProtocolAssetId
+  })
+  if (!protocolAssetId) return null
+  const bridge = isNearBridgeFungibleContract(contractId)
+  return Object.freeze({
+    assetId: protocolAssetId,
+    blockchain: chain.blockchain,
+    contractAddress: contractId,
+    decimals: input.metadata.decimals,
+    icon: input.metadata.iconUrl ?? null,
+    price: 0,
+    priceUpdatedAt: new Date(0).toISOString(),
+    symbol: input.metadata.symbol,
+    rheaChainId: chain.apiChainId,
+    tokenListChainId: chain.tokenListChainId,
+    rheaAddress: bridge ? protocolAssetId : contractId,
+    isNative: false,
+    sources: Object.freeze([])
+  })
 }
 
 export async function inspectTokenAddress(input: {

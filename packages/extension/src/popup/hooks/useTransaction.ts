@@ -1,74 +1,18 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
-import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import type {
-  FundingSource,
-  TransactionType,
-  Transaction,
-  QuoteBinding,
-  Nu8PaymentReview
-} from '@/types/wallet'
-import { WALLET_CONFIG } from '@/config/wallet'
-import type { FeeTier } from '@/config/fee'
-import { getResponseErrorMessage } from '@/lib/errors'
-import { sanitizeMemoForRecipient } from '@/lib/zcash-memo'
-import {
-  getZcashTransactionFailureMessage,
-  waitForZcashTxCompleted
-} from '@/popup/services/zcash-transaction-completion'
-import { TimeoutError } from '@/lib/async-utils'
-import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
-import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { toast } from '@/store/toast-store'
+import { getZcashChainId } from '@/core/chains/registry'
+import { getChainAdapter } from '@/services/chains'
 import {
-  isZcashPreBroadcastError,
-  ZCASH_FEE_QUOTE_EXPIRED,
-  ZCASH_SYNC_REQUIRED
-} from '@/core/zcash/transfer-result'
+  getActiveAccountKey,
+  getZcashAccountChangedMessage
+} from '@/services/chains/zcash/zcash-transfer'
+import type {
+  SendTransactionParams,
+  TransactionResult
+} from '@/services/chains/zcash/zcash-transaction-types'
 
-export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
-
-export interface SendTransactionParams {
-  to: string
-  amount: string
-  from: string
-  fromType: FundingSource
-  txType?: TransactionType
-  memo?: string
-  fee: string
-  /** ZIP-317 marginal fee per action (zatoshis); omitted = standard tier. */
-  marginalFeeZats?: number
-  feeQuoteId?: string
-  feeTier?: FeeTier
-  nu8?: Nu8PaymentReview
-  /** Expired transaction being retried by this send. */
-  replacesTransactionId?: string
-  /** Require this exact account to remain active until the send is dispatched. */
-  expectedAccountKey?: string
-  displayTo?: string
-  quoteBinding?: QuoteBinding
-  monitorParams?: {
-    depositAddress: string
-    tokenInSymbol: string
-    tokenOutSymbol: string
-    amountOut: string
-    actionName: string
-    originChain?: string
-    destinationChain?: string
-  }
-  onCreated?: (transaction: Transaction, accountKey: string) => void
-}
-
-export interface TransactionResult {
-  step: 'success' | 'pending' | 'failed'
-  txHash?: string
-  transactionId?: string
-  accountKey?: string
-  error?: string
-  failureCode?: typeof ZCASH_FEE_QUOTE_EXPIRED
-  timestamp?: number
-}
+export type { SendTransactionParams, TransactionResult }
 
 type SendOutcome = TransactionResult | { step: 'sync-required' }
 
@@ -76,16 +20,6 @@ interface SendAttempt {
   dismissNotice?: () => void
 }
 
-function getActiveAccountKey(): string | null {
-  const { currentNetwork, currentWalletId, currentAccountId } = useWalletStore.getState()
-  return currentWalletId && currentAccountId
-    ? buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
-    : null
-}
-
-/**
- * Hook for managing transaction lifecycle: create -> send -> update status
- */
 export function useTransaction() {
   const network = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -102,226 +36,49 @@ export function useTransaction() {
 
   const sendTransaction = useCallback(
     async (params: SendTransactionParams): Promise<SendOutcome> => {
-      const {
-        to,
-        amount,
-        from,
-        fromType,
-        txType = 'send',
-        memo: _memo,
-        fee,
-        marginalFeeZats,
-        feeQuoteId,
-        feeTier,
-        nu8,
-        replacesTransactionId,
-        expectedAccountKey,
-        displayTo,
-        quoteBinding,
-        monitorParams,
-        onCreated
-      } = params
-      const accountChangedMessage = replacesTransactionId
-        ? 'Account changed. Reopen Speed Up.'
-        : 'Account changed. Review again.'
-      const memo = _memo ?? ''
-      const onChainMemo = sanitizeMemoForRecipient(to, _memo)
-
       clearSyncNotice()
       const attempt: SendAttempt = {}
       activeAttempt.current = attempt
-
-      if (expectedAccountKey) {
-        if (getActiveAccountKey() !== expectedAccountKey) {
-          return { step: 'failed', error: accountChangedMessage }
-        }
-        try {
-          await rehydrateWalletStore()
-        } catch {
-          return { step: 'failed', error: 'Unable to verify the active account. Please try again.' }
-        }
+      const selection = {
+        currentNetwork: network,
+        currentWalletId,
+        currentAccountId,
+        readSelection: useWalletStore.getState,
+        refreshSelection: rehydrateWalletStore
       }
-      const activeAtStart = expectedAccountKey ? useWalletStore.getState() : null
-      const capturedNetwork = activeAtStart?.currentNetwork ?? network
-      const capturedWalletId = activeAtStart?.currentWalletId ?? currentWalletId
-      const capturedAccountId = activeAtStart?.currentAccountId ?? currentAccountId
-      if (!capturedWalletId || !capturedAccountId) {
+      const accountKey = getActiveAccountKey(selection)
+      const accountChanged = {
+        step: 'failed',
+        error: getZcashAccountChangedMessage(params)
+      } as const
+      if (params.expectedAccountKey && params.expectedAccountKey !== accountKey)
+        return accountChanged
+      if (!currentWalletId || !currentAccountId)
         return { step: 'failed', error: 'No active account selected' }
+      if (getActiveAccountKey(selection.readSelection()) !== accountKey) return accountChanged
+
+      const adapter = await getChainAdapter({
+        family: 'zcash',
+        chainId: getZcashChainId(network),
+        walletId: currentWalletId,
+        accountId: currentAccountId
+      }).catch(() => null)
+      if (getActiveAccountKey(selection.readSelection()) !== accountKey) return accountChanged
+      if (!adapter)
+        return { step: 'failed', error: 'Unable to verify the active account. Please try again.' }
+      if (!adapter.transaction)
+        return { step: 'failed', error: 'Transfer unavailable for this account and network' }
+
+      const transfer = adapter.transaction.buildTransaction(params, selection)
+      const result = await adapter.transaction.sendTransaction(transfer)
+      if (result.step !== 'sync-required') return result
+      if (
+        activeAttempt.current === attempt &&
+        getActiveAccountKey(useWalletStore.getState()) === result.accountKey
+      ) {
+        attempt.dismissNotice = toast.info('No funds sent. Confirm again after Zcash syncs.')
       }
-
-      const accountKey = buildAccountKey(capturedNetwork, capturedWalletId, capturedAccountId)
-      if (expectedAccountKey && accountKey !== expectedAccountKey) {
-        return { step: 'failed', error: accountChangedMessage }
-      }
-      let tx: Transaction | undefined
-      try {
-        const response: unknown = await chrome.runtime.sendMessage({
-          type: 'ADD_TRANSACTION',
-          accountKey,
-          transaction: {
-            txHash: '',
-            status: 'pending',
-            type: txType,
-            amount,
-            to: displayTo || to,
-            from,
-            fromType,
-            memo,
-            fee,
-            timestamp: Date.now(),
-            network: capturedNetwork,
-            notified: false,
-            ...(replacesTransactionId ? { replacesTransactionId } : {}),
-            ...(quoteBinding ? { quoteBinding } : {}),
-            ...(nu8 ? { nu8 } : {}),
-            ...(nu8 && quoteBinding?.provider === 'rhea-cross-chain-dex'
-              ? { depositAddress: to }
-              : monitorParams?.depositAddress
-                ? { depositAddress: monitorParams.depositAddress }
-                : {})
-          }
-        })
-
-        if (!isValidAddTransactionResponse(response)) {
-          throw new Error(getResponseErrorMessage(response) ?? 'Failed to add transaction')
-        }
-
-        const recordedTx = response.transaction
-        tx = recordedTx
-        if (expectedAccountKey) {
-          if (getActiveAccountKey() !== expectedAccountKey) {
-            throw new Error(accountChangedMessage)
-          }
-          await rehydrateWalletStore()
-          if (getActiveAccountKey() !== expectedAccountKey) {
-            throw new Error(accountChangedMessage)
-          }
-        }
-        onCreated?.(recordedTx, accountKey)
-
-        const completion = waitForZcashTxCompleted(
-          accountKey,
-          recordedTx.id,
-          WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS.TRANSACTION,
-          () =>
-            chrome.runtime.sendMessage({
-              type: 'BACKGROUND_ZCASH_TX',
-              action: 'send',
-              walletId: capturedWalletId,
-              accountId: capturedAccountId,
-              accountKey,
-              transactionId: recordedTx.id,
-              txType,
-              sendParams: nu8
-                ? { to, amount, fundingSource: fromType }
-                : { to, amount, memo: onChainMemo, fundingSource: fromType },
-              ...(nu8 ? { nu8 } : {}),
-              marginalFeeZats,
-              feeQuoteId,
-              feeTier,
-              monitorParams:
-                !nu8 && monitorParams
-                  ? {
-                      depositAddress: monitorParams.depositAddress,
-                      tokenInSymbol: monitorParams.tokenInSymbol,
-                      tokenOutSymbol: monitorParams.tokenOutSymbol,
-                      amountIn: amount,
-                      amountOut: monitorParams.amountOut,
-                      actionName: monitorParams.actionName,
-                      originChain: monitorParams.originChain,
-                      destinationChain: monitorParams.destinationChain
-                    }
-                  : undefined
-            })
-        )
-        const { txHash } = await completion
-
-        try {
-          zcashWalletRuntimeClient.requestSync()
-        } catch {
-          // A later scheduled sync can still reconcile the broadcast.
-        }
-
-        return {
-          step: 'success',
-          txHash,
-          transactionId: tx.id,
-          accountKey,
-          timestamp: tx.timestamp
-        }
-      } catch (err) {
-        const persisted = tx
-          ? await useAccountDataStore
-              .getState()
-              .reloadTransactions(accountKey)
-              .then(() =>
-                useAccountDataStore
-                  .getState()
-                  .getTransactions(accountKey)
-                  .find(record => record.id === tx?.id)
-              )
-              .catch(() => undefined)
-          : undefined
-        if (
-          tx &&
-          persisted?.txHash &&
-          (!persisted.submissionUnknown ||
-            persisted.status === 'success' ||
-            persisted.status === 'relay_confirmed')
-        ) {
-          return {
-            step: 'success',
-            txHash: persisted.txHash,
-            transactionId: tx.id,
-            accountKey,
-            timestamp: tx.timestamp
-          }
-        }
-        if (
-          tx &&
-          persisted?.status !== 'failed' &&
-          (err instanceof TimeoutError ||
-            (persisted?.submissionUnknown &&
-              (persisted.status === 'pending' || persisted.status === 'confirming')))
-        ) {
-          return {
-            step: 'pending',
-            error: TRANSACTION_PENDING_MESSAGE,
-            transactionId: tx.id,
-            accountKey,
-            timestamp: tx.timestamp
-          }
-        }
-        if (isZcashPreBroadcastError(err)) {
-          if (err.code === ZCASH_SYNC_REQUIRED) {
-            if (activeAttempt.current === attempt && getActiveAccountKey() === accountKey) {
-              attempt.dismissNotice = toast.info('No funds sent. Confirm again after Zcash syncs.')
-            }
-            return { step: 'sync-required' }
-          }
-          return { step: 'failed', error: err.message, failureCode: err.code, accountKey }
-        }
-        console.error('Transaction failed:', err)
-        const errorMessage =
-          expectedAccountKey && err instanceof Error && err.message === accountChangedMessage
-            ? err.message
-            : getZcashTransactionFailureMessage(err)
-
-        if (tx)
-          await chrome.runtime
-            .sendMessage({
-              type: 'UPDATE_TRANSACTION',
-              accountKey,
-              transactionId: tx.id,
-              updates: {
-                status: 'failed',
-                notified: true
-              }
-            })
-            .catch(() => {})
-
-        return { step: 'failed', error: errorMessage, transactionId: tx?.id, accountKey }
-      }
+      return { step: 'sync-required' }
     },
     [network, currentWalletId, currentAccountId, clearSyncNotice]
   )

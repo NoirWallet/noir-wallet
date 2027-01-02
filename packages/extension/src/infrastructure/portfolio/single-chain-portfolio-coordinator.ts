@@ -1,24 +1,20 @@
 import { loadActiveReceiveWalletSet } from '@/core/accounts/application'
 import { chainAccountsEqual, type ChainAccount } from '@/core/accounts/domain'
-import type { AddressGatedChainRegistry, AssetRegistry } from '@/core/chains/registry'
+import type { AddressGatedChainRegistry, AssetRegistry, ChainFamily } from '@/core/chains/registry'
 import {
   buildPortfolioReadModel,
   type PortfolioReadModel,
   type PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import { DedupPromise } from '@/lib/async-utils'
-import type {
-  PortfolioCacheRepository,
-  StorageV2GenerationId,
-  StorageV2ReadRepository
-} from '@/ports/repositories'
+import type { PortfolioCacheRepository } from '@/core/portfolio/portfolio-cache-repository'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 
 type SingleChainPortfolioStorageRepository = Pick<
   StorageV2ReadRepository,
   'getActivePointer' | 'getSnapshot'
 >
-
-export type AddressOnlyPortfolioFamily = 'solana' | 'near'
 
 export interface ActiveSingleChainPortfolioSource {
   readonly generationId: StorageV2GenerationId
@@ -38,13 +34,13 @@ export interface SingleChainPortfolioCoordinatorOptions {
   readonly chains: AddressGatedChainRegistry
   readonly assets: AssetRegistry
   readonly chainId: string
-  readonly family: AddressOnlyPortfolioFamily
+  readonly family: ChainFamily
   readonly isNetworkEnabled?: (
     scope: {
       readonly keyDomainId: ChainAccount['scope']['keyDomainId']
       readonly accountId: ChainAccount['scope']['accountId']
     },
-    family: AddressOnlyPortfolioFamily,
+    family: ChainFamily,
     chainId: string
   ) => boolean | Promise<boolean>
   readonly readSource: (

@@ -3,16 +3,16 @@ import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { submitApprovalWindow } from '@/popup/services/approval-submit'
-import { downloadTextFile } from '@/popup/services/download-file'
-import { getPrivateKeyExportErrorMessage } from '@/popup/services/private-key-export'
-import { taskRequestLine } from '@/popup/services/task-authorizations'
+import { submitApprovalWindow } from '@/services/dapp/approval-submit'
+import { downloadTextFile } from '@/popup/lib/download-file'
+import { getPrivateKeyExportErrorMessage } from '@/services/wallet/private-key-export'
+import { taskRequestLine } from '@/services/task/task-authorizations'
 import {
   filePasswordProblem,
   readTaskKeyExportView,
   readTaskKeyFile,
   taskKeyFileName
-} from '@/popup/services/task-key-export'
+} from '@/services/task/task-key-export'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -24,6 +24,7 @@ interface TaskKeyExportApprovalProps {
   readonly data: unknown
   readonly domain: string
   readonly pageUrl: string
+  readonly favicon?: string
   readonly requestId: string
   readonly onCancel: () => void
 }
@@ -168,7 +169,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
       saveFile(file)
       setExported(file)
     } catch (reason) {
-      setError(getPrivateKeyExportErrorMessage(reason))
+      setError(getPrivateKeyExportErrorMessage(reason, t))
       setBusy(false)
     }
   }
@@ -203,6 +204,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={t('tasks.exportKeys')}
           description={view ? taskRequestLine(view, 'BSC', t) : t('tasks.reviewRequest')}
           tone="caution"

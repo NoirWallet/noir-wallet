@@ -1,12 +1,12 @@
 import { useTranslation } from '@/i18n'
-import { formatSortAddress } from '@/lib/format'
-import { localizeGasStationMessage } from '../localize'
 import { Button } from '@/popup/components/ui/button'
 import { GasStationReviewRow } from '../components/review-row'
-import type { WithdrawalIntent } from '../hooks/use-withdraw'
+import type { WithdrawalIntent } from '@/core/gas-station/asset-withdrawal-intent'
 
 interface GasStationWithdrawReviewProps {
   intent: WithdrawalIntent
+  symbol: string
+  chainLabel: string
   estimatedReceive: string | null
   busy: boolean
   retryPending: boolean
@@ -17,6 +17,8 @@ interface GasStationWithdrawReviewProps {
 
 export function GasStationWithdrawReview({
   intent,
+  symbol,
+  chainLabel,
   estimatedReceive,
   busy,
   retryPending,
@@ -44,19 +46,24 @@ export function GasStationWithdrawReview({
             estimatedReceive
               ? t('gasStation.receiveOnChain', {
                   amount: estimatedReceive,
-                  chain: intent.chain.toUpperCase()
+                  chain: chainLabel
                 })
               : t('gasStation.tokenOnChain', {
-                  token: intent.token,
-                  chain: intent.chain.toUpperCase()
+                  token: symbol,
+                  chain: chainLabel
                 })
           }
         />
-        <GasStationReviewRow label={t('send.to')} value={formatSortAddress(intent.recipient)} />
+        <GasStationReviewRow label={t('send.to')} value={intent.recipient} />
       </dl>
+      {'asset_id' in intent && (
+        <p className="mt-3 text-sm leading-5 text-[#A7A9AF]">
+          {t('gasStation.withdrawalMemoWarning')}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-          {localizeGasStationMessage(error, t)}
+          {error}
         </p>
       )}
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2.5">

@@ -12,7 +12,7 @@ export interface GuideLink {
 
 /**
  * Moving ZEC to a Quantum-Safe address. Words between asterisks are the wallet's own
- * (packages/extension, QuantumSafeMigration.tsx and its i18n messages); the panel sets them bold.
+ * (packages/extension, pages/transactions/quantum-safe/ and its i18n messages); the panel sets them bold.
  */
 export const ZEC_STEPS: readonly string[] = [
   'Open Noir 2.2.1 or later. Select *Public* for transparent ZEC. Select *Shield* only if you accept that the amount you move will be public.',
@@ -31,9 +31,10 @@ export const ZEC_GUIDES: readonly GuideLink[] = [
   { label: 'Check your sync progress', path: 'wallet-guide/install-and-setup/#synchronization' }
 ]
 
-/** The guide's page for an EVM network in Noir; null for Zcash (above) and for one not in Noir yet */
+/** The guide's page for a network in Noir; null for Zcash (above) and for one not in Noir yet */
 export function chainGuide(id: string): string | null {
   if (SWAP_CHAINS.includes(id)) return 'wallet-guide/swap/#choose-assets-and-amount'
   if (id === 'zcash' || !NOIR_CHAINS.includes(id)) return null
+  if (id === 'near') return 'wallet-guide/send-and-receive/#send-and-receive-near'
   return 'wallet-guide/send-and-receive/#send-and-receive-evm-assets'
 }

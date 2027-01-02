@@ -1,15 +1,19 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
-import type {
-  RheaSwapProviderView,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/core/services/rhea-swap'
+import type { RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapProviderView } from '@/core/swap/rhea-quote-view'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import {
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/services/swap/swap-quote-error-message'
 import { localizedQuoteAction, insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
+import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { TransactionReviewView } from './TransactionReviewView'
@@ -34,6 +38,7 @@ export function CrossChainSendReviewView({
   submitting,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   cancelDisabled,
   reviewedQuoteReady,
   quoteExpired,
@@ -42,6 +47,8 @@ export function CrossChainSendReviewView({
   transferPreparationError,
   insufficientFunds,
   insufficientSymbol = source.symbol,
+  feeBlocked = false,
+  feeNotice,
   onRefresh,
   onAccept,
   onRetryPreparation,
@@ -67,6 +74,7 @@ export function CrossChainSendReviewView({
   readonly submitting?: boolean
   readonly submissionTitle?: string
   readonly submissionDescription?: string
+  readonly submissionAmount?: GasStationSubmissionAmount
   readonly cancelDisabled?: boolean
   readonly reviewedQuoteReady: boolean
   readonly quoteExpired: boolean
@@ -75,6 +83,10 @@ export function CrossChainSendReviewView({
   readonly transferPreparationError: string | null
   readonly insufficientFunds: boolean
   readonly insufficientSymbol?: string
+  /** Fee payer is still loading or cannot cover the network fee. */
+  readonly feeBlocked?: boolean
+  /** Balance notice for the selected fee payer (native token or Gas Station). */
+  readonly feeNotice?: string | null
   readonly onRefresh: () => void
   readonly onAccept: () => void
   readonly onRetryPreparation: () => void
@@ -82,6 +94,12 @@ export function CrossChainSendReviewView({
   readonly onConfirm: () => void
 }) {
   const { t } = useTranslation()
+  const nearBalanceShortage = transferPreparationError
+    ? readNearBalanceShortage(transferPreparationError)
+    : null
+  const awaitingBroadcast = Boolean(
+    transferPreparationError && isSwapAwaitingBroadcastMessage(transferPreparationError)
+  )
   const primaryAction = localizedQuoteAction(t, {
     confirmLabel: combinedNetworkFee
       ? t('send.approveAndSend')
@@ -89,18 +107,20 @@ export function CrossChainSendReviewView({
         ? t('swap.approveToken')
         : t('send.confirmSend'),
     onConfirm,
-    confirmDisabled: !reviewedQuoteReady || Boolean(transferPreparationError) || insufficientFunds,
-    refresh: transferPreparationError
-      ? { onClick: onRetryPreparation, retry: true }
-      : !reviewedQuoteReady
-        ? { onClick: onRefresh }
-        : undefined,
+    confirmDisabled:
+      !reviewedQuoteReady || Boolean(transferPreparationError) || insufficientFunds || feeBlocked,
+    refresh: awaitingBroadcast
+      ? undefined
+      : transferPreparationError && !nearBalanceShortage
+        ? { onClick: onRetryPreparation, retry: true }
+        : !reviewedQuoteReady && !nearBalanceShortage
+          ? { onClick: onRefresh }
+          : undefined,
     accept: quoteAcceptanceLabel ? { label: quoteAcceptanceLabel, onClick: onAccept } : undefined
   })
   return (
     <TransactionReviewView
-      title={t('send.reviewSend')}
-      showTitle={false}
+      title={approval && !combinedNetworkFee ? t('swap.tokenApproval') : t('send.confirmSend')}
       variant="figma"
       asset={{
         assetId: source.assetId,
@@ -143,7 +163,7 @@ export function CrossChainSendReviewView({
           ) : reviewedQuoteReady ? (
             <AmountDisplay
               value={formatBaseUnitDecimalAmount(review.estimatedOut, destination.decimals)}
-              symbol={formatSymbol(destination.symbol)}
+              symbol={formatSwapReceiveSymbol(destination)}
             />
           ) : (
             t('portfolio.unavailable')
@@ -236,7 +256,10 @@ export function CrossChainSendReviewView({
       quoteChanges={reviewedQuoteReady ? quoteChanges : undefined}
       error={
         transferPreparationError ? (
-          <TransactionNotice message={transferPreparationError} />
+          <TransactionNotice
+            message={presentNearBalanceShortage(transferPreparationError, t)}
+            tone={nearBalanceShortage ? 'warning' : 'error'}
+          />
         ) : !isPreparingReview && !reviewedQuoteReady ? (
           <TransactionNotice
             message={t(quoteExpired ? 'swap.quoteExpired' : 'swap.quoteUnavailable')}
@@ -244,6 +267,8 @@ export function CrossChainSendReviewView({
           />
         ) : insufficientFunds ? (
           <TransactionNotice message={insufficientBalanceLabel(t, insufficientSymbol)} />
+        ) : feeNotice ? (
+          <TransactionNotice tone="warning" message={feeNotice} />
         ) : undefined
       }
       {...primaryAction}
@@ -252,6 +277,7 @@ export function CrossChainSendReviewView({
       submitting={submitting ?? isSending}
       submissionTitle={submissionTitle}
       submissionDescription={submissionDescription}
+      submissionAmount={submissionAmount}
       cancelDisabled={cancelDisabled}
       onCancel={onCancel}
     />

@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { createChainReads } from '../../../src/services/chains/chain-reads.ts'
+import { createEvmWalletClient } from '../../../src/services/chains/evm/evm-wallet-client.ts'
 
 import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
 import {
@@ -12,16 +14,17 @@ import {
   formatActivityNotification,
   resolveActivityNotification
 } from '../../../src/core/activity/activity-notification.ts'
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
+import { getZcashChainId, parseChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseKeyDomainId } from '../../../src/core/keyring/domain/index.ts'
 import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
+import { DEFAULT_NETWORK } from '../../../src/infrastructure/chains/runtime-network-mode.ts'
 import {
   filterActivityItems,
   groupActivityItemsByDate
-} from '../../../src/popup/services/activity-list-model.ts'
+} from '../../../src/services/activity/activity-list-model.ts'
 
 const scope = {
   keyDomainId: parseKeyDomainId('key-domain:activity'),
@@ -37,6 +40,12 @@ const zecAssetId = `${zcashChainId}/slip44:133`
 const btcAssetId = `${bitcoinChainId}/slip44:0`
 const evmHash = `0x${'A'.repeat(64)}`
 const peaAddress = '0x9999999999999999999999999999999999999999'
+const nearChainId = parseChainId('near:mainnet').id
+const nearPea = '3'.repeat(64)
+const nearMain = '9'.repeat(64)
+const nearUsdtAssetId = `${nearChainId}/nep141:usdt.tether-token.near`
+const nearWithdrawHash = 'A'.repeat(44)
+const nearReceiptHash = 'Gd18Na5zUyecR8qBdfe7afFP47d7EvLq55pmM3NjcRfX'
 
 test('Activity notifications baseline historical receipts and deduplicate route payouts', () => {
   const receipt = (id, status, hash, createdAt) => ({
@@ -202,6 +211,57 @@ function graph({
     ]
   }
 }
+
+test('chain Activity rejects a substituted scope and returns only exact IDs on the bound chain', async t => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+  t.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  const local = graph()
+  const other = graph({
+    id: 'transaction:other-chain',
+    chainId: arbitrumChainId,
+    assetId: `${arbitrumChainId}/slip44:60`
+  })
+  let model = buildActivityReadModel({ scope, localGraphs: [local, other] })
+  const messages = []
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        messages.push(message)
+        return { result: model }
+      }
+    }
+  }
+  const accountScope = { walletId: scope.keyDomainId, accountId: scope.accountId, mode: 'private' }
+  const { activity } = createChainReads({ ...accountScope, chainId: evmChainId })
+  const otherNetwork = DEFAULT_NETWORK === 'mainnet' ? 'testnet' : 'mainnet'
+  const unsupported = createChainReads({ ...accountScope, chainId: getZcashChainId(otherNetwork) })
+  await expect(unsupported.activity.getHistory()).resolves.toBeNull()
+  await expect(unsupported.balance.getBalance()).resolves.toBeNull()
+  expect(messages).toEqual([])
+  await expect(activity.getHistory()).resolves.toMatchObject({ items: [{ id: local.root.id }] })
+  expect(messages[0]).toEqual({
+    type: 'GET_ACTIVITY',
+    action: 'read',
+    executionMode: 'private',
+    chainIds: [evmChainId]
+  })
+  await expect(activity.getTransaction(local.root.id)).resolves.toMatchObject({ id: local.root.id })
+  await expect(activity.getTransaction(other.root.id)).resolves.toBeNull()
+  await expect(activity.getTransaction(evmHash)).resolves.toBeNull()
+
+  const foreignScope = { ...scope, keyDomainId: 'key-domain:other' }
+  model = buildActivityReadModel({
+    scope: foreignScope,
+    localGraphs: [{ ...local, root: { ...local.root, scope: foreignScope } }]
+  })
+  await expect(activity.getHistory()).resolves.toBeNull()
+  await expect(activity.getTransaction(local.root.id)).resolves.toBeNull()
+})
 
 function supplemental({
   id,
@@ -401,7 +461,55 @@ test.describe('Activity read model', () => {
     })
   })
 
-  test('shows the confirmed EVM speed-up fee limit on the original activity', () => {
+  test('maps wallet-v2 approve activity with spender and amount decoded from local calldata', () => {
+    const token = `0x${'3'.repeat(40)}`
+    const spender = `0x${'4'.repeat(40)}`
+    const sender = `0x${'1'.repeat(40)}`
+    const input = `0x095ea7b3${spender.slice(2).padStart(64, '0')}${'1'.padStart(64, '0')}`
+    const value = graph({ id: 'transaction:approve' })
+    value.root.kind = 'approve'
+    value.root.intent = {
+      schemaVersion: 1,
+      direction: 'contract',
+      sender: { chainId: evmChainId, address: sender },
+      recipient: { chainId: evmChainId, address: token },
+      evm: {
+        schemaVersion: 1,
+        nonce: '7',
+        maxFeePerGasWei: '100',
+        maxPriorityFeePerGasWei: '1',
+        gasLimit: '21000',
+        methodSelector: '0x095ea7b3',
+        unsignedTransaction: {
+          type: 'eip1559',
+          chainId: '1',
+          nonce: '7',
+          maxFeePerGas: '100',
+          maxPriorityFeePerGas: '1',
+          gasLimit: '21000',
+          to: token,
+          value: '0',
+          input,
+          accessList: []
+        }
+      }
+    }
+
+    const item = mapTransactionGraphToActivityItem(value)
+    expect(item.kind).toBe('approve')
+    expect(item.snapshot.evmApproval).toEqual({
+      schemaVersion: 1,
+      spender,
+      amountRaw: '1'
+    })
+    expect(value.root.intent.evmApproval).toBeUndefined()
+
+    delete value.root.intent.evm.methodSelector
+    value.root.intent.evm.unsignedTransaction.input = '0x'
+    expect(mapTransactionGraphToActivityItem(value).snapshot.evmApproval).toBeUndefined()
+  })
+
+  test('shows the confirmed EVM speed-up fee limit on the original activity', async () => {
     const original = graph({ id: 'transaction:speed-up-original' })
     const replacementHash = `0x${'b'.repeat(64)}`
     const sender = '0x1111111111111111111111111111111111111111'
@@ -432,6 +540,7 @@ test.describe('Activity read model', () => {
         unsignedTransaction: unsigned
       }
     }
+    const submitted = structuredClone(original)
     original.root.status = 'final'
     original.segments[0].status = 'final'
     original.segments[0].evidence.replacementTransactionHash = replacementHash
@@ -473,6 +582,23 @@ test.describe('Activity read model', () => {
     expect(item?.id).toBe(original.root.id)
     expect(item?.snapshot?.primaryAmount).toEqual(original.root.intent.primaryAmount)
     expect(original.root.intent.feeLimit.amountRaw).toBe('2100000')
+    const readResult = result =>
+      createEvmWalletClient(async () => ({ result })).getTransferActivity(submitted)
+    await expect(readResult(model)).resolves.toMatchObject({
+      status: 'final',
+      transactionHash: evmHash,
+      replacementTransactionHash: replacementHash,
+      replacementFeeLimit: { assetId: ethAssetId, amountRaw: '2520000' }
+    })
+    const changedValue = structuredClone(model)
+    changedValue.items[0].snapshot.evm.unsignedTransaction.value = '101'
+    const changedFee = structuredClone(model)
+    changedFee.items[0].snapshot.feeLimit.amountRaw = '2520001'
+    const missingReplacement = structuredClone(model)
+    delete missingReplacement.items[0].segments[0].evidence.replacementTransactionHash
+    for (const invalid of [changedValue, changedFee, missingReplacement]) {
+      await expect(readResult(invalid)).rejects.toMatchObject({ code: 'invalid-response' })
+    }
     expect(
       parseActivityReadModel(structuredClone(model)).items.find(
         candidate => candidate.id === original.root.id
@@ -513,6 +639,137 @@ test.describe('Activity read model', () => {
     expect(model.items.find(item => item.id === 'transaction:private')?.accountMode).toBe('private')
     expect(model.items.find(item => item.id === 'rpc:evm:private')?.accountMode).toBe('private')
     expect(model.items.find(item => item.id === 'transaction:main')?.accountMode).toBeUndefined()
+    expect(parseActivityReadModel(structuredClone(model))).toEqual(model)
+  })
+
+  test('attributes a NEAR Incognito direct withdrawal to Incognito and keeps the public receipt', () => {
+    const withdrawal = graph({
+      id: 'transaction:near-incognito-withdraw',
+      chainId: nearChainId,
+      assetId: nearUsdtAssetId,
+      hash: nearWithdrawHash,
+      updatedAt: 1_200
+    })
+    withdrawal.root.intent = {
+      ...withdrawal.root.intent,
+      counterAmount: { assetId: nearUsdtAssetId, amountRaw: '154600' },
+      sender: { chainId: nearChainId, address: nearPea },
+      recipient: { chainId: nearChainId, address: nearMain },
+      protocol: {
+        schemaVersion: 1,
+        provider: 'rhea-cross-chain-dex',
+        kind: 'swap',
+        userAction: 'transfer',
+        quoteHandle: 'quote-near-withdraw',
+        executionId: 'execution-near-withdraw',
+        router: 'near-intents',
+        sourceTarget: 'source-near-withdraw',
+        sender: nearPea,
+        originAmountRaw: '155000',
+        expiresAt: 1_900_000_000_000,
+        isCrossChain: false,
+        origin: {
+          chainId: nearChainId,
+          assetId: nearUsdtAssetId,
+          protocolChainId: 'near',
+          protocolAssetId: 'nep141:usdt.tether-token.near'
+        },
+        destination: {
+          chainId: nearChainId,
+          assetId: nearUsdtAssetId,
+          protocolChainId: 'near',
+          protocolAssetId: 'nep141:usdt.tether-token.near',
+          recipient: nearMain,
+          expectedAmountRaw: '154600',
+          minimumAmountRaw: '154000'
+        }
+      }
+    }
+    const publicSend = graph({
+      id: 'transaction:near-public-send',
+      chainId: nearChainId,
+      assetId: nearUsdtAssetId,
+      hash: 'public-near-send-hash',
+      updatedAt: 1_100
+    })
+    publicSend.root.intent.sender = { chainId: nearChainId, address: nearMain }
+    const privateIndexer = {
+      ...supplemental({
+        id: 'rpc:near:private:withdraw',
+        source: 'rpc',
+        chainId: nearChainId,
+        assetId: nearUsdtAssetId,
+        hash: nearWithdrawHash,
+        createdAt: 1_100,
+        updatedAt: 1_400
+      }),
+      accountMode: 'private',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: nearUsdtAssetId, amountRaw: '155000' },
+        sender: { chainId: nearChainId, address: nearPea },
+        recipient: { chainId: nearChainId, address: '68c8e6306188817.near' }
+      }
+    }
+    const publicSameHash = supplemental({
+      id: 'rpc:near:public:same-hash',
+      source: 'rpc',
+      chainId: nearChainId,
+      assetId: nearUsdtAssetId,
+      hash: nearWithdrawHash,
+      createdAt: 1_300,
+      updatedAt: 1_300
+    })
+    const publicReceipt = supplemental({
+      id: 'rpc:near:public:receipt',
+      source: 'rpc',
+      chainId: nearChainId,
+      assetId: nearUsdtAssetId,
+      hash: nearReceiptHash,
+      createdAt: 1_500,
+      updatedAt: 1_500
+    })
+
+    expect(() =>
+      buildActivityReadModel({
+        scope,
+        localGraphs: [],
+        privateExecutionAddresses: ['alice.near']
+      })
+    ).toThrow(/Invalid Activity Private Execution Address set/)
+
+    const model = buildActivityReadModel({
+      scope,
+      localGraphs: [withdrawal, publicSend],
+      supplementalItems: [privateIndexer, publicSameHash, publicReceipt],
+      privateExecutionAddresses: [nearPea]
+    })
+    const selection = { items: model.items, selectedChainIds: [nearChainId] }
+
+    expect(model.items.map(item => item.id)).toEqual([
+      'rpc:near:public:receipt',
+      'rpc:near:public:same-hash',
+      'transaction:near-incognito-withdraw',
+      'transaction:near-public-send'
+    ])
+    expect(
+      model.items.find(item => item.id === 'transaction:near-incognito-withdraw')
+    ).toMatchObject({
+      source: 'wallet-v2',
+      accountMode: 'private'
+    })
+    expect(
+      model.items.find(item => item.id === 'transaction:near-public-send')?.accountMode
+    ).toBeUndefined()
+    expect(filterActivityItems({ ...selection, domain: 'private' }).map(item => item.id)).toEqual([
+      'transaction:near-incognito-withdraw'
+    ])
+    expect(filterActivityItems({ ...selection, domain: 'public' }).map(item => item.id)).toEqual([
+      'rpc:near:public:receipt',
+      'rpc:near:public:same-hash',
+      'transaction:near-public-send'
+    ])
     expect(parseActivityReadModel(structuredClone(model))).toEqual(model)
   })
 
@@ -1039,6 +1296,56 @@ test.describe('Activity read model', () => {
           .sort()
       ).toEqual([credit.id, second.id, debit.id])
     }
+  })
+
+  test('keeps a wallet NEAR swap ahead of an indexer swap with the same origin hashes', () => {
+    const hashes = ['FSR2nearOrigin', 'GiZynearOrigin', '63eznearOrigin']
+    const segments = source =>
+      hashes.map((hash, index) => ({
+        id: `${source}:origin:${index}`,
+        role: 'origin',
+        target: { kind: 'onchain', chainId: nearChainId },
+        status: 'final',
+        evidence: { transactionHash: hash }
+      }))
+    const snapshot = {
+      schemaVersion: 1,
+      direction: 'outgoing',
+      primaryAmount: { assetId: `${nearChainId}/slip44:397`, amountRaw: '500' },
+      counterAmount: { assetId: nearUsdtAssetId, amountRaw: '10' }
+    }
+    const wallet = {
+      id: 'transaction:near-batch-swap',
+      source: 'wallet-v2',
+      scope,
+      kind: 'swap',
+      status: 'final',
+      snapshot,
+      segments: segments('wallet'),
+      completeness: 'complete',
+      createdAt: 2_000,
+      updatedAt: 2_000
+    }
+    const indexed = {
+      ...wallet,
+      id: 'rpc:near:63eznearOrigin',
+      source: 'rpc',
+      segments: segments('rpc'),
+      createdAt: 2_100,
+      updatedAt: 2_100
+    }
+    const model = buildActivityReadModel({
+      scope,
+      localGraphs: [],
+      supplementalItems: [indexed, wallet]
+    })
+
+    expect(model.items).toHaveLength(1)
+    expect(model.items[0]).toMatchObject({
+      id: 'transaction:near-batch-swap',
+      source: 'wallet-v2'
+    })
+    expect(parseActivityReadModel(model).items.map(item => item.id)).toEqual([wallet.id])
   })
 
   test('hides only the matching same-chain swap output in Activity, not the underlying credit', () => {

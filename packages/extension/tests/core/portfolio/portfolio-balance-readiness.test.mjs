@@ -6,7 +6,6 @@ import {
 } from '../../../src/core/portfolio/index.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
   createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   getBundledInitialProductAssetDefinitions,
@@ -14,7 +13,7 @@ import {
 } from '../../../src/core/chains/registry/index.ts'
 import { readZcashPortfolioSource } from '../../../src/infrastructure/chains/zcash/zcash-balance-reader.ts'
 import { EvmPortfolioCoordinator } from '../../../src/infrastructure/chains/evm/evm-portfolio-coordinator.ts'
-import { getPortfolioChainBalanceStatus } from '../../../src/popup/services/portfolio-presentation.ts'
+import { getPortfolioChainBalanceStatus } from '../../../src/services/portfolio/portfolio-presentation.ts'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')
@@ -84,7 +83,6 @@ test('an observed zero balance is ready and remains distinct from an unknown bal
 
 test('imported EVM accounts refresh Main-only caches before exposing combined balances', async () => {
   const chainId = 'eip155:1'
-  const chains = createEvmBitcoinChainRegistry('mainnet')
   const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
   const scope = { keyDomainId: 'wallet:imported-evm', accountId: 'account:imported-evm:0' }
   const mainAddress = `0x${'1'.repeat(40)}`

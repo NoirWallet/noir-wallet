@@ -7,8 +7,6 @@ import {
 } from '@/lib/account-data-persistence'
 import { useWalletStore } from './wallet-store'
 import { loadTransactions, deleteTransactions, deleteTransparentTxCache } from '@/lib/indexed-db'
-import { formatTokenQuantity } from '@/lib/number-format'
-import { getTransactionStatusCopy } from '@/lib/transaction-status-copy'
 import { needsReceiveBalanceRefresh } from '@/lib/wallet-settlement'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import {
@@ -183,37 +181,17 @@ interface AccountDataStore {
 
   // Transactions cache (in-memory, backed by IndexedDB)
   transactionsCache: Map<string, Transaction[]>
-  transactionsLoaded: Set<string>
 
-  // Computed getters (use current wallet/account/network from wallet-store)
-  getCurrentBalance: () => ZcashBalance | null
   getCurrentSyncState: () => SyncState
-  getCurrentTransactions: () => Transaction[]
+  getCurrentAccountKey: () => string | null
   getTransactions: (accountKey: string) => Transaction[]
 
   // Explicit getters (for any account)
   getBalance: (network: Network, walletId: string, accountId: string) => ZcashBalance | null
   getSyncState: (network: Network, walletId: string, accountId: string) => SyncState
   getWalletSyncState: (network: Network, walletId: string) => SyncState
-  getPortfolioValue: (
-    network: Network,
-    walletId: string,
-    accountId: string
-  ) => AccountPortfolioValueSnapshot | null
 
-  // Setters (auto-key by current account + network)
-  setBalance: (balance: ZcashBalance) => void
-  setSyncState: (syncState: Partial<SyncState>) => void
-  setIsSyncing: (isSyncing: boolean) => void
-  setSyncProgress: (progress: number) => void
-  setHeightInfo: (current: number, latest: number) => void
-  setLastSyncTime: (time: number) => void
-
-  // Transaction management (with IndexedDB persistence)
-  loadTransactions: () => Promise<void>
   reloadTransactions: (accountKey: string) => Promise<void>
-  markAsNotified: (id: string, status: 'success' | 'failed') => Promise<boolean>
-  getPendingNotifications: () => Transaction[]
 
   // Explicit setters with account key (for non-current accounts)
   setBalanceFor: (
@@ -259,38 +237,19 @@ export const useAccountDataStore = create<AccountDataStore>()(
       syncStates: new Map(),
       portfolioValues: new Map(),
       transactionsCache: new Map(),
-      transactionsLoaded: new Set(),
 
       // Get current account key from wallet-store
-      _getCurrentKey: (): string | null => {
+      getCurrentAccountKey: () => {
         const { currentWalletId, currentAccountId, currentNetwork } = useWalletStore.getState()
         if (!currentWalletId || !currentAccountId) return null
         return buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
       },
 
-      _getCurrentWalletKey: (): string | null => {
-        const { currentWalletId, currentNetwork } = useWalletStore.getState()
-        if (!currentWalletId) return null
-        return buildWalletKey(currentNetwork, currentWalletId)
-      },
-
-      getCurrentBalance: () => {
-        const key = (get() as any)._getCurrentKey()
-        if (!key) return null
-        return get().balances.get(key) || null
-      },
-
       getCurrentSyncState: () => {
-        const key = (get() as any)._getCurrentWalletKey()
-        if (!key) return DEFAULT_SYNC_STATE
-        return get().syncStates.get(key) || DEFAULT_SYNC_STATE
-      },
-
-      getCurrentTransactions: () => {
-        const key = (get() as any)._getCurrentKey()
-        if (!key) return EMPTY_TRANSACTIONS
-        const transactions = get().transactionsCache.get(key)
-        return Array.isArray(transactions) ? transactions : EMPTY_TRANSACTIONS
+        const { currentWalletId, currentNetwork } = useWalletStore.getState()
+        return currentWalletId
+          ? get().getWalletSyncState(currentNetwork, currentWalletId)
+          : DEFAULT_SYNC_STATE
       },
 
       getTransactions: accountKey => {
@@ -313,125 +272,17 @@ export const useAccountDataStore = create<AccountDataStore>()(
         return get().syncStates.get(key) || DEFAULT_SYNC_STATE
       },
 
-      getPortfolioValue: (network, walletId, accountId) => {
-        const key = buildAccountKey(network, walletId, accountId)
-        return get().portfolioValues.get(key) ?? null
-      },
-
-      setBalance: balance => {
-        const key = (get() as any)._getCurrentKey()
-        if (!key) return
-
-        set(state => {
-          const newBalances = new Map(state.balances)
-          newBalances.set(key, balance)
-          return { balances: newBalances }
-        })
-      },
-
-      setSyncState: syncState => {
-        const key = (get() as any)._getCurrentWalletKey()
-        if (!key) return
-
-        set(state => {
-          const newSyncStates = new Map(state.syncStates)
-          const current = newSyncStates.get(key) || DEFAULT_SYNC_STATE
-          newSyncStates.set(key, { ...current, ...syncState })
-          return { syncStates: newSyncStates }
-        })
-      },
-
-      setIsSyncing: isSyncing => {
-        get().setSyncState({ isSyncing })
-      },
-
-      setSyncProgress: progress => {
-        get().setSyncState({ syncProgress: progress })
-      },
-
-      setHeightInfo: (current, latest) => {
-        get().setSyncState({ currentHeight: current, latestHeight: latest })
-      },
-
-      setLastSyncTime: time => {
-        get().setSyncState({ lastSyncTime: time })
-      },
-
-      loadTransactions: async () => {
-        const key = (get() as any)._getCurrentKey()
-        if (!key) return
-
-        if (get().transactionsLoaded.has(key)) {
-          return
-        }
-
-        try {
-          const transactions = await loadTransactions(key)
-          set(state => {
-            const newCache = new Map(state.transactionsCache)
-            const newLoaded = new Set(state.transactionsLoaded)
-            newCache.set(key, transactions)
-            newLoaded.add(key)
-            return {
-              transactionsCache: newCache,
-              transactionsLoaded: newLoaded
-            }
-          })
-        } catch (error) {
-          console.error('[AccountDataStore] Failed to load transactions:', error)
-        }
-      },
-
       reloadTransactions: async (accountKey: string) => {
         try {
-          set(state => {
-            const newLoaded = new Set(state.transactionsLoaded)
-            newLoaded.delete(accountKey)
-            return { transactionsLoaded: newLoaded }
-          })
-
           const transactions = await loadTransactions(accountKey)
           set(state => {
             const newCache = new Map(state.transactionsCache)
-            const newLoaded = new Set(state.transactionsLoaded)
             newCache.set(accountKey, transactions)
-            newLoaded.add(accountKey)
-            return {
-              transactionsCache: newCache,
-              transactionsLoaded: newLoaded
-            }
+            return { transactionsCache: newCache }
           })
         } catch (error) {
           console.error('[AccountDataStore] Failed to reload transactions:', error)
         }
-      },
-
-      markAsNotified: async (id, status) => {
-        const accountKey = (get() as any)._getCurrentKey()
-        if (
-          !accountKey ||
-          !get()
-            .transactionsCache.get(accountKey)
-            ?.some(tx => tx.id === id)
-        ) {
-          return false
-        }
-        const response = await chrome.runtime
-          .sendMessage({
-            type: 'MARK_ZCASH_TRANSACTION_NOTIFIED',
-            accountKey,
-            transactionId: id,
-            status
-          })
-          .catch(() => null)
-        if (!response?.success) return false
-        await get().reloadTransactions(accountKey)
-        return response.newlyNotified === true
-      },
-
-      getPendingNotifications: () => {
-        const txs = get().getCurrentTransactions()
-        return txs.filter(tx => (tx.status === 'success' || tx.status === 'failed') && !tx.notified)
       },
 
       setBalanceFor: (network, walletId, accountId, balance, balanceHeight) => {
@@ -502,22 +353,19 @@ export const useAccountDataStore = create<AccountDataStore>()(
           const newSyncStates = new Map(state.syncStates)
           const portfolioValues = new Map(state.portfolioValues)
           const newCache = new Map(state.transactionsCache)
-          const newLoaded = new Set(state.transactionsLoaded)
 
           for (const accountKey of keys) {
             newBalances.delete(accountKey)
             newSyncStates.delete(accountKey)
             portfolioValues.delete(accountKey)
             newCache.delete(accountKey)
-            newLoaded.delete(accountKey)
           }
 
           return {
             balances: newBalances,
             syncStates: newSyncStates,
             portfolioValues,
-            transactionsCache: newCache,
-            transactionsLoaded: newLoaded
+            transactionsCache: newCache
           }
         })
 
@@ -540,21 +388,18 @@ export const useAccountDataStore = create<AccountDataStore>()(
           const syncStates = new Map(state.syncStates)
           const portfolioValues = new Map(state.portfolioValues)
           const transactionsCache = new Map(state.transactionsCache)
-          const transactionsLoaded = new Set(state.transactionsLoaded)
           for (const accountKey of accountKeys) {
             balances.delete(accountKey)
             syncStates.delete(accountKey)
             portfolioValues.delete(accountKey)
             transactionsCache.delete(accountKey)
-            transactionsLoaded.delete(accountKey)
           }
           syncStates.delete(walletKey)
           return {
             balances,
             syncStates,
             portfolioValues,
-            transactionsCache,
-            transactionsLoaded
+            transactionsCache
           }
         })
         await Promise.all(
@@ -571,8 +416,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
           balances: new Map(),
           syncStates: new Map(),
           portfolioValues: new Map(),
-          transactionsCache: new Map(),
-          transactionsLoaded: new Set()
+          transactionsCache: new Map()
         })
       }
     }),
@@ -597,8 +441,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
           balances: restoreBalances(value.balances),
           syncStates,
           portfolioValues: restorePortfolioValues(value.portfolioValues),
-          transactionsCache: new Map(),
-          transactionsLoaded: new Set()
+          transactionsCache: new Map()
         }
       },
       partialize: state =>
@@ -618,7 +461,6 @@ export const useAccountDataStore = create<AccountDataStore>()(
           state.syncStates = restoreSyncStates(state.syncStates)
           state.portfolioValues = restorePortfolioValues(state.portfolioValues)
           state.transactionsCache = new Map()
-          state.transactionsLoaded = new Set()
         }
       }
     }
@@ -640,30 +482,4 @@ export async function flushAccountDataStore(deletion?: AccountDataDeletion): Pro
 
 export async function rehydrateAccountDataStore(): Promise<void> {
   await useAccountDataStore.persist.rehydrate()
-}
-
-/** Formats transaction for UI display. */
-export function formatTransactionForDisplay(tx: Transaction) {
-  const isIncoming = tx.type === 'receive' || tx.type === 'withdraw' || tx.type === 'claim'
-  const statusCopy = getTransactionStatusCopy(tx)
-
-  return {
-    id: tx.id,
-    type: tx.type,
-    amount: `${isIncoming ? '+' : '-'}${formatTokenQuantity(tx.amount)} ZEC`,
-    status: statusCopy.label,
-    statusKey: statusCopy.key,
-    statusTone: statusCopy.tone,
-    statusDescription: statusCopy.description,
-    date: new Date(tx.timestamp).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    }),
-    time: new Date(tx.timestamp).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit'
-    }),
-    txHash: tx.txHash
-  }
 }

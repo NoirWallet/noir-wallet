@@ -1,3 +1,4 @@
+import { encodeBase58, hasBase58ByteLength } from '@/lib/base58'
 import {
   SOLANA_TOKEN_PROGRAMS,
   SolanaRpcError,
@@ -11,7 +12,6 @@ const MAXIMUM_SOLANA_TRANSACTION_BYTES = 1_232
 export const SOLANA_ADDRESS_LOOKUP_TABLE_PROGRAM = 'AddressLookupTab1e1111111111111111111111111'
 export const SOLANA_LOOKUP_TABLE_META_BYTES = 56
 export const SOLANA_LOOKUP_TABLE_MAX_ADDRESSES = 256
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -32,29 +32,7 @@ export function hasExactKeys(
 }
 
 export function parseBase58Bytes(value: unknown, expectedBytes: number, label: string): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 128) {
-    throw new SolanaRpcError('invalid-response', `Invalid ${label}`)
-  }
-  const littleEndianBytes = [0]
-  for (const character of value) {
-    const digit = BASE58_ALPHABET.indexOf(character)
-    if (digit < 0) throw new SolanaRpcError('invalid-response', `Invalid ${label}`)
-    let carry = digit
-    for (let index = 0; index < littleEndianBytes.length; index += 1) {
-      carry += littleEndianBytes[index] * 58
-      littleEndianBytes[index] = carry & 0xff
-      carry >>= 8
-    }
-    while (carry > 0) {
-      littleEndianBytes.push(carry & 0xff)
-      carry >>= 8
-    }
-  }
-  let leadingZeroBytes = 0
-  while (value[leadingZeroBytes] === '1') leadingZeroBytes += 1
-  const significantBytes =
-    littleEndianBytes.length === 1 && littleEndianBytes[0] === 0 ? 0 : littleEndianBytes.length
-  if (leadingZeroBytes + significantBytes !== expectedBytes) {
+  if (!hasBase58ByteLength(value, expectedBytes)) {
     throw new SolanaRpcError('invalid-response', `Invalid ${label}`)
   }
   return value
@@ -66,31 +44,7 @@ export function parseSolanaPublicKey(value: unknown): string {
 
 export function encodeSolanaBase58(bytes: Uint8Array): string {
   if (bytes.byteLength === 0) throw new Error('Cannot encode an empty base58 value')
-  const digits = [0]
-  for (const byte of bytes) {
-    let carry = byte
-    for (let index = 0; index < digits.length; index += 1) {
-      carry += digits[index] << 8
-      digits[index] = carry % 58
-      carry = Math.floor(carry / 58)
-    }
-    while (carry > 0) {
-      digits.push(carry % 58)
-      carry = Math.floor(carry / 58)
-    }
-  }
-  let leadingZeroBytes = 0
-  while (leadingZeroBytes < bytes.byteLength && bytes[leadingZeroBytes] === 0) {
-    leadingZeroBytes += 1
-  }
-  const significantDigits =
-    digits.length === 1 && digits[0] === 0
-      ? ''
-      : [...digits]
-          .reverse()
-          .map(value => BASE58_ALPHABET[value])
-          .join('')
-  return '1'.repeat(leadingZeroBytes) + significantDigits
+  return encodeBase58(bytes)
 }
 
 export function parseCanonicalBase64(

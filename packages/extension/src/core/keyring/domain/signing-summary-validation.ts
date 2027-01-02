@@ -26,14 +26,19 @@ export const SIGNING_SUMMARY_LIMITS = Object.freeze({
 })
 
 const SCHEMAS = new Set<string>(SIGNING_SUMMARY_SCHEMAS)
-const FAMILY_NAMESPACES: Readonly<Record<SigningSummaryFamily, string>> = Object.freeze({
-  zcash: 'bip122',
-  evm: 'eip155',
-  bitcoin: 'bip122',
-  solana: 'solana',
-  tron: 'tron',
-  near: 'near'
-})
+interface SigningSummaryProtocol {
+  readonly namespace: string
+  readonly parse: (envelope: ParsedSigningSummaryEnvelope) => SigningSummary
+}
+
+const SIGNING_SUMMARY_PROTOCOLS: Readonly<Record<SigningSummaryFamily, SigningSummaryProtocol>> = {
+  zcash: { namespace: 'bip122', parse: parseZcashSummary },
+  evm: { namespace: 'eip155', parse: parseEvmSummary },
+  bitcoin: { namespace: 'bip122', parse: parseBitcoinSummary },
+  solana: { namespace: 'solana', parse: parseSolanaSummary },
+  tron: { namespace: 'tron', parse: parseTronSummary },
+  near: { namespace: 'near', parse: parseNearSummary }
+}
 const ISSUE_CODES = new Set<SigningReviewIssueCode>([
   'contract-creation',
   'external-input',
@@ -53,12 +58,16 @@ const ISSUE_CODES = new Set<SigningReviewIssueCode>([
   'opaque-message'
 ])
 
-export const SCHEMA_EXPECTATIONS: Readonly<
-  Record<
-    SigningSummarySchema,
-    { readonly family: SigningSummaryFamily; readonly operation: SigningOperation }
-  >
-> = Object.freeze({
+type SchemaExpectations = {
+  readonly [Schema in SigningSummarySchema]: {
+    readonly family: Schema extends `${infer Family}.${string}`
+      ? Extract<SigningSummaryFamily, Family>
+      : never
+    readonly operation: Extract<SigningSummary, { schema: Schema }>['operation']
+  }
+}
+
+export const SCHEMA_EXPECTATIONS: SchemaExpectations = Object.freeze({
   'zcash.transaction.v1': Object.freeze({ family: 'zcash', operation: 'transaction' }),
   'zcash.message.v1': Object.freeze({ family: 'zcash', operation: 'message' }),
   'evm.transaction.v1': Object.freeze({ family: 'evm', operation: 'transaction' }),
@@ -71,7 +80,8 @@ export const SCHEMA_EXPECTATIONS: Readonly<
   'tron.transaction.v1': Object.freeze({ family: 'tron', operation: 'transaction' }),
   'tron.sign-message-v2.v1': Object.freeze({ family: 'tron', operation: 'message' }),
   'near.transaction.v1': Object.freeze({ family: 'near', operation: 'transaction' }),
-  'near.nep413-message.v1': Object.freeze({ family: 'near', operation: 'message' })
+  'near.nep413-message.v1': Object.freeze({ family: 'near', operation: 'message' }),
+  'near.delegate-action.v1': Object.freeze({ family: 'near', operation: 'transaction' })
 })
 
 export type UnknownRecord = Record<string, unknown>
@@ -332,7 +342,7 @@ export interface ParsedSigningSummaryEnvelope {
 function parseEnvelope(
   value: unknown,
   expectation: SigningSummaryExpectation
-): ParsedSigningSummaryEnvelope {
+): { envelope: ParsedSigningSummaryEnvelope; protocol: SigningSummaryProtocol } {
   const record = readRecord(value, 'SigningSummary')
   assertExactKeys(
     record,
@@ -345,6 +355,7 @@ function parseEnvelope(
   }
   const schema = record.schema as SigningSummarySchema
   const schemaExpectation = SCHEMA_EXPECTATIONS[schema]
+  if (!schemaExpectation) throw new Error('Unsupported signing summary schema')
   if (
     schemaExpectation.family !== expectation.family ||
     schemaExpectation.operation !== expectation.operation
@@ -354,18 +365,23 @@ function parseEnvelope(
   if (record.chainId !== expectation.chainId) {
     throw new Error('Signing summary chainId does not match the prepared command')
   }
-  if (!expectation.chainId.startsWith(`${FAMILY_NAMESPACES[expectation.family]}:`)) {
+  const protocol = SIGNING_SUMMARY_PROTOCOLS[schemaExpectation.family]
+  if (!protocol) throw new Error('Unsupported signing summary protocol')
+  if (!expectation.chainId.startsWith(`${protocol.namespace}:`)) {
     throw new Error('Signing summary chainId namespace does not match the expected chain family')
   }
   if (record.operation !== expectation.operation) {
     throw new Error('Signing summary operation does not match the prepared command')
   }
   return {
-    schema,
-    chainId: expectation.chainId,
-    operation: expectation.operation,
-    review: readReview(record.review),
-    fields: readRecord(record.fields, 'SigningSummary.fields')
+    protocol,
+    envelope: {
+      schema,
+      chainId: expectation.chainId,
+      operation: expectation.operation,
+      review: readReview(record.review),
+      fields: readRecord(record.fields, 'SigningSummary.fields')
+    }
   }
 }
 
@@ -407,19 +423,6 @@ export function parseSigningSummary(
   value: unknown,
   expectation: SigningSummaryExpectation
 ): SigningSummary {
-  const envelope = parseEnvelope(value, expectation)
-  switch (expectation.family) {
-    case 'zcash':
-      return parseZcashSummary(envelope)
-    case 'evm':
-      return parseEvmSummary(envelope)
-    case 'bitcoin':
-      return parseBitcoinSummary(envelope)
-    case 'solana':
-      return parseSolanaSummary(envelope)
-    case 'tron':
-      return parseTronSummary(envelope)
-    case 'near':
-      return parseNearSummary(envelope)
-  }
+  const { envelope, protocol } = parseEnvelope(value, expectation)
+  return protocol.parse(envelope)
 }

@@ -3,12 +3,17 @@ import { expect } from '@playwright/test'
 import { encodeFunctionResult, parseAbi } from 'viem'
 
 import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance.ts'
-import { requiredRheaEvmApproval } from '../../../../src/popup/services/rhea-evm-approval.ts'
-import { createRheaSwapBinding } from '../../../../src/popup/services/quote-deposit-transfer-client.ts'
+import { requiredRheaEvmApproval } from '../../../../src/services/swap/rhea/rhea-evm-approval.ts'
+import { createRheaSwapBinding } from '../../../../src/services/swap/quote-deposit-transfer-client.ts'
+import { publicSendFeeAmount } from '../../../../src/services/swap/swap-fee-workflow.ts'
 import {
   estimateRheaEvmReview,
   prepareRheaEvmReview
-} from '../../../../src/popup/services/rhea-evm-review.ts'
+} from '../../../../src/services/swap/rhea/rhea-review.ts'
+import {
+  rheaEvmPreparedMaximumFeeWei,
+  swapEvmTierPreviews
+} from '../../../../src/services/swap/swap-network-fee.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'
@@ -95,6 +100,7 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   const binding = { quoteHandle: 'rhea-quote:review', executionId: 'execution:review' }
   const source = {
     family: 'evm',
+    sourceAssetId: `eip155:1/erc20:${token}`,
     asset: { asset: { id: `eip155:1/erc20:${token}`, kind: 'token' } },
     chain: { chain: { id: 'eip155:1' } },
     refundAddress: owner,
@@ -103,9 +109,10 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   const plan = { approval, transaction: { ...approval.transaction, to: spender } }
   const review = {
     review: {
+      chainId: 'eip155:1',
       summary: {
         schema: 'evm.transaction.v1',
-        fields: { maximumFeeWei: '50000', maxFeePerGasWei: '2' }
+        fields: { maximumFeeWei: '50000', maxFeePerGasWei: '2', valueWei: '0' }
       }
     }
   }
@@ -115,8 +122,7 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
     execution: 'evm-transaction',
     binding,
     executionMode: 'private',
-    isHardwareWallet: false,
-    isLedgerWallet: false,
+    capabilities: { transaction: true, typedData: true, approval: true, combinedApproval: true },
     allowCombinedApproval: true,
     feeTier: 'fast',
     feeEdit: { approval: true, selection: { kind: 'tier', tier: 'low' } },
@@ -150,6 +156,46 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   }
   return { input, review, estimates, preparations, clients }
 }
+
+test('does not reuse a prepared fee after changing the refund account or source asset', () => {
+  const {
+    input: { source },
+    review
+  } = approvalReviewFixture()
+  const input = { source, prepared: { family: 'evm', source, review }, signing: null }
+  expect(publicSendFeeAmount(input)).toBe('50000')
+  for (const change of [{ refundAddress: spender }, { sourceAssetId: 'eip155:1/slip44:60' }]) {
+    expect(publicSendFeeAmount({ ...input, source: { ...source, ...change } })).toBeNull()
+  }
+})
+
+test('checks order signing, token approval and combined approval independently', async () => {
+  const { input, clients, estimates, preparations } = approvalReviewFixture()
+  const capabilities = {
+    transaction: true,
+    typedData: false,
+    approval: false,
+    combinedApproval: false
+  }
+  await expect(
+    prepareRheaEvmReview({ ...input, execution: 'evm-signature', capabilities }, clients)
+  ).resolves.toMatchObject({ kind: 'blocked' })
+  await expect(prepareRheaEvmReview({ ...input, capabilities }, clients)).resolves.toMatchObject({
+    kind: 'blocked'
+  })
+  expect(preparations).toEqual([])
+
+  const result = await prepareRheaEvmReview(
+    { ...input, capabilities: { ...input.capabilities, combinedApproval: false } },
+    clients
+  )
+  expect(result.kind).toBe('prepared')
+  expect(result.afterApproval).toEqual({
+    approval: { token, spender, amountRaw: approval.amountRaw }
+  })
+  expect(estimates).toEqual([])
+  expect(preparations).toHaveLength(1)
+})
 
 test('combined approval estimates preserve the reviewed action for the same cross-chain route', async () => {
   const { input, estimates, clients } = approvalReviewFixture(plan => ({
@@ -200,6 +246,8 @@ test('only combines fees with a usable gas estimate for the bound swap plan', as
       ...plan,
       walletGasLimit
     }))
+    // Without native gas the review must still open so Gas Station can be selected.
+    input.source.networkFeeAsset.balance.availableRaw = '0'
 
     const result = await prepareRheaEvmReview(input, clients)
 
@@ -234,6 +282,34 @@ test('only combines fees with a usable gas estimate for the bound swap plan', as
       }
     })
   }
+})
+
+test('combined approval reservation includes the swap fee for the selected tier', () => {
+  const estimate = {
+    afterApproval: {
+      approval: { token, spender, amountRaw: approval.amountRaw },
+      combined: {
+        binding: { quoteHandle: 'quote' },
+        feeSelection: { kind: 'tier', tier: 'standard' },
+        limit: { approvalFeeWei: 50_000n, swapFeeWei: 200_000n, maxFeePerGasWei: 2n }
+      }
+    },
+    feeEstimate: {
+      gasLimit: '25000',
+      maximumFeeWei: '50000',
+      maxFeePerGasWei: '2',
+      maxPriorityFeePerGasWei: '1',
+      transactionType: 'eip1559',
+      tierMaximumFeeWei: { low: '25000', standard: '50000', fast: '75000' }
+    }
+  }
+
+  const tiers = swapEvmTierPreviews(estimate, 9, 'Gwei', 'standard')
+  expect(tiers.standard).toBeUndefined()
+  expect(tiers.fast.amount).toBe('0.000375')
+  expect(tiers.low.amount).toBe('0.000125')
+  expect(rheaEvmPreparedMaximumFeeWei('50000', estimate.afterApproval)).toBe('250000')
+  expect(rheaEvmPreparedMaximumFeeWei('50000', null)).toBe('50000')
 })
 
 test('does not prepare an approval when the quote changes during the combined gas estimate', async () => {

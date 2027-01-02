@@ -1,71 +1,78 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useTranslation } from '@/i18n'
+import type {
+  ExtensionUpdateCheckResult,
+  ExtensionUpdateApplyResult,
+  ExtensionUpdateState
+} from '@/core/extension-update/types'
 import {
-  EXTENSION_UPDATE_STORAGE_KEY,
-  parseExtensionUpdateState,
   readExtensionUpdateState,
-  type ExtensionUpdateState
-} from '@/lib/extension-update'
+  refreshExtensionUpdateNotice,
+  requestExtensionUpdateApply,
+  requestExtensionUpdateCheck,
+  subscribeToExtensionUpdateState
+} from '@/services/extension-update/client'
 
-export function useExtensionUpdate() {
-  const { t } = useTranslation()
-  const [state, setState] = useState<ExtensionUpdateState | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+export function useExtensionUpdate(mode: 'automatic' | 'manual' | 'notice') {
+  const [state, setState] = useState<ExtensionUpdateState | null>()
+  const [checkStatus, setCheckStatus] = useState<
+    ExtensionUpdateCheckResult['status'] | 'checking' | null
+  >(null)
+  const [applyStatus, setApplyStatus] = useState<ExtensionUpdateApplyResult['status'] | null>(null)
+  const manual = __EXTENSION_UPDATES_ENABLED__ && mode === 'manual'
 
   useEffect(() => {
     let active = true
-    let receivedStorageChange = false
-
-    const handleStorageChanged = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string
-    ) => {
-      if (areaName !== 'local') return
-      const change = changes[EXTENSION_UPDATE_STORAGE_KEY]
-      if (!change || !active) return
-      receivedStorageChange = true
-      setState(parseExtensionUpdateState(change.newValue))
-    }
-
-    chrome.storage.onChanged.addListener(handleStorageChanged)
-
-    readExtensionUpdateState()
-      .then(updateState => {
-        if (active && !receivedStorageChange) setState(updateState)
-      })
-      .catch(error => {
-        console.warn('[Update] Failed to read extension update state:', error)
-      })
-      .finally(() => {
-        if (active) setIsLoading(false)
-      })
-
-    if (__EXTENSION_UPDATES_ENABLED__) {
-      void chrome.runtime.sendMessage({ type: 'REFRESH_EXTENSION_UPDATE' }).catch(error => {
-        console.warn('[Update] Failed to request update notice refresh:', error)
-      })
-    }
+    const unsubscribe = subscribeToExtensionUpdateState(next => {
+      if (active) setState(next)
+    })
+    void readExtensionUpdateState().then(initial => {
+      if (active) setState(current => (current === undefined ? initial : current))
+    })
 
     return () => {
       active = false
-      chrome.storage.onChanged.removeListener(handleStorageChanged)
+      unsubscribe()
     }
   }, [])
 
-  const applyUpdate = useCallback(
-    async (version: string): Promise<void> => {
-      const updateState = await readExtensionUpdateState()
-      if (updateState?.status !== 'available' || updateState.version !== version) {
-        throw new Error(t('settings.updateUnavailable'))
-      }
-      chrome.runtime.reload()
-    },
-    [t]
-  )
+  useEffect(() => {
+    if (!__EXTENSION_UPDATES_ENABLED__ || mode !== 'automatic') return
+    void refreshExtensionUpdateNotice()
+  }, [mode])
+
+  const checkUpdate = useCallback(async () => {
+    if (!manual || state !== null || checkStatus === 'checking') return
+    setApplyStatus(null)
+    setCheckStatus('checking')
+    const result = await requestExtensionUpdateCheck()
+    setCheckStatus(result.status)
+  }, [manual, state, checkStatus])
+
+  useEffect(() => {
+    if (manual && state === null && checkStatus === null) void checkUpdate()
+  }, [manual, state, checkStatus, checkUpdate])
+
+  const isSubmitting = applyStatus === 'restarting'
+  const applyUpdate = async () => {
+    if (!__EXTENSION_UPDATES_ENABLED__ || !state || isSubmitting) return
+    setApplyStatus('restarting')
+    const result = await requestExtensionUpdateApply(state.version)
+    setApplyStatus(result.status)
+  }
 
   return {
     state,
-    isLoading,
+    isLoading: state === undefined,
+    checkStatus: checkStatus ?? (manual ? 'checking' : null),
+    canRetry:
+      manual &&
+      !isSubmitting &&
+      checkStatus !== null &&
+      checkStatus !== 'checking' &&
+      checkStatus !== 'current',
+    isSubmitting,
+    applyError: applyStatus === 'failed' || applyStatus === 'unavailable' ? applyStatus : null,
+    checkUpdate,
     applyUpdate
   }
 }

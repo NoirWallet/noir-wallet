@@ -1,6 +1,56 @@
 import type { MessageCatalog } from '../translator'
 
 export const sendMessages = {
+  feeChanged: [
+    'Network fee expired or changed. Review the updated fee before confirming.',
+    '네트워크 수수료가 만료되었거나 변경되었습니다. 확인 전에 새 수수료를 검토하세요.',
+    '網路手續費已過期或變更。請先檢查更新後的費用再確認。'
+  ],
+  checkRecipient: [
+    'Check the amount and recipient address.',
+    '금액과 받는 주소를 확인하세요.',
+    '請確認金額與收款地址。'
+  ],
+  verifyAccount: [
+    'Unable to verify the current account.',
+    '현재 계정을 확인할 수 없습니다.',
+    '無法驗證目前帳戶。'
+  ],
+  reviewSender: [
+    'Check the sending account and review the transfer again.',
+    '보내는 계정을 확인하고 전송 내용을 다시 검토하세요.',
+    '請確認發送帳戶並重新檢查轉帳。'
+  ],
+  reviewExpired: [
+    'The review expired. Prepare the transfer again.',
+    '검토 시간이 만료되었습니다. 전송을 다시 준비하세요.',
+    '確認已逾時，請重新準備轉帳。'
+  ],
+  reviewUnavailable: [
+    'This review is no longer available. Check Activity before preparing another transfer.',
+    '검토할 수 없습니다. 다른 전송을 준비하기 전에 활동 내역을 확인하세요.',
+    '已無法確認此筆轉帳。準備其他轉帳前，請先查看活動紀錄。'
+  ],
+  pendingQueue: [
+    'Check your pending transactions in Activity before sending.',
+    '전송 전에 활동 내역에서 대기 중인 거래를 확인하세요.',
+    '發送前請先在活動紀錄中查看待處理的交易。'
+  ],
+  assetUnavailable: [
+    'This asset is unavailable for sending.',
+    '이 자산은 전송할 수 없습니다.',
+    '目前無法發送此資產。'
+  ],
+  accountMissing: [
+    'This wallet does not have a {network} account.',
+    '이 지갑에는 {network} 계정이 없습니다.',
+    '此錢包沒有 {network} 帳戶。'
+  ],
+  networkUnavailable: [
+    'The network is unavailable. Check your connection and try again.',
+    '네트워크를 사용할 수 없습니다. 연결을 확인하고 다시 시도하세요.',
+    '網路無法使用，請檢查連線後再試。'
+  ],
   minimumShield: [
     'At least {amount} ZEC of confirmed transparent funds is required to shield.',
     'Shield에 입금하려면 확정된 투명 잔액이 최소 {amount} ZEC 필요합니다.',
@@ -21,10 +71,10 @@ export const sendMessages = {
     '이 Quantum-Safe 이체의 견적을 받지 못했습니다.',
     '無法取得這筆 Quantum-Safe 轉帳的報價。'
   ],
-  noKeystoneTransparent: [
-    'Transparent funding is not supported by Keystone.',
-    'Keystone은 투명 잔액 사용을 지원하지 않습니다.',
-    'Keystone 不支援使用透明餘額。'
+  transparentUnavailable: [
+    'Transparent funding is not supported by this account.',
+    '이 계정은 투명 잔액 사용을 지원하지 않습니다.',
+    '此帳戶不支援使用透明餘額。'
   ],
   unsupportedQuantumSafe: [
     'This account cannot send to or from a Quantum-Safe address.',
@@ -143,15 +193,11 @@ export const sendMessages = {
     '選擇 Confidential {symbol} 資產'
   ],
   reviewChanged: [
-    'Send review changed. Try again.',
-    '전송 확인 내용이 변경되었습니다. 다시 시도하세요.',
-    '發送確認內容已變更。請再試一次。'
+    'Review the updated transfer details.',
+    '변경된 전송 내역을 확인하세요.',
+    '請確認更新後的發送詳情。'
   ],
-  notStarted: [
-    'Send was not started. Try again.',
-    '전송이 시작되지 않았습니다. 다시 시도하세요.',
-    '尚未開始發送。請再試一次。'
-  ],
+  notStarted: ['Send was not started.', '전송이 시작되지 않았습니다.', '尚未開始發送。'],
   detailsChanged: [
     'Send details changed. Go back and review again.',
     '전송 내역이 변경되었습니다. 돌아가서 다시 확인하세요.',
@@ -305,6 +351,13 @@ export const sendMessages = {
   sendAnyway: ['Send anyway', '그래도 전송', '仍要發送'],
   networkFee: ['Network fee', '네트워크 수수료', '網路手續費'],
   fee: ['Fee', '수수료', '手續費'],
+  registration: ['Registration', '등록', '登記'],
+  retryBroadcast: ['Retry broadcast', '거래 다시 전파', '重新廣播'],
+  retryBroadcastFailed: [
+    'Broadcast retry failed. Check the network and try again.',
+    '거래를 다시 전파하지 못했습니다. 네트워크를 확인한 후 다시 시도하세요.',
+    '重新廣播失敗。請檢查網路後再試一次。'
+  ],
   feeCoverage: ['Fee coverage', '수수료 부담 방식', '手續費支付方式'],
   youCoverFee: ['You cover the fee', '수수료는 내가 부담', '由您支付手續費'],
   feeDeducted: ['Fee deducted', '수수료 차감', '扣除手續費'],
@@ -323,7 +376,6 @@ export const sendMessages = {
   loadingTokens: ['Loading tokens', '토큰 불러오는 중', '正在載入代幣'],
   loadingAsset: ['Loading asset', '자산 불러오는 중', '正在載入資產'],
   noAssets: ['No assets found', '자산을 찾을 수 없습니다', '找不到資產'],
-  noAccount: ['No account available', '사용할 수 있는 계정이 없습니다', '沒有可用的帳戶'],
   loadNetworks: ['Loading additional networks', '추가 네트워크 불러오는 중', '正在載入其他網路'],
   addedToWallet: ['Added to wallet', '지갑에 추가됨', '已加入錢包'],
   sendZec: [
@@ -358,8 +410,6 @@ export const sendMessages = {
     '此筆交易使用您新增的自訂代幣合約。請確認網路、代幣和收款人。'
   ],
   submitting: ['Transaction Submitting', '거래 제출 중', '正在提交交易'],
-  requestingGas: ['Requesting gas', '가스 요청 중', '正在申請 Gas'],
-  gasProcessing: ['Processing', '처리 중', '處理中'],
   gasSent: ['Sent, waiting for confirmation', '전송됨, 확인 대기 중', '已發出，等待確認'],
   reconfirming: ['Reconfirming Transaction', '거래 재확인 중', '正在重新確認交易'],
   checkingConfirmations: [
@@ -426,5 +476,16 @@ export const sendMessages = {
   status: ['Status', '상태', '狀態'],
   time: ['Time', '시간', '時間'],
   txHash: ['Transaction Hash', '거래 해시', '交易雜湊'],
-  cancellation: ['Cancellation', '취소 상태', '取消狀態']
+  cancellation: ['Cancellation', '취소 상태', '取消狀態'],
+  nearAddFullAccessKey: [
+    'Add a full-access key on this device before sending from this account.',
+    '이 계정에서 보내려면 이 기기에 전체 액세스 키를 추가하세요.',
+    '請先在此裝置上新增完整存取金鑰，才能從此帳戶轉出。'
+  ],
+  nearAccountUnavailable: [
+    "This NEAR account isn't active yet. Receive NEAR to activate it.",
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. NEAR를 받아 활성화하세요.',
+    '此 NEAR 帳戶尚未啟用。請先收取 NEAR 以啟用帳戶。'
+  ],
+  manageKeys: ['Manage keys', '키 관리', '管理金鑰']
 } as const satisfies MessageCatalog

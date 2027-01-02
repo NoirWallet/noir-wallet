@@ -1,7 +1,12 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test'
 import { decodeFunctionData, encodeFunctionResult, multicall3Abi, toHex } from 'viem'
 import { getDefaultEvmRpcEndpoint } from '../../src/config/rpc-endpoints'
-import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
+import {
+  expect,
+  terminateExtensionServiceWorker,
+  test,
+  waitForBackgroundWalletInitialization
+} from '../helpers/extension-fixtures'
 
 const ethereumMainnetRpcHost = new URL(getDefaultEvmRpcEndpoint('mainnet', 'eip155:1').url).host
 const ethereumMainnetRpcRoute = (url: URL) => url.host === ethereumMainnetRpcHost
@@ -16,21 +21,6 @@ async function getActivityNotifications(page: Page): Promise<string[]> {
       id.startsWith('activity-transaction:')
     )
   )
-}
-
-async function terminateServiceWorker(context: BrowserContext, page: Page): Promise<void> {
-  const worker = await getExtensionWorker(context)
-  const cdp = await context.newCDPSession(page)
-  try {
-    const targets = await cdp.send('Target.getTargets')
-    const target = targets.targetInfos.find(
-      candidate => candidate.type === 'service_worker' && candidate.url === worker.url()
-    )
-    if (!target) throw new Error('Extension service worker target is missing')
-    await cdp.send('Target.closeTarget', { targetId: target.targetId })
-  } finally {
-    await cdp.detach()
-  }
 }
 
 test('persists V2 transaction graphs, events, indexes, and CAS across reloads', async ({
@@ -76,6 +66,32 @@ test('persists V2 transaction graphs, events, indexes, and CAS across reloads', 
       databaseName
     )
   ).resolves.toEqual({ deleted: 3, accountOne: 0, accountTwo: 1 })
+  await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
+})
+
+test('deletes only an unsigned Gas Station Activity placeholder from IndexedDB', async ({
+  popup,
+  extensionId
+}) => {
+  const databaseName = `transaction-v2-gas-station-${crypto.randomUUID()}`
+  await popup.goto(
+    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
+  )
+  await expect
+    .poll(() => popup.evaluate(() => Boolean(window.transactionRepositoryIntegration)))
+    .toBe(true)
+  await expect(
+    popup.evaluate(
+      name => window.transactionRepositoryIntegration!.deleteUnsignedGasStationPlaceholder(name),
+      databaseName
+    )
+  ).resolves.toEqual({
+    refusedSigned: false,
+    signedKept: 'transaction:signed',
+    deletedPlaceholder: true,
+    placeholderGone: true,
+    secondDelete: false
+  })
   await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
 })
 
@@ -276,15 +292,27 @@ test('resumes scoped Portfolio invalidations and preserves a newer revision', as
   await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
 })
 
-test('refreshes the active EVM Portfolio through the real MV3 service worker', async ({
-  context,
-  popup,
-  extensionId
-}) => {
+for (const response of ['valid', 'invalid']) {
+  test(`refreshes the active EVM Portfolio through MV3 when Multicall returns ${response} data`, async ({
+    context,
+    popup,
+    extensionId
+  }) => {
+    await checkEvmPortfolio(context, popup, extensionId, response === 'valid')
+  })
+}
+
+async function checkEvmPortfolio(
+  context: BrowserContext,
+  popup: Page,
+  extensionId: string,
+  validBatch: boolean
+) {
   await waitForBackgroundWalletInitialization(popup)
   const rpcMethods: string[] = []
+  const multicall = '0xca11bde05977b3631167028862be2a173976ca11'
   const tokenBalances = new Map([
-    ['0xca11bde05977b3631167028862be2a173976ca11', 1_000_000_000_000_000_000n],
+    [multicall, 1_000_000_000_000_000_000n],
     ['0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 2_000_000n],
     ['0xdac17f958d2ee523a2206206994597c13d831ec7', 3_000_000n]
   ])
@@ -294,21 +322,29 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
       method: string
       params: [{ to: string; data: `0x${string}` }?]
     }
-    rpcMethods.push(request.method)
-    let result = '0x1'
-    if (request.method === 'eth_call') {
-      const { to, data } = request.params[0]!
-      expect(to.toLowerCase()).toBe('0xca11bde05977b3631167028862be2a173976ca11')
-      const decoded = decodeFunctionData({ abi: multicall3Abi, data })
+    const call = request.method === 'eth_call' ? request.params[0] : undefined
+    const isBatch = call?.to.toLowerCase() === multicall
+    rpcMethods.push(isBatch ? 'aggregate3' : request.method)
+    let result: string | null = null
+    if (isBatch) {
+      const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
       if (decoded.functionName !== 'aggregate3') throw new Error('Expected a balance batch')
-      result = encodeFunctionResult({
-        abi: multicall3Abi,
-        functionName: 'aggregate3',
-        result: decoded.args[0].map(({ target }) => ({
-          success: true,
-          returnData: toHex(tokenBalances.get(target.toLowerCase())!, { size: 32 })
-        }))
-      })
+      result = validBatch
+        ? encodeFunctionResult({
+            abi: multicall3Abi,
+            functionName: 'aggregate3',
+            result: decoded.args[0].map(({ target }) => ({
+              success: true,
+              returnData: toHex(tokenBalances.get(target.toLowerCase())!, { size: 32 })
+            }))
+          })
+        : '0x'
+    } else if (call) {
+      result = toHex(tokenBalances.get(call.to.toLowerCase())!, { size: 32 })
+    } else if (request.method === 'eth_chainId') {
+      result = '0x1'
+    } else if (request.method === 'eth_getBalance') {
+      result = toHex(tokenBalances.get(multicall)!)
     }
     await route.fulfill({
       contentType: 'application/json',
@@ -356,7 +392,17 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
       assets: [{ freshness: 'fresh' }, { freshness: 'fresh' }, { freshness: 'fresh' }]
     }
   })
-  expect(rpcMethods).toEqual(['eth_chainId', 'eth_call'])
+  if (validBatch) {
+    expect(rpcMethods).toEqual(['eth_chainId', 'aggregate3'])
+  } else {
+    expect(rpcMethods.sort()).toEqual([
+      'aggregate3',
+      'eth_call',
+      'eth_call',
+      'eth_chainId',
+      'eth_getBalance'
+    ])
+  }
 
   await popup.goto(
     `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
@@ -384,7 +430,7 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
     ]
   })
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionEvmPortfolio())
-})
+}
 
 test('reads unified Activity through the real MV3 service worker', async ({
   context,
@@ -738,6 +784,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
 }) => {
   const transactionHash = `0x${'c'.repeat(64)}`
   const blockHash = `0x${'d'.repeat(64)}`
+  let receiptAvailable = false
   const rpcMethods: string[] = []
   await context.route(ethereumMainnetRpcRoute, async route => {
     const request = route.request().postDataJSON() as { id: number; method: string }
@@ -745,7 +792,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
     const result =
       request.method === 'eth_chainId'
         ? '0x1'
-        : request.method === 'eth_getTransactionReceipt'
+        : request.method === 'eth_getTransactionReceipt' && receiptAvailable
           ? {
               transactionHash,
               blockHash,
@@ -775,10 +822,22 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
   ).resolves.toBe('created')
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
-  await terminateServiceWorker(context, popup)
+  await terminateExtensionServiceWorker(context, popup)
+  receiptAvailable = true
   await expect
     .poll(() =>
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
+      popup.evaluate(async () => {
+        try {
+          return await chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' })
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === 'Could not establish connection. Receiving end does not exist.'
+          )
+            return null
+          throw error
+        }
+      })
     )
     .toEqual({ active: false })
   await popup.goto(
@@ -803,7 +862,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
     })
   expect(rpcMethods).toContain('eth_getTransactionReceipt')
   await expect.poll(() => getActivityNotifications(popup)).toHaveLength(1)
-  await terminateServiceWorker(context, popup)
+  await terminateExtensionServiceWorker(context, popup)
   await popup.reload()
   expect(await getActivityNotifications(popup)).toHaveLength(1)
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionEvmMonitor())

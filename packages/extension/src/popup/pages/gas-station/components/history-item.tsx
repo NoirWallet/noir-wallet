@@ -8,6 +8,7 @@ import { HistoryLoadingIcon } from '../icons/history-loading'
 type HistoryItemProps = {
   title: string
   chain?: string | null
+  token?: string | null
   amount: string
   detail: string
   date: string
@@ -20,6 +21,7 @@ type HistoryItemProps = {
 export function GasStationHistoryItem({
   title,
   chain,
+  token,
   amount,
   detail,
   date,
@@ -31,6 +33,7 @@ export function GasStationHistoryItem({
   const { t } = useTranslation()
   const marked = loading || failed
   const showFailureReason = failed && Boolean(failureReason)
+  const showChain = chain && chain.trim().toLowerCase() !== token?.trim().toLowerCase()
   const item = (
     <li
       className="wallet-interactive relative -mx-1 flex h-[74px] flex-col justify-center gap-2 rounded-md border-b border-white/[0.08] px-[7px] text-sm font-medium leading-[18px] hover:bg-white/[0.05] active:bg-white/10"
@@ -43,7 +46,7 @@ export function GasStationHistoryItem({
           }`}
         >
           {title}
-          {chain ? <span className="text-[#8B8E93]">{` · ${chain.toUpperCase()}`}</span> : null}
+          {showChain ? <span className="text-[#8B8E93]">{` · ${chain.toUpperCase()}`}</span> : null}
         </span>
         <span className="shrink-0">{amount}</span>
       </div>

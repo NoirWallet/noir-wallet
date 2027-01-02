@@ -18,7 +18,6 @@ interface ReceivingAddressLayoutProps {
   readonly qrClassName?: string
   readonly warning?: ReactNode
   readonly children?: ReactNode
-  readonly footer?: ReactNode
 }
 
 export function ReceivingAddressLayout({
@@ -34,8 +33,7 @@ export function ReceivingAddressLayout({
   qrSize = 208,
   qrClassName,
   warning,
-  children,
-  footer
+  children
 }: ReceivingAddressLayoutProps) {
   const { t } = useTranslation()
   const displayTitle = title ?? t('account.receivingTitle')
@@ -97,7 +95,6 @@ export function ReceivingAddressLayout({
           {children}
         </div>
       </div>
-      {footer && <div className="shrink-0 px-4 pb-4">{footer}</div>}
     </div>
   )
 }

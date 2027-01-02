@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { getActivityTransferRecipient } from '../../../src/popup/services/multichain-activity-presentation.ts'
-import {
-  getMissingZcashTransactionSource,
-  getZcashTransactionRecipient
-} from '../../../src/popup/services/zcash-transaction-parties.ts'
+import { buildActivityTransactionView } from '../../../src/services/activity/activity-transaction-model.ts'
 
 const send = {
   id: 'restored-send',
@@ -22,35 +18,31 @@ const send = {
 }
 const scope = { keyDomainId: 'wallet:history', accountId: 'account:history' }
 
+function view(transaction) {
+  return buildActivityTransactionView({
+    item: mapZcashV1TransactionToActivityItem(transaction, scope),
+    network: 'mainnet',
+    assetMetadata: new Map(),
+    chainMetadata: new Map()
+  })
+}
+
 test('missing send recipients stay unknown regardless of the funding pool', () => {
   for (const fromType of ['shielded', 'transparent']) {
-    const transaction = { ...send, fromType }
-    assert.equal(getZcashTransactionRecipient(transaction), null)
-    const activity = mapZcashV1TransactionToActivityItem(transaction, scope)
-    assert.equal(getActivityTransferRecipient(activity), undefined)
+    assert.equal(view({ ...send, fromType }).recipient, undefined)
   }
-  assert.deepEqual(getMissingZcashTransactionSource('send', 'shielded'), {
-    label: 'Shielded Pool',
-    type: 'shielded'
-  })
+  assert.equal(view(send).fromLabel, 'Shielded Pool')
 })
 
-test('a recovered transparent destination reaches both detail presentations', () => {
-  const transaction = { ...send, to: 't1RecipientPublicAddress' }
-  assert.equal(getZcashTransactionRecipient(transaction).type, 'transparent')
-  const activity = mapZcashV1TransactionToActivityItem(transaction, scope)
-  assert.equal(getActivityTransferRecipient(activity), transaction.to)
-  assert.equal(activity.snapshot.sender, undefined)
+test('a recovered transparent destination reaches Activity without revealing the shielded sender', () => {
+  const transaction = { ...send, from: 'u1SenderAddress', to: 't1RecipientPublicAddress' }
+  const detail = view(transaction)
+  assert.equal(detail.recipient, transaction.to)
+  assert.equal(detail.senderAddress, undefined)
 })
 
-test('incoming shielded history retains its known privacy label', () => {
-  const receive = { ...send, type: 'receive' }
-  assert.deepEqual(getZcashTransactionRecipient(receive), {
-    label: 'Shielded Pool',
-    type: 'shielded'
-  })
-  assert.equal(
-    getActivityTransferRecipient(mapZcashV1TransactionToActivityItem(receive, scope)),
-    undefined
-  )
+test('incoming shielded history stays incoming without inventing a recipient address', () => {
+  const detail = view({ ...send, type: 'receive' })
+  assert.equal(detail.isIncoming, true)
+  assert.equal(detail.recipient, undefined)
 })

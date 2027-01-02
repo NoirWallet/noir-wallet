@@ -1,4 +1,28 @@
-import type { VerboseTransaction } from '../../lib/zcash-node-rpc.ts'
+export interface VerboseScriptPubKey {
+  addresses?: string[]
+}
+
+export interface VerboseTxInput {
+  txid?: string
+  vout?: number
+  coinbase?: string
+}
+
+export interface VerboseTxOutput {
+  valueZat?: number
+  n?: number
+  scriptPubKey?: VerboseScriptPubKey
+}
+
+export interface VerboseTransaction {
+  txid: string
+  vin?: VerboseTxInput[]
+  vout?: VerboseTxOutput[]
+  blocktime?: number
+  time?: number
+  confirmations?: number
+  height?: number
+}
 
 export interface PartitionedVerboseTransactions {
   reusable: Map<string, VerboseTransaction>

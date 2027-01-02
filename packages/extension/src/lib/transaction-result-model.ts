@@ -1,5 +1,5 @@
 import type { Transaction } from '@/types/wallet'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 
 export function resolveZcashResultView(
   result: { step: TransactionStep; txHash?: string; timestamp?: number },

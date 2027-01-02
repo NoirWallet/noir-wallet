@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
-import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
+import { isRuntimeRecord } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
 import { useLocation, useNavigate } from '../provider/Router'
 
@@ -67,7 +68,7 @@ export function useWalletSurfaceNavigation(initialized: boolean): void {
         sendResponse(true)
         return
       }
-      if (message.type === 'LEDGER_SWAP_APPROVAL_SIGNED' && sidePanel) {
+      if (message.type === 'SWAP_APPROVAL_SIGNED' && sidePanel) {
         let transactionId: string
         try {
           transactionId = parseTransactionId(message.transactionId)

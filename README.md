@@ -27,7 +27,7 @@ generated packages and do not require that source checkout.
 - [Project rules and documentation ownership](./AGENTS.md), including [architecture](./AGENTS.md#architecture)
 - [Wallet user guide](./packages/docs/content/docs/wallet-guide/index.mdx)
 - [SDK integration guide](./packages/docs/content/docs/noir-sdk-integration.mdx) and [provider API](./packages/docs/content/docs/developers/provider-api.mdx)
-- [Multichain product and architecture index](./docs/mutil-chain/README.md)
+- [Multichain product and architecture index](./docs/mutil-chain/README.md) and [extension module boundaries](./docs/mutil-chain/architecture/extension-boundaries.md)
 - [Error messages](./docs/error-messages.md)
 - [Release operations](./docs/release-workflow.md) and [developer release history](./CHANGELOG.md)
 
@@ -38,7 +38,7 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 - **Privacy-First**: Zero-knowledge proofs for private transactions with shielded addresses
 - **Private Broadcast**: Optional ZeroIndexer broadcasting with managed or custom nodes, independent of the synchronization RPC
 - **Worker-Based WASM**: Offscreen worker architecture for non-blocking cryptographic operations
-- **Multichain Accounts**: Zcash and EVM networks follow the wallet's global Mainnet/Testnet Mode; deferred chains remain feature-gated
+- **Multichain Accounts**: Zcash, EVM, and NEAR networks follow the wallet's global Mainnet/Testnet Mode; deferred chains remain feature-gated
 - **dApp Integration**: TypeScript SDK for seamless wallet connection and transaction signing
 - **Optimistic UI**: Instant interface response with background computation for better UX
 
@@ -47,6 +47,7 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 - Zcash (transparent + shielded: Sapling, Orchard, Ironwood)
 - BNB Chain: BNB Smart Chain (BSC) Mainnet, chain ID 56 / Testnet, chain ID 97
 - Ethereum, Base, Arbitrum and custom EVM networks
+- NEAR
 
 ## Security
 
@@ -128,6 +129,7 @@ Build the SDK before checking the whole workspace so its example can resolve the
 pnpm --filter @noir-wallet/sdk build
 pnpm type-check
 pnpm lint:eslint packages/extension/src
+pnpm lint:architecture
 pnpm knip --workspace @noir-wallet/extension
 pnpm test
 pnpm --filter @noir-wallet/sdk test
@@ -205,4 +207,4 @@ manual Beta builds from the trusted `main` workflow, production promotion, and C
 
 Noir Wallet source code is licensed under the [Apache License 2.0](./LICENSE), which permits commercial use subject to its terms. Extension ZIPs include the license.
 
-The SDK under `packages/sdk/`, including its example, is licensed under [MIT](./packages/sdk/LICENSE). The bundled Zcash WASM package is subject to its [Apache License 2.0](./packages/extension/src/lib/wasm-pkg/LICENSE.md) and applicable third-party terms. Other separately licensed components are governed by their own terms. Extension ZIPs include the [SIL Open Font License notices](./packages/extension/public/fonts/) for Jost and DM Mono, plus original licenses and any supplied notices for Ledger SDKs and their signing libraries under `licenses/`.
+The SDK under `packages/sdk/`, including its example, is licensed under [MIT](./packages/sdk/LICENSE). The bundled Zcash WASM package is subject to its [Apache License 2.0](./packages/extension/src/wasm/zcash/LICENSE.md) and applicable third-party terms. Other separately licensed components are governed by their own terms. Extension ZIPs include the [SIL Open Font License notices](./packages/extension/public/fonts/) for Jost and DM Mono, plus original licenses and any supplied notices for Ledger SDKs and their signing libraries under `licenses/`.

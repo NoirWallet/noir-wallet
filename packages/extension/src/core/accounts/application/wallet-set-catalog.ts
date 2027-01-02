@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseAccount, parseAccountId, type Account, type AccountId } from '@/core/accounts/domain'
 import {
   parseKeyDomain,
@@ -23,27 +24,6 @@ export interface WalletSetCatalogInput {
   readonly accounts: readonly Account[]
   readonly mainKeyDomainId: KeyDomainId | null
   readonly activeAccount: ActiveAccountSelection | null
-}
-
-export interface RegisterProvisionedWalletSetInput {
-  readonly keyDomain: KeyDomain
-  readonly initialAccount: Account
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
 }
 
 function parseActiveAccount(value: unknown): ActiveAccountSelection | null {
@@ -125,14 +105,7 @@ function assertCatalogReferences(
   }
 }
 
-export function createWalletSetCatalog(
-  input: WalletSetCatalogInput = {
-    keyDomains: [],
-    accounts: [],
-    mainKeyDomainId: null,
-    activeAccount: null
-  }
-): WalletSetCatalog {
+export function createWalletSetCatalog(input: WalletSetCatalogInput): WalletSetCatalog {
   if (
     !isRecord(input) ||
     !hasExactKeys(input, ['keyDomains', 'accounts', 'mainKeyDomainId', 'activeAccount']) ||
@@ -153,27 +126,6 @@ export function createWalletSetCatalog(
     accounts,
     mainKeyDomainId,
     activeAccount
-  })
-}
-
-export function registerProvisionedWalletSet(
-  catalog: WalletSetCatalog,
-  input: RegisterProvisionedWalletSetInput
-): WalletSetCatalog {
-  if (!isRecord(input) || !hasExactKeys(input, ['keyDomain', 'initialAccount'])) {
-    throw new Error('Invalid provisioned Wallet Set')
-  }
-  const keyDomain = parseKeyDomain(input.keyDomain)
-  const initialAccount = parseAccount(input.initialAccount)
-  if (initialAccount.keyDomainId !== keyDomain.id || initialAccount.accountIndex !== 0) {
-    throw new Error('A provisioned Wallet Set requires Account index 0 in the same KeyDomain')
-  }
-
-  return createWalletSetCatalog({
-    keyDomains: [...catalog.keyDomains, keyDomain],
-    accounts: [...catalog.accounts, initialAccount],
-    mainKeyDomainId: catalog.mainKeyDomainId ?? keyDomain.id,
-    activeAccount: catalog.activeAccount
   })
 }
 
@@ -209,20 +161,6 @@ export function renameAccount(
   return createWalletSetCatalog({ ...catalog, accounts })
 }
 
-export function setMainWalletSet(
-  catalog: WalletSetCatalog,
-  keyDomainId: KeyDomainId
-): WalletSetCatalog {
-  const parsedKeyDomainId = parseKeyDomainId(keyDomainId)
-  if (!catalog.keyDomains.some(keyDomain => keyDomain.id === parsedKeyDomainId)) {
-    throw new Error(`Unknown Wallet Set: ${keyDomainId}`)
-  }
-  return createWalletSetCatalog({
-    ...catalog,
-    mainKeyDomainId: parsedKeyDomainId
-  })
-}
-
 export function switchActiveAccount(
   catalog: WalletSetCatalog,
   selection: ActiveAccountSelection
@@ -231,17 +169,4 @@ export function switchActiveAccount(
     ...catalog,
     activeAccount: parseActiveAccount(selection)
   })
-}
-
-export function listWalletSetAccounts(
-  catalog: WalletSetCatalog,
-  keyDomainId: KeyDomainId
-): readonly Account[] {
-  const parsedKeyDomainId = parseKeyDomainId(keyDomainId)
-  if (!catalog.keyDomains.some(keyDomain => keyDomain.id === parsedKeyDomainId)) {
-    throw new Error(`Unknown Wallet Set: ${keyDomainId}`)
-  }
-  return Object.freeze(
-    catalog.accounts.filter(account => account.keyDomainId === parsedKeyDomainId)
-  )
 }

@@ -3,28 +3,22 @@ import { it } from 'node:test'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
+import { serializeQuoteRequest } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import {
-  parseRheaSwapQuoteRequest,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
-import { parseRheaSwapToken } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
-import {
-  filterSelectableSwapDestinationTokens,
-  filterSwapDestinationTokens
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-model.ts'
+import { parseRheaSwapToken } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
+import { isConfidentialSwapDestinationSupported } from '../../../src/services/swap/swap-page-model.ts'
 import {
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/popup/services/rhea-swap-client.ts'
-import { buildInitialSwapCatalogPlan } from '../../../src/popup/services/swap-catalog-loading.ts'
-import { resolveSwapTokenSelection } from '../../../src/popup/services/swap-token-selection.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-client.ts'
+import { buildInitialSwapCatalogPlan } from '../../../src/services/swap/swap-catalog-loading.ts'
+import { resolveSwapTokenSelection } from '../../../src/services/swap/swap-token-selection.ts'
+import { RheaSwapCatalog } from '../../../src/services/swap/rhea/rhea-swap-catalog.ts'
+import { parseRheaSwapQuoteRequest } from '../../../src/core/swap/rhea-swap-request.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',
@@ -59,16 +53,12 @@ it('keeps custom EVM native assets distinct while quoting their native sentinel'
 it('quotes Zcash catalog aliases in both directions without changing the wallet asset identity', async () => {
   const legacyRow = { ...zcashCatalogRow, assetId: 'nep141:zec.omft.near', address: 'zec' }
   const rows = [zcashCatalogRow, legacyRow]
-  const service = new RheaSwapService(
-    {
-      getFromTokens: async () =>
-        normalizeFromTokenList({ native: rows[0], legacy: rows[1] }, 900010),
-      getCrossChainToTokens: async () => normalizeCrossChainToTokenList({ tokens: rows }, 900010)
-    },
-    new MemoryRheaSwapQuoteSessionStore()
-  )
+  const catalog = new RheaSwapCatalog({
+    getFromTokens: async () => normalizeFromTokenList({ native: rows[0], legacy: rows[1] }, 900010),
+    getCrossChainToTokens: async () => normalizeCrossChainToTokenList({ tokens: rows }, 900010)
+  })
   for (const direction of ['from', 'cross-chain-to']) {
-    const result = await service.listTokens({ direction, tokenListChainIds: [900010] })
+    const result = await catalog.listTokens({ direction, tokenListChainIds: [900010] })
     assert.deepEqual(result.failedChainIds, [])
     assert.equal(result.tokens.length, 1)
     const [token] = result.tokens
@@ -223,48 +213,12 @@ it('keeps EVM Private destinations available for a quote regardless of catalog r
   const unknown = { assetId: 'unknown', rheaChainId: '1', sources: [] }
   const external = { assetId: 'external', rheaChainId: 'btc', sources: ['nearIntents'] }
   const catalog = [near, preSwap, ordinary, unknown, external]
-  assert.equal(filterSwapDestinationTokens(catalog, undefined), catalog)
-  assert.deepEqual(filterSwapDestinationTokens(catalog, 'basic'), [
+  assert.deepEqual(catalog.filter(isConfidentialSwapDestinationSupported), [
     near,
     preSwap,
     ordinary,
     unknown
   ])
-})
-
-it('keeps eligible cross-chain Send destinations available for a Private quote', () => {
-  const nativeToken = chainId =>
-    toRheaSwapToken(
-      normalizeFromTokenList(
-        {
-          native: {
-            chainId,
-            address: `0x${'0'.repeat(40)}`,
-            symbol: 'ETH',
-            decimals: 18,
-            isNative: true
-          }
-        },
-        chainId
-      )[0]
-    )
-  const sourceToken = { ...nativeToken(1), sources: ['lifi'] }
-  const near = { ...nativeToken(8453), sources: ['nearintents'] }
-  const ordinary = { ...nativeToken(8453), sources: ['lifi'] }
-  const options = {
-    tokens: [near, ordinary],
-    sourceToken,
-    crossChainSendRequested: true,
-    capabilities: { evm: true, solana: false }
-  }
-  assert.deepEqual(
-    filterSelectableSwapDestinationTokens({ ...options, confidentiality: undefined }),
-    [near, ordinary]
-  )
-  assert.deepEqual(
-    filterSelectableSwapDestinationTokens({ ...options, confidentiality: 'basic' }),
-    [near, ordinary]
-  )
 })
 
 it('allows a legacy EVM token without route sources to request a Private quote', () => {
@@ -289,8 +243,7 @@ it('allows a legacy EVM token without route sources to request a Private quote',
   const { sources: _sources, ...legacy } = token
   const parsed = parseRheaSwapToken(legacy)
   assert.deepEqual(parsed.sources, [])
-  assert.deepEqual(filterSwapDestinationTokens([parsed], 'basic'), [parsed])
-  assert.deepEqual(filterSwapDestinationTokens([parsed], undefined), [parsed])
+  assert.equal(isConfidentialSwapDestinationSupported(parsed), true)
 })
 
 it('gives a usable destination error without exposing backend route details', () => {
@@ -299,7 +252,7 @@ it('gives a usable destination error without exposing backend route details', ()
   )
   assert.equal(
     getRheaSwapErrorMessage(error),
-    'No route found. Try a different amount or token.'
+    'This destination is unavailable for this swap. Choose another asset.'
   )
 })
 

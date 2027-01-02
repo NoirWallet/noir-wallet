@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -16,9 +16,9 @@ import {
   createEvmTransferGraph,
   EvmTransactionError
 } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { mapEvmWalletRuntimeError } from '../../../../src/background/evm-wallet-runtime-error.ts'
-import { getEvmSendPrepareError } from '../../../../src/popup/services/evm-send-validation.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
+import { mapEvmWalletRuntimeError } from '../../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
+import { getEvmSendPrepareError } from '../../../../src/services/send/evm-send-validation.ts'
+import { EvmWalletClientError } from '../../../../src/core/chains/evm/runtime-response.ts'
 
 const chainId = parseChainId('eip155:1').id
 const tokenId = `${chainId}/erc20:0x3333333333333333333333333333333333333333`
@@ -33,7 +33,7 @@ const account = {
   createdAt: 1
 }
 const bundled = getBundledEvmAssetDefinitions('mainnet')
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const unverified = {
   chainId,
   namespace: 'erc20',

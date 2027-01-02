@@ -3,18 +3,20 @@ import { test } from 'node:test'
 
 import {
   buildActivityReadModel,
-  inferPrivateExecutionAddressFromLocalGraphs
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mergeActivityHistoryItems
 } from '../../../src/core/activity/index.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
-import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity.ts'
-import { recoverRheaWithdrawActivity } from '../../../src/background/rhea-swap.ts'
+import { ActivityCoordinator } from '../../../src/services/activity/activity-coordinator.ts'
+import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/chains/evm/evm-activity-reader.ts'
+import { retainedAfterNearRpcRefresh } from '../../../src/background/chains/near/near-activity-reader.ts'
+import { recoverRheaWithdrawActivity } from '../../../src/background/swap/rhea/rhea-swap.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
   getActivitySwapPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:private-activity', accountId: 'account:private-activity' }
 const otherScope = { keyDomainId: 'wallet:other', accountId: 'account:other' }
@@ -320,4 +322,85 @@ test('reconstructs Private Activity from scoped graphs across independent coordi
       context
     )
   }
+})
+
+function nearRpcItem(id, hash, accountMode) {
+  return {
+    id,
+    source: 'rpc',
+    ...(accountMode ? { accountMode } : {}),
+    segments: [
+      {
+        target: { kind: 'onchain', chainId: 'near:mainnet' },
+        evidence: { transactionHash: hash }
+      }
+    ]
+  }
+}
+
+test('NEAR refresh replaces cached rows for the fetched hashes and keeps older ones', () => {
+  const fresh = nearRpcItem('rpc:near:swap', 'swap-hash')
+  fresh.segments.push({
+    role: 'origin',
+    target: { kind: 'onchain', chainId: 'near:mainnet' },
+    evidence: { transactionHash: 'wrap-hash' }
+  })
+  const cached = [
+    nearRpcItem('rpc:near:swap-hash:1', 'swap-hash'),
+    nearRpcItem('rpc:near:wrap-hash:2', 'wrap-hash'),
+    nearRpcItem('rpc:near:older:0', 'older-hash'),
+    nearRpcItem('rpc:near:private:swap-hash:1', 'swap-hash', 'private'),
+    {
+      id: 'rpc:solana:keep',
+      source: 'rpc',
+      segments: [
+        {
+          target: { kind: 'onchain', chainId: 'solana:mainnet' },
+          evidence: { transactionHash: 'swap-hash' }
+        }
+      ]
+    }
+  ]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [fresh])
+  assert.deepEqual(
+    retained.map(item => item.id),
+    ['rpc:near:older:0', 'rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+  const cleared = retainedAfterNearRpcRefresh(cached, 'main', [])
+  assert.deepEqual(
+    cleared.map(item => item.id),
+    ['rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+})
+
+test('retains failed NEAR key history only in the affected account mode until recovery', () => {
+  const main = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const privateKeyRow = nearRpcItem('rpc:near:private:key:add-hash', 'add-hash', 'private')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const cached = [main, privateKeyRow, transfer]
+  const failed = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: true })
+  assert.deepEqual(failed, [main, privateKeyRow])
+  const cleared = retainedAfterNearRpcRefresh(failed, 'main', [], { keyActionsFailed: false })
+  assert.deepEqual(cleared, [privateKeyRow])
+  const retained = retainedAfterNearRpcRefresh(cleared, 'private', [], { keyActionsFailed: true })
+  assert.deepEqual(retained, [privateKeyRow])
+  const recovered = retainedAfterNearRpcRefresh(retained, 'private', [privateKeyRow])
+  assert.deepEqual(mergeActivityHistoryItems(recovered, [privateKeyRow]), [privateKeyRow])
+})
+
+test('keeps NEAR key rows across a NearBlocks failure and recovers without duplicates', () => {
+  const key = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const retainedOnFail = retainedAfterNearRpcRefresh([key], 'main', [transfer], {
+    keyActionsFailed: true
+  })
+  const afterFail = mergeActivityHistoryItems(retainedOnFail, [transfer])
+  const expectedIds = ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
+  assert.deepEqual(afterFail.map(item => item.id).sort(), expectedIds)
+  const recovered = [key, transfer]
+  const retainedOnRecover = retainedAfterNearRpcRefresh(afterFail, 'main', recovered, {
+    keyActionsFailed: false
+  })
+  const afterRecover = mergeActivityHistoryItems(retainedOnRecover, recovered)
+  assert.deepEqual(afterRecover.map(item => item.id).sort(), expectedIds)
 })

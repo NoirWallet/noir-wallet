@@ -6,7 +6,11 @@ export {
   type TransactionId,
   type TransactionSegmentId
 } from './identity'
-export { isEvmSpeedUpReplacement, isKnownNonMinedEvmFailure } from './evm-speed-up'
+export {
+  isEvmSpeedUpReplacement,
+  isKnownNonMinedEvmFailure,
+  projectEvmSpeedUpFees
+} from './evm-speed-up'
 export {
   applyTransactionSegmentEvent,
   applyTransactionGraphEvent,
@@ -25,7 +29,6 @@ export {
   parseTransactionAssetEffects,
   parseTransactionSegmentTarget,
   parseTransactionRoot,
-  parseTransactionRootReconciliation,
   parseTransactionSegment,
   parseTransactionSegmentEvent
 } from './parsing'
@@ -38,6 +41,7 @@ export {
   TRANSACTION_SEGMENT_ROLES,
   TRANSACTION_TRANSITION_CAUSES,
   type TransactionAccountScope,
+  displayedTransactionNetworkFee,
   type TransactionAssetAmount,
   type TransactionAssetChange,
   type TransactionAssetEffects,
@@ -57,13 +61,13 @@ export {
   type TransactionSegmentEvidence,
   type TransactionSegmentRole,
   type TransactionSegmentTarget,
-  type TransactionTerminalStatus,
   type TransactionRelationKind,
   type TransactionTransitionCause
 } from './transaction'
 export {
   assertNearIntentsTransferBinding,
   getTransactionProtocolIntentKind,
+  isPrivateWithdrawWalletChainId,
   isRheaIntentsRoute,
   parseNearIntentsTransactionBinding,
   parseRheaSwapTransactionBinding,
@@ -86,7 +90,6 @@ export {
 export {
   DEFAULT_NETWORK_FEE_TIER,
   NETWORK_FEE_TIERS,
-  getNetworkFeeTierLabel,
   parseNetworkFeeTier,
   type NetworkFeeTier
 } from './network-fee-tier'

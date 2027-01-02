@@ -49,20 +49,11 @@ export type {
   TransactionModel
 } from './capabilities'
 export {
-  createEvmBitcoinChainRegistry,
   createInitialProductChainRegistry,
   selectAdditionalEvmNetworks,
   getBitcoinChainId,
-  getBundledBitcoinAssetDefinitions,
   getBundledInitialProductAssetDefinitions,
   getBundledEvmAssetDefinitions,
-  getEvmBitcoinChainDefinitions,
   getInitialProductChainDefinitions,
-  getNearBetaChainDefinition,
-  getNearWaitingChainDefinition,
-  getNearWaitingChainDefinitions,
-  getSolanaWaitingChainDefinition,
-  getSolanaWaitingChainDefinitions,
-  getSolanaBetaChainDefinition,
   getZcashChainId
 } from './product-chain-definitions'

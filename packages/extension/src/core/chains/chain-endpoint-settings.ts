@@ -1,14 +1,16 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
+import {
+  CHAIN_FAMILY_POLICY,
+  isAdapterFamily,
+  type ChainFamily
+} from '@/config/multichain-feature-flags'
+import { chainFamilyForId } from './registry/chain-ids'
 import { parseChainId } from './registry'
+import { NetworkSettingsError, type NetworkErrorKey } from './network-settings-error'
 
 const CHAIN_ENDPOINT_SETTINGS_SCHEMA_VERSION = 1 as const
 
-export type ChainRpcProtocol =
-  | 'evm-json-rpc'
-  | 'bitcoin-esplora'
-  | 'zcash-lightwalletd'
-  | 'solana-json-rpc'
-  | 'tron-http-api'
-  | 'near-json-rpc'
+export type ChainRpcProtocol = NonNullable<(typeof CHAIN_FAMILY_POLICY)[ChainFamily]['rpcProtocol']>
 
 export interface CustomChainRpcEndpoint {
   readonly protocol: ChainRpcProtocol
@@ -60,17 +62,6 @@ export const DEFAULT_CHAIN_ENDPOINT_SETTINGS: ChainEndpointSettings = Object.fre
   overrides: Object.freeze([])
 })
 
-let activeChainEndpointSettings: ChainEndpointSettings = DEFAULT_CHAIN_ENDPOINT_SETTINGS
-
-export function setActiveChainEndpointSettings(value?: unknown): ChainEndpointSettings {
-  activeChainEndpointSettings = parseChainEndpointSettings(value)
-  return activeChainEndpointSettings
-}
-
-export function getActiveChainEndpointSettings(): ChainEndpointSettings {
-  return activeChainEndpointSettings
-}
-
 export function getChainEndpointRuntimeKey(settings: ChainEndpointSettings): string {
   return JSON.stringify({
     activeEvmChainId: settings.activeEvmChainId ?? null,
@@ -86,21 +77,7 @@ export function getChainEndpointRuntimeKey(settings: ChainEndpointSettings): str
   })
 }
 
-const RPC_PROTOCOLS = new Set<ChainRpcProtocol>([
-  'evm-json-rpc',
-  'bitcoin-esplora',
-  'zcash-lightwalletd',
-  'solana-json-rpc',
-  'tron-http-api',
-  'near-json-rpc'
-])
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function assertKeys(
   value: Record<string, unknown>,
@@ -117,8 +94,14 @@ function assertKeys(
   }
 }
 
-function parseLabel(value: unknown, label: string, maximum = 64): string {
-  if (typeof value !== 'string') throw new Error(`Invalid ${label}`)
+function parseLabel(
+  value: unknown,
+  label: string,
+  field: NetworkSettingsError['field'] = 'name',
+  key: NetworkErrorKey = 'networks.invalidLabel',
+  maximum = 64
+): string {
+  if (typeof value !== 'string') throw new NetworkSettingsError(key, `Invalid ${label}`, field)
   const normalized = value.normalize('NFC')
   if (
     normalized.length === 0 ||
@@ -126,7 +109,7 @@ function parseLabel(value: unknown, label: string, maximum = 64): string {
     [...normalized].length > maximum ||
     CONTROL_CHARACTERS.test(normalized)
   ) {
-    throw new Error(`Invalid ${label}`)
+    throw new NetworkSettingsError(key, `Invalid ${label}`, field)
   }
   return normalized
 }
@@ -135,13 +118,19 @@ function isLocalDevelopmentHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
 }
 
-export function parseCustomServiceUrl(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length > 2_048) throw new Error(`Invalid ${label}`)
+export function parseCustomServiceUrl(
+  value: unknown,
+  label: string,
+  field: 'rpcUrl' | 'explorerUrl' = 'rpcUrl'
+): string {
+  const invalid = (message = `Invalid ${label}`) =>
+    new NetworkSettingsError('networks.invalidServiceUrl', message, field)
+  if (typeof value !== 'string' || value.length > 2_048) throw invalid()
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error(`Invalid ${label}`)
+    throw invalid()
   }
   if (
     (url.protocol !== 'https:' &&
@@ -151,22 +140,15 @@ export function parseCustomServiceUrl(value: unknown, label: string): string {
     url.search.length > 0 ||
     url.hash.length > 0
   ) {
-    throw new Error(`${label} must be a credential-free HTTPS endpoint`)
+    throw invalid(`${label} must be a credential-free HTTPS endpoint`)
   }
   return url.toString()
 }
 
-function parseRpcEndpoint(value: unknown, expectedProtocol?: ChainRpcProtocol) {
+function parseRpcEndpoint(value: unknown, protocol: ChainRpcProtocol) {
   if (!isRecord(value)) throw new Error('Invalid custom RPC endpoint')
   assertKeys(value, ['protocol', 'label', 'url'], [], 'Custom RPC endpoint')
-  if (
-    typeof value.protocol !== 'string' ||
-    !RPC_PROTOCOLS.has(value.protocol as ChainRpcProtocol)
-  ) {
-    throw new Error('Invalid custom RPC protocol')
-  }
-  const protocol = value.protocol as ChainRpcProtocol
-  if (expectedProtocol !== undefined && protocol !== expectedProtocol) {
+  if (value.protocol !== protocol) {
     throw new Error('Custom RPC protocol does not match its chain')
   }
   const url = parseCustomServiceUrl(value.url, 'custom RPC URL')
@@ -181,41 +163,36 @@ function parseRpcEndpoint(value: unknown, expectedProtocol?: ChainRpcProtocol) {
 export function parseExplorer(value: unknown): CustomChainExplorer {
   if (!isRecord(value)) throw new Error('Invalid custom block explorer')
   assertKeys(value, ['label', 'baseUrl'], ['transactionPath'], 'Custom block explorer')
-  const baseUrl = new URL(parseCustomServiceUrl(value.baseUrl, 'custom block explorer URL'))
+  const baseUrl = new URL(
+    parseCustomServiceUrl(value.baseUrl, 'custom block explorer URL', 'explorerUrl')
+  )
   baseUrl.pathname = baseUrl.pathname.replace(/\/+$/, '')
   const transactionPath =
     value.transactionPath === undefined
       ? 'tx'
-      : parseLabel(value.transactionPath, 'custom block explorer transaction path', 64)
+      : parseLabel(
+          value.transactionPath,
+          'custom block explorer transaction path',
+          'explorerUrl',
+          'networks.checkExplorer'
+        )
   if (
     !/^[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(transactionPath) ||
     transactionPath.startsWith('/') ||
     transactionPath.endsWith('/') ||
     transactionPath.split('/').some(segment => segment === '.' || segment === '..')
   ) {
-    throw new Error('Invalid custom block explorer transaction path')
+    throw new NetworkSettingsError(
+      'networks.checkExplorer',
+      'Invalid custom block explorer transaction path',
+      'explorerUrl'
+    )
   }
   return Object.freeze({
     label: parseLabel(value.label, 'custom block explorer label'),
     baseUrl: baseUrl.toString().replace(/\/$/, ''),
     transactionPath
   })
-}
-
-function protocolForChainId(chainId: string): ChainRpcProtocol {
-  const parsed = parseChainId(chainId)
-  switch (parsed.namespace) {
-    case 'eip155':
-      return 'evm-json-rpc'
-    case 'bip122':
-      throw new Error('BIP-122 endpoint protocol must be selected by the chain adapter')
-    case 'solana':
-      return 'solana-json-rpc'
-    case 'near':
-      return 'near-json-rpc'
-    default:
-      throw new Error('Unsupported custom RPC chain namespace')
-  }
 }
 
 function parseChainEndpointOverride(value: unknown): ChainEndpointOverride {
@@ -228,15 +205,10 @@ function parseChainEndpointOverride(value: unknown): ChainEndpointOverride {
   }
   let rpc: CustomChainRpcEndpoint | undefined
   if (value.rpc !== undefined) {
-    const expected = chainId.startsWith('bip122:') ? undefined : protocolForChainId(chainId)
+    const family = chainFamilyForId(chainId)
+    const expected = isAdapterFamily(family) ? CHAIN_FAMILY_POLICY[family].rpcProtocol : null
+    if (!expected) throw new Error('Unsupported custom RPC chain namespace')
     rpc = parseRpcEndpoint(value.rpc, expected)
-    if (
-      chainId.startsWith('bip122:') &&
-      rpc.protocol !== 'bitcoin-esplora' &&
-      rpc.protocol !== 'zcash-lightwalletd'
-    ) {
-      throw new Error('Invalid BIP-122 RPC protocol')
-    }
   }
   return Object.freeze({
     chainId,
@@ -287,8 +259,18 @@ export function parseCustomEvmNetwork(value: unknown): CustomEvmNetwork {
     ...identity,
     displayName: parseLabel(value.displayName, 'custom EVM network name'),
     nativeCurrency: Object.freeze({
-      name: parseLabel(value.nativeCurrency.name, 'custom EVM native currency name'),
-      symbol: parseLabel(value.nativeCurrency.symbol, 'custom EVM native currency symbol', 16),
+      name: parseLabel(
+        value.nativeCurrency.name,
+        'custom EVM native currency name',
+        'currencyName'
+      ),
+      symbol: parseLabel(
+        value.nativeCurrency.symbol,
+        'custom EVM native currency symbol',
+        'currencySymbol',
+        'networks.invalidSymbol',
+        16
+      ),
       decimals: value.nativeCurrency.decimals as number
     }),
     rpc: parseRpcEndpoint(value.rpc, 'evm-json-rpc'),
@@ -363,6 +345,18 @@ export function findChainEndpointOverride(
 ): ChainEndpointOverride | undefined {
   const normalized = parseChainId(chainId).id
   return settings.overrides.find(override => override.chainId === normalized)
+}
+
+export function resolveRuntimeRpcConfig<Config extends { chainId: string; rpcUrl: string }>(
+  network: Config,
+  settingsValue: unknown,
+  protocol: ChainRpcProtocol,
+  retired?: ReadonlySet<string>
+): Readonly<Config> {
+  const settings = parseChainEndpointSettings(settingsValue)
+  const rpc = findChainEndpointOverride(settings, network.chainId)?.rpc
+  const rpcUrl = rpc?.protocol === protocol && !retired?.has(rpc.url) ? rpc.url : network.rpcUrl
+  return Object.freeze({ ...network, rpcUrl })
 }
 
 export function withChainEndpointOverride(

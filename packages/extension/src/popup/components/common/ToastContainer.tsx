@@ -102,6 +102,60 @@ export function ToastContainer() {
       )
     }
 
+    if (toast.action) {
+      return (
+        <div
+          key={toast.id}
+          data-toast-variant="compact"
+          className={`pointer-events-auto w-full max-w-[440px] animate-in rounded-xl border px-4 py-3 shadow-lg fade-in slide-in-from-top-2 duration-200 ${toast.type === 'warning' ? 'border-warning/20 bg-warning-surface' : 'border-white/10 bg-card'}`}
+        >
+          <div className="flex items-center gap-3">
+            <Icon
+              icon={toast.type === 'warning' ? 'lucide:alert-triangle' : config.icon}
+              width={20}
+              height={20}
+              className={`shrink-0 ${toast.type === 'warning' ? 'text-warning' : config.color}`}
+            />
+            <div className="min-w-0 flex-1">
+              <p
+                className={`text-sm font-medium ${toast.type === 'warning' ? 'text-warning' : ''}`}
+              >
+                {toast.title}
+              </p>
+              {toast.description && (
+                <p
+                  className={`mt-0.5 text-xs ${toast.type === 'warning' ? 'text-warning' : 'text-muted'}`}
+                >
+                  {toast.description}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (toast.persistent !== true) removeToast(toast.id)
+                toast.action?.onClick()
+              }}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              <Icon icon="lucide:refresh-cw" width={14} height={14} />
+              {toast.action.label}
+            </button>
+            {!(toast.persistent === true && toast.action) && (
+              <button
+                type="button"
+                aria-label={t('common.dismissNotification')}
+                onClick={() => removeToast(toast.id)}
+                className="shrink-0 text-muted transition-colors hover:text-white"
+              >
+                <Icon icon="lucide:x" width={14} height={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      )
+    }
+
     return (
       <div
         key={toast.id}

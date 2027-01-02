@@ -9,7 +9,7 @@ import {
   projectKeystoneBitcoinAccounts,
   projectKeystoneMultiCoinAccounts
 } from '@/lib/keystone/public-account-projection'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { CompatibilityWorkerHost } from './compatibility-worker-host'
 import { decodeVault } from './credential-password-change-support'
 import { decodeV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
