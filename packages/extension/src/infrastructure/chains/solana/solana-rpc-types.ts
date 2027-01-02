@@ -108,6 +108,7 @@ export interface SolanaTransactionSummary {
   readonly slot: number
   readonly blockTime: number | null
   readonly failed: boolean
+  readonly feePayer: string
   readonly feeRaw: string
   readonly nativeDeltaRaw: string
   readonly tokenDeltas: readonly SolanaTransactionTokenDelta[]
