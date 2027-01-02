@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import dayjs from 'dayjs'
 import {
+  findLatestHeightIfBeyondTip,
   getImportZcashHistoryDefaults,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
@@ -69,4 +70,30 @@ test('resolves recovery date at UTC day start and rejects invalid network height
     resolveZcashHistoryRecoveryDate(dayjs('2026-10-01'), 419_200, async () => 0),
     /invalid block height/
   )
+})
+
+test('reports the latest block only when a recovery height is past it', async () => {
+  const requested = []
+  const getBlockByTime = async timestamp => {
+    requested.push(timestamp)
+    return 3_590_000
+  }
+  assert.equal(await findLatestHeightIfBeyondTip(35_900_000, getBlockByTime), 3_590_000)
+  assert.equal(await findLatestHeightIfBeyondTip(3_590_001, getBlockByTime), 3_590_000)
+  assert.equal(await findLatestHeightIfBeyondTip(3_590_000, getBlockByTime), null)
+  assert.equal(await findLatestHeightIfBeyondTip(419_200, getBlockByTime), null)
+  assert.deepEqual([...new Set(requested)], [0xffffffff])
+})
+
+test('accepts a recovery height when the latest block is unavailable', async () => {
+  const height = 35_900_000
+  assert.equal(
+    await findLatestHeightIfBeyondTip(height, async () => {
+      throw new Error('offline')
+    }),
+    null
+  )
+  assert.equal(await findLatestHeightIfBeyondTip(height, async () => 0), null)
+  assert.equal(await findLatestHeightIfBeyondTip(height, async () => Number.NaN), null)
+  assert.equal(await findLatestHeightIfBeyondTip(height, () => new Promise(() => {}), 5), null)
 })

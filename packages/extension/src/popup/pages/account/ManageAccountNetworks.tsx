@@ -23,6 +23,7 @@ import { toast } from '@/store/toast-store'
 import { accountNetworksClient } from '../../services/account-networks-client'
 import { receivingAddresses } from '../../services/account-network-presentation'
 import {
+  findLatestHeightIfBeyondTip,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
 } from '../../services/import-zcash-history-selection'
@@ -207,6 +208,14 @@ export function ManageAccountNetworks() {
         const parsed = parseZcashHistoryRecoveryHeight(height, recoveryFloor)
         if (parsed.error) {
           throw new Error(t('account.enterHeight', { height: recoveryFloor.toLocaleString() }))
+        }
+        const latestHeight = await findLatestHeightIfBeyondTip(parsed.height, timestamp =>
+          zcashWalletRuntimeClient.getBlockByTime(timestamp)
+        )
+        if (latestHeight !== null) {
+          throw new Error(
+            t('onboarding.heightBeyondTip', { height: latestHeight.toLocaleString() })
+          )
         }
         birthdayHeight = parsed.height
       } else if (choosingZcashHistory && history === 'date') {

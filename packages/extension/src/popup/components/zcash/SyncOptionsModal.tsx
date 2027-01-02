@@ -7,6 +7,7 @@ import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import dayjs from '@/lib/dayjs'
+import { findLatestHeightIfBeyondTip } from '@/popup/services/import-zcash-history-selection'
 
 export type SyncStart =
   | { readonly type: 'height'; readonly height?: number }
@@ -26,6 +27,7 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
   const [syncHeight, setSyncHeight] = useState(initialSelection?.height?.toString() ?? '')
   const [isLoading, setIsLoading] = useState(false)
   const [lookupFailed, setLookupFailed] = useState(false)
+  const [latestHeight, setLatestHeight] = useState<number | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
@@ -34,6 +36,7 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
     activeRequest.current?.abort()
     activeRequest.current = null
     setIsLoading(false)
+    setLatestHeight(null)
   }
 
   const handleConfirm = async () => {
@@ -43,15 +46,25 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
     const controller = new AbortController()
     activeRequest.current = controller
     try {
+      const client = lightwalletd(getNetworkConfig(DEFAULT_NETWORK), {
+        signal: controller.signal
+      })
       let height: number | undefined
 
       if (syncType === 'height') {
         const parsed = parseInt(syncHeight.replace(/,/g, ''), 10)
         height = isNaN(parsed) || parsed < 0 ? undefined : parsed
+        const latest =
+          height === undefined
+            ? null
+            : await findLatestHeightIfBeyondTip(height, timestamp =>
+                client.getBlockHeightByTime(timestamp)
+              )
+        if (latest !== null) {
+          if (activeRequest.current === controller) setLatestHeight(latest)
+          return
+        }
       } else if (syncDate) {
-        const client = lightwalletd(getNetworkConfig(DEFAULT_NETWORK), {
-          signal: controller.signal
-        })
         height = await client.getBlockHeightByTime(getUtcDayStartTimestamp(syncDate))
       }
 
@@ -141,6 +154,11 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
         </div>
       )}
 
+      {latestHeight !== null && (
+        <p role="alert" className="text-xs text-destructive">
+          {t('onboarding.heightBeyondTip', { height: latestHeight.toLocaleString(locale) })}
+        </p>
+      )}
       {lookupFailed && <p className="text-xs text-destructive">{t('networks.heightFailed')}</p>}
 
       <div className="flex justify-end gap-3 pt-2">

@@ -140,6 +140,11 @@ export const onboardingMessages = {
     '블록 높이는 {height} 이상이어야 합니다.',
     '區塊高度必須為 {height} 或以上。'
   ],
+  heightBeyondTip: [
+    'This block does not exist yet. The latest is {height}.',
+    '아직 생성되지 않은 블록입니다. 최신 블록은 {height}입니다.',
+    '此區塊尚未產生。最新區塊高度為 {height}。'
+  ],
   missingRecoveryDate: [
     'Select a date before your account’s first transaction.',
     '계정의 첫 거래보다 이전 날짜를 선택하세요.',

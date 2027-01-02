@@ -1,5 +1,10 @@
 import type { Dayjs } from 'dayjs'
+import { withTimeout } from '@/lib/async-utils'
 import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
+
+/** Later than any block, so the lookup answers with the latest one. */
+const LATEST_BLOCK_TIMESTAMP = 0xffffffff
+const LATEST_BLOCK_TIMEOUT_MS = 10_000
 
 export type ImportZcashHistorySelection =
   | Readonly<{ mode: 'new' }>
@@ -38,6 +43,23 @@ export function parseZcashHistoryRecoveryHeight(
   if (!Number.isSafeInteger(height) || height < recoveryFloor)
     return { error: 'range', height: null }
   return { error: null, height }
+}
+
+/**
+ * A birthday past the chain tip skips every block up to it, so existing funds never appear.
+ * Resolves to null when the height exists, or when the network cannot answer.
+ */
+export async function findLatestHeightIfBeyondTip(
+  height: number,
+  getBlockByTime: (timestamp: number) => Promise<number>,
+  timeoutMs = LATEST_BLOCK_TIMEOUT_MS
+): Promise<number | null> {
+  try {
+    const latest = await withTimeout(getBlockByTime(LATEST_BLOCK_TIMESTAMP), timeoutMs)
+    return Number.isSafeInteger(latest) && latest > 0 && height > latest ? latest : null
+  } catch {
+    return null
+  }
 }
 
 export async function resolveZcashHistoryRecoveryDate(

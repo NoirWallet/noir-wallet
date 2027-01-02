@@ -24,15 +24,23 @@ import { LatestAttempt } from '@/lib/async-utils'
 import { useTranslation } from '@/i18n'
 import dayjs from '@/lib/dayjs'
 import {
+  findLatestHeightIfBeyondTip,
   getImportZcashHistoryDefaults,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
 } from '@/popup/services/import-zcash-history-selection'
 
-type ValidationErrorKey = 'invalidHeight' | 'heightTooLow' | 'missingRecoveryDate'
+type ValidationErrorKey =
+  | 'invalidHeight'
+  | 'heightTooLow'
+  | 'heightBeyondTip'
+  | 'missingRecoveryDate'
 
 class ZcashHistoryValidationError extends Error {
-  constructor(readonly key: ValidationErrorKey) {
+  constructor(
+    readonly key: ValidationErrorKey,
+    readonly height?: number
+  ) {
     super(key)
   }
 }
@@ -62,7 +70,9 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
   )
   const [syncHeight, setSyncHeight] = useState(initialSelection.syncHeight)
   const [isImporting, setIsImporting] = useState(false)
-  const [error, setError] = useState<{ key: ValidationErrorKey } | { message: string } | null>(null)
+  const [error, setError] = useState<
+    { key: ValidationErrorKey; height?: number } | { message: string } | null
+  >(null)
   const [retryable, setRetryable] = useState(false)
   const continueAttempts = useRef(new LatestAttempt())
 
@@ -101,6 +111,12 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
         throw new ZcashHistoryValidationError(
           parsed.error === 'format' ? 'invalidHeight' : 'heightTooLow'
         )
+      }
+      const latestHeight = await findLatestHeightIfBeyondTip(parsed.height, timestamp =>
+        zcashWalletRuntimeClient.getBlockByTime(timestamp)
+      )
+      if (latestHeight !== null) {
+        throw new ZcashHistoryValidationError('heightBeyondTip', latestHeight)
       }
       return parsed.height
     }
@@ -145,7 +161,11 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
       if (!continueAttempts.current.isCurrent(attempt)) return
       const classified = classifyError(cause)
       const validationError = cause instanceof ZcashHistoryValidationError
-      setError(validationError ? { key: cause.key } : { message: classified.userMessage })
+      setError(
+        validationError
+          ? { key: cause.key, height: cause.height }
+          : { message: classified.userMessage }
+      )
       setRetryable(!validationError && classified.retryable)
     } finally {
       if (continueAttempts.current.isCurrent(attempt)) setIsImporting(false)
@@ -200,7 +220,7 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
               message={
                 'key' in error
                   ? t(`onboarding.${error.key}`, {
-                      height: fullRecoveryHeight.toLocaleString(locale)
+                      height: (error.height ?? fullRecoveryHeight).toLocaleString(locale)
                     })
                   : error.message
               }
