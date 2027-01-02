@@ -77,6 +77,18 @@ export function useDAppConnection() {
     }
   }
 
+  const setShieldedBalanceShared = async (origin: string, shared: boolean) => {
+    const response = await chrome.runtime.sendMessage({
+      type: 'SET_DAPP_SHIELDED_BALANCE_SHARED',
+      origin,
+      shared
+    })
+    if (response?.success !== true) {
+      throw new Error(response?.error || 'Unable to change the shielded balance choice')
+    }
+    await loadConnectedDApps()
+  }
+
   /** Authorize the active account for the current tab's connected dApp. */
   const connectCurrentAccount = async (origin: string) => {
     const response = await chrome.runtime.sendMessage({
@@ -157,6 +169,7 @@ export function useDAppConnection() {
     refreshCurrentDApp: loadCurrentTabDApp,
     refreshConnectedDApps: loadConnectedDApps,
     disconnectDApp,
+    setShieldedBalanceShared,
     connectCurrentAccount
   }
 }

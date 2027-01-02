@@ -1,7 +1,11 @@
 import { parseChainId } from '@/core/chains/registry'
 import { parseStoredCaip25Session, type Caip25StoredSession } from './caip25'
 import type { DAppExecutionMode } from './dapp-execution-mode'
-import { getDAppSessionScopeLimit, shouldAutoConnectDApp } from './first-party-policy'
+import {
+  getDAppSessionScopeLimit,
+  isWorkbenchOrigin,
+  shouldAutoConnectDApp
+} from './first-party-policy'
 import { reviewedEvmMode, storedSitePolicy } from './access-policy'
 import { parseDappSiteKey } from './site-scope'
 
@@ -38,6 +42,11 @@ export interface ConnectedDApp {
   chainAuthorizations?: DAppChainAuthorization[]
   /** CAIP-25 methods and notifications granted by the latest multichain session approval. */
   caip25Session?: Caip25StoredSession
+  /**
+   * The site cannot read the shielded ZEC balance of its authorized accounts. Absent when the
+   * user shares it, and for connections approved before the wallet asked.
+   */
+  shieldedBalanceHidden?: true
 }
 
 export interface SiteDisconnectedDApp {
@@ -515,6 +524,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
           'evmExecutionMode',
           'evmNetworkState',
           'evmNetworkConsentInvalidated',
+          'shieldedBalanceHidden',
           'chainAuthorizations',
           'caip25Session'
         ].includes(key)
@@ -572,6 +582,9 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
   ) {
     throw new Error('Invalid stored dApp EVM network consent')
   }
+  if (value.shieldedBalanceHidden !== undefined && value.shieldedBalanceHidden !== true) {
+    throw new Error('Invalid stored dApp shielded balance choice')
+  }
   const caip25Session =
     value.caip25Session === undefined
       ? undefined
@@ -602,6 +615,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
     ...(value.evmNetworkConsentInvalidated === true
       ? { evmNetworkConsentInvalidated: true as const }
       : {}),
+    ...(value.shieldedBalanceHidden === true ? { shieldedBalanceHidden: true as const } : {}),
     ...(chainAuthorizations === undefined ? {} : { chainAuthorizations }),
     ...(caip25Session === undefined ? {} : { caip25Session })
   })
@@ -652,6 +666,16 @@ export function connectionHasEvmAuthorizationForAccount(
   }
 }
 
+/** Records the user's choice; `undefined` keeps the one the connection already has. */
+function withShieldedBalanceChoice(
+  connection: ConnectedDApp,
+  shareShieldedBalance: boolean | undefined
+): ConnectedDApp {
+  return shareShieldedBalance === undefined
+    ? connection
+    : { ...connection, shieldedBalanceHidden: shareShieldedBalance ? undefined : true }
+}
+
 export interface ReplaceDAppAuthorizationInput {
   readonly origin: string
   readonly id: string
@@ -693,6 +717,9 @@ export function replaceDAppAuthorization(
     boundWalletId: input.binding.walletId,
     boundAccountId: input.binding.accountId,
     authorizedAccounts: accounts,
+    ...(existing?.shieldedBalanceHidden === undefined
+      ? {}
+      : { shieldedBalanceHidden: existing.shieldedBalanceHidden }),
     ...(existing?.evmAuthorization === undefined
       ? {}
       : { evmAuthorization: existing.evmAuthorization }),
@@ -1283,7 +1310,11 @@ export class DAppManager {
     tabInfo: { title?: string; favIconUrl?: string },
     accounts: AccountRef[],
     binding: AccountRef,
-    authorization?: { readonly automatic?: boolean; readonly expectedRevision?: number }
+    authorization?: {
+      readonly automatic?: boolean
+      readonly expectedRevision?: number
+      readonly shareShieldedBalance?: boolean
+    }
   ): Promise<void> {
     return this.enqueueMutation(async () => {
       await this.initialize()
@@ -1298,15 +1329,18 @@ export class DAppManager {
       }
       const existing = this.connectedDApps.get(origin)
       this.assertConnectionCapacity(existing)
-      const replacement = replaceDAppAuthorization(existing, {
-        origin,
-        id: this.generateId(),
-        title: tabInfo.title,
-        favicon: tabInfo.favIconUrl,
-        accounts,
-        binding,
-        now: Date.now()
-      })
+      const replacement = withShieldedBalanceChoice(
+        replaceDAppAuthorization(existing, {
+          origin,
+          id: this.generateId(),
+          title: tabInfo.title,
+          favicon: tabInfo.favIconUrl,
+          accounts,
+          binding,
+          now: Date.now()
+        }),
+        authorization?.shareShieldedBalance
+      )
       if (
         !authorization?.automatic &&
         replacement.caip25Session?.scopes.some(scope => ZCASH_DAPP_CHAIN_IDS.has(scope.chainId))
@@ -1860,7 +1894,11 @@ export class DAppManager {
       readonly binding: AccountRef
     },
     expectedRevision?: number,
-    authorization?: { readonly automatic?: boolean; readonly executionMode?: DAppExecutionMode }
+    authorization?: {
+      readonly automatic?: boolean
+      readonly executionMode?: DAppExecutionMode
+      readonly shareShieldedBalance?: boolean
+    }
   ): Promise<void> {
     return this.enqueueMutation(async () => {
       await this.initialize()
@@ -1876,17 +1914,20 @@ export class DAppManager {
       }
       const existing = this.connectedDApps.get(origin)
       this.assertConnectionCapacity(existing)
-      const replacement = replaceDAppCaip25Session(existing, {
-        origin,
-        id: this.generateId(),
-        title: tabInfo.title,
-        favicon: tabInfo.favIconUrl,
-        authorizations,
-        executionMode: authorization?.executionMode,
-        session,
-        ...(zcashAuthorization === undefined ? {} : { zcashAuthorization }),
-        now: Date.now()
-      })
+      const replacement = withShieldedBalanceChoice(
+        replaceDAppCaip25Session(existing, {
+          origin,
+          id: this.generateId(),
+          title: tabInfo.title,
+          favicon: tabInfo.favIconUrl,
+          authorizations,
+          executionMode: authorization?.executionMode,
+          session,
+          ...(zcashAuthorization === undefined ? {} : { zcashAuthorization }),
+          now: Date.now()
+        }),
+        zcashAuthorization === undefined ? undefined : authorization?.shareShieldedBalance
+      )
       const next = new Map(this.connectedDApps)
       next.set(origin, replacement)
       const states = this.statesForEvmReview(origin, existing, replacement.evmExecutionMode)
@@ -2160,6 +2201,37 @@ export class DAppManager {
   async getAllConnections(): Promise<ConnectedDApp[]> {
     await this.waitForStableState()
     return Array.from(this.connectedDApps.values()).sort((a, b) => b.lastActiveAt - a.lastActiveAt)
+  }
+
+  /**
+   * Where the connect window's shielded balance switch starts: off for a new site, and at the
+   * current choice when a site asks again. Noir's own app has no switch.
+   */
+  async getShieldedBalanceChoice(origin: string): Promise<boolean | undefined> {
+    return isWorkbenchOrigin(origin) ? undefined : this.sharesShieldedBalance(origin)
+  }
+
+  /** Whether this site may read the shielded ZEC balance of its authorized accounts. */
+  async sharesShieldedBalance(origin: string): Promise<boolean> {
+    const connection = await this.getConnection(origin)
+    return (
+      connection !== null &&
+      getConnectionAccountRefs(connection).length > 0 &&
+      !connection.shieldedBalanceHidden
+    )
+  }
+
+  async setShieldedBalanceShared(origin: string, shared: boolean): Promise<void> {
+    return this.enqueueMutation(async () => {
+      await this.initialize()
+      const dapp = this.connectedDApps.get(origin)
+      if (!dapp || getConnectionAccountRefs(dapp).length === 0) {
+        throw new Error('No Zcash connection found for this site')
+      }
+      const next = new Map(this.connectedDApps)
+      next.set(origin, withShieldedBalanceChoice(dapp, shared))
+      await this.commitConnections(next)
+    })
   }
 
   async isConnected(origin: string): Promise<boolean> {

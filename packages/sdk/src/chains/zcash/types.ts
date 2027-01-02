@@ -16,9 +16,14 @@ export interface ZcashAddress {
   bonsai?: string
 }
 
+/**
+ * When the user does not share their shielded balance with this site, `shieldedHidden` is `true`
+ * and `shielded`, `total`, `spendable`, and `available` are absent. Do not read them as zero.
+ */
 export interface Balance {
   transparent: string
-  shielded: string
+  shielded?: string
+  shieldedHidden?: true
   bonsai?: string
   total?: string
   spendable?: string

@@ -6,8 +6,13 @@ import {
   getZcashChainId,
   parseChainId
 } from '@/core/chains/registry'
-import type { AccountRef } from '@/core/dapp/dapp-manager'
+import {
+  getConnectionAccountRefs,
+  type AccountRef,
+  type ConnectedDApp
+} from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
+import { isWorkbenchOrigin } from '@/core/dapp/first-party-policy'
 import type { WalletConnectedDApp } from '@/core/dapp/workbench-site-connections'
 import type { Network } from '@/types'
 import type { ZcashProviderAddresses } from '@/types/wallet'
@@ -116,6 +121,13 @@ export function toggleMultichainConnectionAccount(
         : ids.filter(id => id !== option.id)
   }
   return next
+}
+
+/** Whether a site gets the shielded balance; null when there is no choice to show for it. */
+export function presentShieldedBalanceChoice(dapp: ConnectedDApp): boolean | null {
+  return getConnectionAccountRefs(dapp).length === 0 || isWorkbenchOrigin(dapp.origin)
+    ? null
+    : !dapp.shieldedBalanceHidden
 }
 
 const WORKBENCH_PERMISSION_ID = 'workbench'

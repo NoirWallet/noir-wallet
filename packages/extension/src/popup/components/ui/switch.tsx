@@ -17,7 +17,7 @@ function Switch({ checked, size = 'default', className }: SwitchProps) {
       className={cn(
         'wallet-interactive relative inline-flex shrink-0 rounded-full',
         isSmall ? 'h-5 w-9' : size === 'md' ? 'h-6 w-10' : 'h-6 w-11',
-        checked ? 'bg-primary' : 'bg-white/10',
+        checked ? 'bg-primary' : 'bg-foreground/10',
         className
       )}
     >

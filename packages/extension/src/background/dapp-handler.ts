@@ -16,7 +16,7 @@ import { syncScheduler, withTxSyncPause } from './sync-scheduler'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import type { AccountData, Network, SendTransactionParams, WalletItem } from '@/types'
 import type { FundingSource, Nu8PaymentReview, ZcashProviderAddresses } from '@/types/wallet'
-import { toZcashProviderBalance } from '@/core/wallet/balance-summary'
+import { hideShieldedProviderBalance, toZcashProviderBalance } from '@/core/wallet/balance-summary'
 import { UI_CONFIG } from '@/config/extension'
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import { isValidMarginalFeeZats, type FeeTier } from '@/config/fee'
@@ -156,6 +156,7 @@ interface DAppApprovalDecision {
   feeZats?: number
   selectedIds?: string[]
   selectedScopes?: Readonly<Record<string, readonly string[]>>
+  shareShieldedBalance?: boolean
   transferPrivacyRevision?: number
 }
 
@@ -509,12 +510,14 @@ export class DAppHandler {
     }
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
     const proposal = await this.prepareSessionAccountSelection(origin)
-    const { approved, selectedIds } = await this.requestUserApprovalWithId(
+    const shieldedBalanceChoice = await dappManager.getShieldedBalanceChoice(origin)
+    const { approved, selectedIds, shareShieldedBalance } = await this.requestUserApprovalWithId(
       origin,
       'connect',
       {
         accounts: proposal.accounts,
         preselectedIds: proposal.preselectedIds,
+        shareShieldedBalance: shieldedBalanceChoice,
         ...dappApprovalMetadata(tabInfo)
       },
       promptSourceOptions(tabInfo)
@@ -534,7 +537,9 @@ export class DAppHandler {
       }
       await tabInfo.sourceDocument?.check()
       await dappManager.setAuthorizedAccounts(origin, tabInfo, accounts, binding, {
-        expectedRevision: authorizationRevision
+        expectedRevision: authorizationRevision,
+        shareShieldedBalance:
+          shieldedBalanceChoice === undefined ? undefined : shareShieldedBalance === true
       })
     })
 
@@ -640,6 +645,7 @@ export class DAppHandler {
         enabledAccounts.push(account)
       }
     }
+    const sharesShieldedBalance = await dappManager.sharesShieldedBalance(origin)
     const latestBound = await this.getBoundZcashAccount(origin)
     if (
       useWalletStore.getState().currentNetwork !== network ||
@@ -664,7 +670,15 @@ export class DAppHandler {
         : account.walletId === bound.walletId && account.accountId === bound.accountId
     )
 
-    return { ...(primary?.balance ?? toZcashProviderBalance()), accounts: authorizedAccounts }
+    const balance = primary?.balance ?? toZcashProviderBalance()
+    if (sharesShieldedBalance) return { ...balance, accounts: authorizedAccounts }
+    return {
+      ...hideShieldedProviderBalance(balance),
+      accounts: authorizedAccounts.map(account => ({
+        ...account,
+        balance: hideShieldedProviderBalance(account.balance)
+      }))
+    }
   }
 
   private async getMaxTransfer(
@@ -696,6 +710,13 @@ export class DAppHandler {
       input.fundingSource,
       input.memo
     )
+    // A shielded maximum is the shielded balance less the fee.
+    const assertSourceShared = async () => {
+      if (fundingSource === 'shielded' && !(await dappManager.sharesShieldedBalance(origin))) {
+        throw new Error('The user does not share their shielded ZEC balance with this site.')
+      }
+    }
+    await assertSourceShared()
     const destination = input.to
     const feeTier = input.feeTier === 'fast' ? 'fast' : 'standard'
     if (fundingSource === 'bonsai' && feeTier === 'fast')
@@ -738,6 +759,7 @@ export class DAppHandler {
           }
         )
         if (!('maxAmountZats' in estimate)) throw new Error('Invalid maximum payment estimate.')
+        await assertSourceShared()
         await this.ensureApprovedAccountContext(
           origin,
           bound.walletId,
@@ -2196,6 +2218,7 @@ export class DAppHandler {
     readonly requestId: string
     readonly selectedIds?: readonly string[]
     readonly selectedScopes?: Readonly<Record<string, readonly string[]>>
+    readonly shareShieldedBalance?: boolean
     readonly transferPrivacyRevision?: number
   }> {
     const result = await this.requestUserApprovalWithId(origin, action, data, options)
@@ -2208,6 +2231,9 @@ export class DAppHandler {
       ...(result.selectedScopes === undefined
         ? {}
         : { selectedScopes: Object.freeze({ ...result.selectedScopes }) }),
+      ...(result.shareShieldedBalance === undefined
+        ? {}
+        : { shareShieldedBalance: result.shareShieldedBalance }),
       ...(result.transferPrivacyRevision === undefined
         ? {}
         : { transferPrivacyRevision: result.transferPrivacyRevision })
@@ -2413,6 +2439,7 @@ export class DAppHandler {
                 feeZats?: number
                 selectedIds?: string[]
                 selectedScopes?: Readonly<Record<string, readonly string[]>>
+                shareShieldedBalance?: boolean
                 transferPrivacyRevision?: number
               },
               failure?: Error
@@ -2443,6 +2470,7 @@ export class DAppHandler {
                 feeZats: extras?.feeZats,
                 selectedIds: extras?.selectedIds,
                 selectedScopes: extras?.selectedScopes,
+                shareShieldedBalance: extras?.shareShieldedBalance,
                 transferPrivacyRevision: extras?.transferPrivacyRevision
               })
             }
@@ -2742,6 +2770,7 @@ export class DAppHandler {
                     feeZats: result.feeZats,
                     selectedIds: result.selectedIds ? [...result.selectedIds] : undefined,
                     selectedScopes: result.selectedScopes,
+                    shareShieldedBalance: result.shareShieldedBalance,
                     transferPrivacyRevision: result.transferPrivacyRevision
                   })
                   sendResponse({ success: true })

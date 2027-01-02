@@ -188,7 +188,9 @@ function BalanceGrid({ balance }: { balance: Balance }) {
       </div>
       <div className="balance-item">
         <span className="balance-label">Shielded</span>
-        <span className="balance-value">{formatBalance(balance.shielded)}</span>
+        <span className="balance-value">
+          {balance.shieldedHidden ? 'Not shared' : formatBalance(balance.shielded)}
+        </span>
       </div>
       <div className="balance-item">
         <span className="balance-label">Quantum-Safe</span>

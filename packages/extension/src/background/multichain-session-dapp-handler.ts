@@ -152,6 +152,7 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
     | 'getCaip25Session'
     | 'setCaip25Session'
     | 'getAuthorizationRevision'
+    | 'getShieldedBalanceChoice'
     | 'canAutoConnectSession'
     | 'getChainAuthorization'
   >
@@ -710,11 +711,15 @@ export class BackgroundMultichainSessionDAppHandler {
         account.label
       ])
     )
+    const shieldedBalanceChoice = prepared.some(item => item.supported.family === 'zcash')
+      ? await this.options.manager.getShieldedBalanceChoice(origin)
+      : undefined
     const decision = await this.options.approval.requestExternalApproval(
       origin,
       'multichainConnect',
       {
         ...(executionMode === undefined ? {} : { executionMode }),
+        shareShieldedBalance: shieldedBalanceChoice,
         scopes: approvalScopes.map(proposal => ({
           chainId: proposal.chainId,
           chainName: proposal.chainName,
@@ -810,7 +815,11 @@ export class BackgroundMultichainSessionDAppHandler {
             binding: zcashSelection.authorization.binding
           },
       authorizationRevision,
-      { executionMode }
+      {
+        executionMode,
+        shareShieldedBalance:
+          shieldedBalanceChoice === undefined ? undefined : decision.shareShieldedBalance === true
+      }
     )
     const session = await this.getSession(origin, tabInfo)
     if (!session) throw new Caip25ProviderError(-32603, 'The session could not be persisted.')

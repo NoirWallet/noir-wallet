@@ -19,7 +19,10 @@ import { dappSiteKey, parseDappSiteKey } from '../../../src/core/dapp/site-scope
 import { getShieldableTransparentBalance } from '../../../src/core/zcash/shielding.ts'
 import * as sessionAccounts from '../../../src/background/dapp-session-accounts.ts'
 import { isAccountProjected } from '../../../src/core/wallet/account-network-selection.ts'
-import { toZcashProviderBalance } from '../../../src/core/wallet/balance-summary.ts'
+import {
+  hideShieldedProviderBalance,
+  toZcashProviderBalance
+} from '../../../src/core/wallet/balance-summary.ts'
 import { resolveProviderPayment } from '../../../src/core/zcash/address.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import {
@@ -395,7 +398,7 @@ function balanceHandlerFixture(manager) {
     },
     '@/core/dapp/access-policy': { canAutoAuthorize },
     '@/core/wallet/account-network-selection': { isAccountProjected },
-    '@/core/wallet/balance-summary': { toZcashProviderBalance },
+    '@/core/wallet/balance-summary': { hideShieldedProviderBalance, toZcashProviderBalance },
     '@/core/zcash/address': { resolveProviderPayment },
     '@/core/zcash/shielding': { getShieldableTransparentBalance },
     '@/core/zcash/fee-policy': { marginalFeeForTier },
@@ -704,7 +707,7 @@ test('legacy and batch Zcash site bindings stay isolated without changing the ac
       data.accounts.filter(item => item.required).map(item => item.id),
       [secondId]
     )
-    return { approved: true, selectedIds: data.preselectedIds }
+    return { approved: true, selectedIds: data.preselectedIds, shareShieldedBalance: true }
   }
   const connected = await connect()
   assert.equal(connected.shielded, 'zs-second')
@@ -951,6 +954,85 @@ test('Zcash Max uses the site-bound account and requested tier only after author
     maxAmount: '0.00123456',
     fee: '0.000876'
   })
+})
+
+test('a site reads the shielded balance only while the user shares it', async () => {
+  const { manager, storage } = managerFixture()
+  const { handler, runtime, balance } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  const id = `${account.walletId}:${account.accountId}`
+  const hidden = { transparent: '1', bonsai: '5', shieldedHidden: true }
+  const offered = []
+  let answer = {}
+  handler.requestUserApprovalWithId = async (_origin, _action, data) => {
+    offered.push(data.shareShieldedBalance)
+    return { approved: true, selectedIds: [id], ...answer }
+  }
+  const call = (method, params, site = origin) =>
+    handler.handleRequest({ method, params, origin: site })
+  const read = async site => {
+    const { accounts, ...primary } = await call('zcash_getBalance', undefined, site)
+    assert.deepEqual(
+      accounts.map(item => item.balance),
+      [primary]
+    )
+    return primary
+  }
+  const quote = { id: 'quote', standardMarginalFeeZats: 5000, expiresAt: Date.now() + 60000 }
+  let estimates = 0
+  let duringEstimate = async () => {}
+  runtime.getWalletCore = async () => ({ getFeeQuote: async () => quote })
+  runtime.estimatePayment = async () => {
+    estimates++
+    await duringEstimate()
+    return { maxAmountZats: '199990000', feeZats: '10000' }
+  }
+  const max = fundingSource =>
+    call('zcash_getMaxTransfer', [{ to: 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML', fundingSource }])
+
+  await call('zcash_requestAccounts')
+  assert.deepEqual(await read(), hidden)
+  await assert.rejects(max('shielded'), /does not share/)
+  assert.equal(estimates, 0)
+  assert.equal((await max('transparent')).maxAmount, '1.9999')
+
+  await manager.setShieldedBalanceShared(origin, true)
+  assert.deepEqual(await read(), balance)
+  assert.equal((await max('shielded')).maxAmount, '1.9999')
+  duringEstimate = () => manager.setShieldedBalanceShared(origin, false)
+  await assert.rejects(max('shielded'), /does not share/)
+  assert.deepEqual(await read(), hidden)
+  assert.equal(await new DAppManager(storage).sharesShieldedBalance(origin), false)
+
+  answer = { shareShieldedBalance: true }
+  await call('zcash_requestAccounts')
+  assert.deepEqual(await read(), balance)
+  await call('zcash_requestAccounts')
+  await manager.removeConnection(origin)
+  answer = {}
+  await call('zcash_requestAccounts')
+  assert.deepEqual(await read(), hidden)
+  assert.deepEqual(offered, [false, false, true, false])
+
+  const approvedEarlier = 'https://earlier.example'
+  await manager.setAuthorizedAccounts(approvedEarlier, {}, [account], account)
+  assert.deepEqual(await read(approvedEarlier), balance)
+  const app = 'https://app.zknoir.com'
+  await call('zcash_requestAccounts', undefined, app)
+  assert.deepEqual(await read(app), balance)
+  assert.equal(offered.at(-1), undefined)
+
+  await manager.setEvmAuthorizedAccounts(origin, {}, [account], account)
+  assert.equal(await manager.sharesShieldedBalance(origin), false)
+  const connection = await manager.getConnection(origin)
+  assert.throws(
+    () => parseStoredDAppConnection({ ...connection, shieldedBalanceHidden: false }),
+    /shielded balance/
+  )
+  await assert.rejects(
+    manager.setShieldedBalanceShared('https://unknown.example', true),
+    /No Zcash connection/
+  )
 })
 
 test('Bonsai Max, send and shield bind the default receiver and never accept a changed approval fee', async () => {
