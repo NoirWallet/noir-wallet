@@ -1026,6 +1026,7 @@ export function Home({
                   currentHeight={currentHeight}
                   latestHeight={latestHeight}
                   etaMs={etaMs}
+                  pausedReason={isSyncing ? null : syncReason}
                 />
               )}
             </div>
