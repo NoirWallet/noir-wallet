@@ -325,7 +325,7 @@ export function publicRpcEndpoint({ id, label, url }: RpcRegistryEndpoint) {
 
 export function getMonitorTargets(registry: RpcRegistryDocument = RPC_REGISTRY): RpcTarget[] {
   return registry.chains.flatMap(chain =>
-    chain.probe === 'zcash-lightwalletd-grpc-web'
+    chain.network === MAINNET && chain.probe === 'zcash-lightwalletd-grpc-web'
       ? chain.endpoints.map(endpoint => ({
           ...publicRpcEndpoint(endpoint),
           chainId: chain.id,

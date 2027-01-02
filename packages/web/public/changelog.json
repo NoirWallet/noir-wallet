@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "releases": {
     "2.3.3": {
-      "notifyUpdate": false,
+      "notifyUpdate": true,
       "changes": [
         "Top up Gas Station with ZEC and track deposits in Activity.",
         "Swap quotes now refresh automatically if they expire during fee estimation.",
