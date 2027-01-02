@@ -11,6 +11,11 @@ export interface AccountRef {
   accountId: string
 }
 
+/** The shielded address a site was given for one of its authorized Zcash accounts. */
+export interface DAppShieldedAddress extends AccountRef {
+  shielded: string
+}
+
 export interface ConnectedDApp {
   id: string
   name: string
@@ -27,6 +32,11 @@ export interface ConnectedDApp {
    * of its entries. Absent for legacy single-account connections.
    */
   authorizedAccounts?: AccountRef[]
+  /**
+   * Shielded addresses this site keeps after the wallet moved the account to another one.
+   * An account without an entry uses the wallet's current address; a new approval clears them.
+   */
+  shieldedAddresses?: DAppShieldedAddress[]
   /** Shared authorization for every EVM chain. */
   evmAuthorization?: DAppAccountAuthorization
   evmExecutionMode?: DAppExecutionMode
@@ -257,6 +267,17 @@ function normalizeAccountRefs(values: readonly AccountRef[]): AccountRef[] {
     refs.push({ walletId: value.walletId, accountId: value.accountId })
   }
   return refs
+}
+
+function parseStoredShieldedAddresses(value: unknown): DAppShieldedAddress[] {
+  if (!Array.isArray(value)) throw new Error('Invalid stored dApp shielded addresses')
+  const refs = normalizeAccountRefs(
+    value.map(item => ({ walletId: item?.walletId, accountId: item?.accountId }))
+  )
+  return refs.map((ref, index) => ({
+    ...ref,
+    shielded: parseStoredText(value[index].shielded, 'shielded address', { maximumLength: 512 })
+  }))
 }
 
 const BITCOIN_DAPP_CHAIN_IDS = new Set([
@@ -511,6 +532,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
           'boundWalletId',
           'boundAccountId',
           'authorizedAccounts',
+          'shieldedAddresses',
           'evmAuthorization',
           'evmExecutionMode',
           'evmNetworkState',
@@ -547,6 +569,10 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
   ) {
     throw new Error('Stored dApp binding is outside its authorized selection')
   }
+  const shieldedAddresses =
+    value.shieldedAddresses === undefined
+      ? undefined
+      : parseStoredShieldedAddresses(value.shieldedAddresses)
   const chainAuthorizations =
     value.chainAuthorizations === undefined
       ? undefined
@@ -596,6 +622,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
       ? {}
       : { boundWalletId: binding.walletId, boundAccountId: binding.accountId }),
     ...(authorizedAccounts === undefined ? {} : { authorizedAccounts }),
+    ...(shieldedAddresses === undefined ? {} : { shieldedAddresses }),
     ...(evmAuthorization === undefined ? {} : { evmAuthorization }),
     ...(evmExecutionMode === undefined ? {} : { evmExecutionMode }),
     ...(evmNetworkState === undefined ? {} : { evmNetworkState }),
@@ -986,6 +1013,7 @@ export function replaceDAppCaip25Session(
       ? {}
       : {
           authorizedAccounts: zcashAccounts,
+          shieldedAddresses: undefined,
           boundWalletId: zcashAuthorization.binding.walletId,
           boundAccountId: zcashAuthorization.binding.accountId
         })
@@ -1173,6 +1201,7 @@ export function pruneDAppAccountReferences(
         boundWalletId: undefined,
         boundAccountId: undefined,
         authorizedAccounts: undefined,
+        shieldedAddresses: undefined,
         chainAuthorizations: nextChainAuthorizations,
         evmAuthorization,
         evmNetworkState: retainedEvmNetworkState,
@@ -1192,6 +1221,9 @@ export function pruneDAppAccountReferences(
       continue
     }
 
+    const keptShieldedAddresses = (connection.shieldedAddresses ?? []).filter(address =>
+      remaining.some(ref => accountRefsEqual(ref, address))
+    )
     const boundRemoved =
       connection.boundWalletId === target.walletId &&
       (target.accountId === undefined || connection.boundAccountId === target.accountId)
@@ -1206,6 +1238,7 @@ export function pruneDAppAccountReferences(
       boundWalletId: nextBinding.walletId,
       boundAccountId: nextBinding.accountId,
       authorizedAccounts: remaining,
+      shieldedAddresses: keptShieldedAddresses.length === 0 ? undefined : keptShieldedAddresses,
       chainAuthorizations: nextChainAuthorizations,
       evmAuthorization,
       evmNetworkState: retainedEvmNetworkState,
@@ -1419,6 +1452,40 @@ export class DAppManager {
   /** Explicit batch authorization, or the valid legacy single-account binding. */
   async getAuthorizedAccounts(origin: string): Promise<AccountRef[]> {
     return (await this.getAuthorization(origin)).accounts
+  }
+
+  async getShieldedAddresses(origin: string): Promise<readonly DAppShieldedAddress[]> {
+    return (await this.getConnection(origin))?.shieldedAddresses ?? []
+  }
+
+  /**
+   * Call before the wallet changes an account's shielded address: connected sites keep the
+   * one they were approved with. Noir's own app follows the wallet.
+   */
+  async keepShieldedAddress(account: AccountRef, shielded: string): Promise<void> {
+    if (!shielded) return
+    return this.enqueueMutation(async () => {
+      await this.initialize()
+      const next = new Map(this.connectedDApps)
+      let changed = false
+      for (const [origin, dapp] of this.connectedDApps) {
+        const kept = dapp.shieldedAddresses ?? []
+        if (
+          shouldAutoConnectDApp(origin) ||
+          !connectionAuthorizesAccount(dapp, account) ||
+          kept.some(address => accountRefsEqual(address, account))
+        ) {
+          continue
+        }
+        const { walletId, accountId } = account
+        next.set(origin, {
+          ...dapp,
+          shieldedAddresses: [...kept, { walletId, accountId, shielded }]
+        })
+        changed = true
+      }
+      if (changed) await this.commitConnections(next)
+    })
   }
 
   async setChainAuthorizedAccounts(

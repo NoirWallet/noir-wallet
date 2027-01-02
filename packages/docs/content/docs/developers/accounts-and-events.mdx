@@ -58,3 +58,5 @@ function watchAccounts(zcash: ZcashClient, refresh: () => void) {
 ```
 
 The event carries the active account's addresses (including `bonsai` when available), `[]` when locked, or `null` when disconnected or the active account is unauthorized. After any event, call `getAccounts()` again before using cached account data. A locked wallet returns `null` until unlocked.
+
+If the user generates or selects another shielded address in Noir, your site keeps the one it was approved with. It receives the new address when the user approves `connect()` again.

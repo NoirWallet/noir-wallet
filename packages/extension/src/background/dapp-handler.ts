@@ -5,7 +5,8 @@ import {
   dappManager,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
-  type AccountRef
+  type AccountRef,
+  type DAppShieldedAddress
 } from '../core/dapp/dapp-manager'
 import { canAutoAuthorize, type DappAccess } from '@/core/dapp/access-policy'
 import {
@@ -223,6 +224,25 @@ async function providerAddresses(
   return { transparent, shielded, ...(bonsai && { bonsai }) }
 }
 
+function keptShieldedAddress(
+  bound: BoundZcashAccount,
+  { walletId, accountId }: AccountRef
+): string | undefined {
+  return bound.shieldedAddresses.find(
+    address => address.walletId === walletId && address.accountId === accountId
+  )?.shielded
+}
+
+/** The addresses a connected site sees: it keeps the shielded address it was approved with. */
+function siteAddresses(
+  bound: BoundZcashAccount,
+  account: AccountRef,
+  addresses: ZcashProviderAddresses
+): ZcashProviderAddresses {
+  const shielded = keptShieldedAddress(bound, account)
+  return shielded ? { ...addresses, shielded } : addresses
+}
+
 interface BatchAccountBalance {
   id: string
   walletId: string
@@ -233,6 +253,7 @@ interface BatchAccountBalance {
 
 interface BoundZcashAccount {
   readonly authorizedAccounts: readonly AccountRef[]
+  readonly shieldedAddresses: readonly DAppShieldedAddress[]
   readonly walletId: string
   readonly accountId: string
   readonly wallet: WalletItem
@@ -828,6 +849,7 @@ export class DAppHandler {
       return null
     return {
       authorizedAccounts: latest.accounts,
+      shieldedAddresses: await dappManager.getShieldedAddresses(origin),
       walletId: wallet.id,
       accountId: account.id,
       wallet,
@@ -972,16 +994,15 @@ export class DAppHandler {
       if (!wallet || !account) continue
       if (!(await this.isZcashEnabled(wallet, account))) continue
       const multiAccount = wallet.accounts.filter(a => !a.isHidden).length > 1
-      out.push(
-        this.mapToBatchAccount(
-          wallet,
-          account,
-          wallets,
-          accountDisplayNames,
-          multiAccount,
-          includeBonsai ? await providerAddresses(wallet, account) : undefined
-        )
+      const item = this.mapToBatchAccount(
+        wallet,
+        account,
+        wallets,
+        accountDisplayNames,
+        multiAccount,
+        includeBonsai ? await providerAddresses(wallet, account) : undefined
       )
+      out.push({ ...item, addresses: siteAddresses(bound, item, item.addresses) })
     }
     const primaryIndex = out.findIndex(
       account => account.walletId === bound.walletId && account.accountId === bound.accountId
@@ -1814,7 +1835,11 @@ export class DAppHandler {
 
   private async getAddresses(origin: string): Promise<ZcashProviderAddresses> {
     const bound = await this.ensurePermission(origin)
-    const addresses = await providerAddresses(bound.wallet, bound.account)
+    const addresses = siteAddresses(
+      bound,
+      bound,
+      await providerAddresses(bound.wallet, bound.account)
+    )
     await this.assertApprovedAccountAuthorized(
       origin,
       bound.walletId,
@@ -2881,7 +2906,11 @@ export class DAppHandler {
   }
 
   private async broadcastAccountAddresses(origin: string, bound: BoundZcashAccount) {
-    const addresses = await providerAddresses(bound.wallet, bound.account)
+    const addresses = siteAddresses(
+      bound,
+      bound,
+      await providerAddresses(bound.wallet, bound.account)
+    )
     if (
       await this.isAuthorizedZcashAccountCurrent(
         origin,
@@ -2938,6 +2967,15 @@ export class DAppHandler {
     }
   }
 
+  /** Call before the wallet changes this account's shielded address. */
+  async keepSiteShieldedAddresses({ walletId, accountId }: AccountRef): Promise<void> {
+    const account = useWalletStore.getState().getAccount(walletId, accountId)
+    if (account) {
+      await dappManager.keepShieldedAddress({ walletId, accountId }, account.addresses.shielded)
+    }
+  }
+
+  /** Tells the sites that follow the wallet's current address; the others keep theirs. */
   async notifyAccountAddressesChanged(params: {
     walletId: string
     accountId: string
@@ -2950,6 +2988,7 @@ export class DAppHandler {
       if (reference?.walletId !== params.walletId || reference.accountId !== params.accountId) {
         continue
       }
+      if (keptShieldedAddress(reference, params)) continue
 
       this.permissions.set(dapp.origin, {
         origin: dapp.origin,
